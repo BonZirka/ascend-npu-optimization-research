@@ -93,17 +93,15 @@ The slide introduces the intended uses before the architecture. A kernel investi
 
 **Sources:** [[usage-scenarios/README|Usage scenario index]] and the linked US01, US02, US03, US04 and US06 discussion drafts.
 
-### 07 — Proposed Ascend investigation architecture
+### 07 — Investigation control and data flow
 
-**On-slide structure:** A controller dispatches editing/evaluation tasks across a four-stage candidate lifecycle: IR editing, candidate admission, paired evaluation and the finding gate. Blue dashed task arrows, grey artifact/evidence references and amber dashed outcome arrows have distinct semantics. A single authoritative record supplies baseline/candidate artifacts and recipes, receives observations and supports recovery. The finding output exposes original/candidate code, conditions, metric delta, checking evidence and a replay recipe.
+**On-slide structure:** A top-to-bottom interaction sequence with four responsibility lanes: framework controller, IR-editing agent, evaluation adapters and experiment record. Every horizontal arrow names its request or data/reference handoff. Blue means work requests/control transitions; grey means artifact references or recorded outcomes. A dashed blue loop explicitly returns retry decisions to the next editing task with retained feedback. Lane membership does not choose deployment boundaries or a user-facing API.
 
-Admission captures immutable candidate versions and enforces mechanical editing restrictions; prompt text alone does not enforce them. The controller schedules work using IDs. Paired evaluation compares the original/candidate versions using recorded, comparable compiler/target/case/check/metric conditions while preserving deliberately varied pass sequences. Compilation, behavior checks and metric assessment retain separate outcomes.
+The record supplies baseline/policy/progress references. The controller constructs the editing task and receives an edited-copy reference, then registers the submitted snapshot and obtains its immutable candidate ID. Framework scope checks precede evaluation; failed admission skips evaluation. The controller schedules a baseline/candidate comparison using IDs. Adapters resolve artifacts/recipes, append check and metric evidence, and return the saved comparison reference with diagnostic/status information.
 
-The finding gate requires admission/constraints and compilation success, required checks under the selected policy, the improvement criterion, and complete replay material before publication. Failed, unsupported or incomplete checks do not become positive findings because a metric improved. Runtime checks and static screening can have route-dependent ordering. Passing selected checks supports their declared coverage.
+The controller then applies required-check, metric-criterion and replay-readiness conditions. It publishes a reproducible finding or decides to retry, defer or stop. Compilation occurs in evaluation; the decision stage consumes recorded outcomes. Pending NPU work and later metric changes use the retained record. The normal-path sequence omits detailed retry protocols and preserves the authoritative-state contract.
 
-The experiment record owns artifacts/lineage, versioned recipes/provenance, observations, operation status, budgets and checkpoints. The controller's working view can be reconstructed. Exact storage and deployment topology remain design work. Host-to-NPU continuation can append another metric to the same snapshot. `bishengir-opt` is a candidate existing-pass backend; installed coverage and device-artifact continuation remain open. Automatic case minimization and compiler-cause diagnosis remain separate follow-up concerns.
-
-**Source basis:** User-provided architecture assessment; [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [driver source](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp).
+**Source basis:** Diagram clarity discussion; [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [candidate pass runner](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp).
 
 ### 08 — Research directions and concrete starting points
 

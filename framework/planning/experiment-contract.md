@@ -30,6 +30,28 @@ Each side of a comparison has its own recorded recipe. For a pipeline-ordering s
 
 The initial IR-only baseline remains the single-pipeline slice of this model. Automatic ordering search requires the concrete integration to expose a bounded allowed pass space; its availability remains open.
 
+## Candidate handoff and paired evaluation
+
+The agent modifies a working copy. Framework admission captures an immutable submitted version, links it to its baseline/parent and checks the configured editing scope and mechanically enforceable constraints. Keep rejected submissions and their reasons. A prompt is guidance; scope enforcement requires checking the actual edits. Semantic preconditions require the selected checking evidence or explicit review and remain unresolved when that evidence is absent.
+
+The controller schedules an evaluation using baseline, candidate, case and recipe references. Adapters resolve those artifacts from the experiment record. IR payloads need not pass through the controller's orchestration messages. This defines a responsibility boundary; filesystem, in-process and other transport interfaces remain open.
+
+Paired evaluation records original/candidate results and their delta under comparable compiler build, target, case, numerical policy, metric and observation conditions. Each side retains its exact pipeline recipe; intended pass-sequence differences are explicit experimental variables. A new metric on the same snapshot gets its own linked assessment/configuration and leaves prior results intact.
+
+## Eligibility and publication
+
+Retain admission, compilation, required checking and metric outcomes independently. Collecting a metric before or alongside checking can be useful for screening. A metric improvement alone does not qualify a finding.
+
+Eligibility requires the configured admission/constraint checks, successful compilation, required behavior checks under the declared policy and the improvement criterion. Unsupported, inconclusive and pending required checks leave the candidate unresolved; failed required checks disqualify it under that policy. Passing checks provides the coverage those checks actually exercise.
+
+Publish a ready finding only when its runnable replay material is complete. Include original/candidate versions, applicability conditions, exact comparison recipes/provenance, checking evidence, metric values/delta and a replay entry point. Automatic minimization and diagnosis of the responsible compiler pass are separate potential follow-up work.
+
+## Authoritative state and recovery
+
+The persistent experiment record is authoritative for artifact identities/lineage, resolved recipes and provenance, operation status, observations, budget use and checkpoints. The controller may hold an in-memory working view derived from those records. It must reconcile that view with persisted state when continuing or restarting; it is not a second independent owner of pending work.
+
+Persist operation intent and budget reservations before execution, then persist produced artifacts/results before marking completion. Recovery restores recorded progress and reconciles uncertain external operations. Host/device bindings and metric-specific observations remain traceable across continuation. These are logical consistency requirements; concrete storage, transactional mechanisms and user-facing recovery interactions remain to design and exercise manually.
+
 ## Common record model
 
 All attempted combinations need records, including invalid, non-improving, unsupported and inconclusive attempts. A successful finding references these records instead of replacing the experiment history with a standalone report.

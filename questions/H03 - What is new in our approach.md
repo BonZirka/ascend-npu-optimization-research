@@ -29,6 +29,8 @@ Possible later work:
 
 Compiler-pass sequencing is a separate framework-controlled search dimension. It invokes existing passes and supported options in a fixed compiler build; changing compiler source or rebuilding the compiler is outside the investigation. `bishengir-opt` is a candidate execution backend. Concrete pass selection policies, integration coverage and user interfaces remain to be established through manual exploration and Q08.
 
+The candidate handoff uses immutable artifact references: framework admission checks actual editing scope before evaluation, which explicitly compares the recorded baseline/candidate pair. Compilation, checking and metric results remain independent; publication requires all configured eligibility conditions and complete replay material. The persistent experiment record is authoritative, with controller working state reconstructed from it. See [[framework/planning/experiment-contract|candidate handoff, eligibility and authoritative state]] for the detailed contract.
+
 A proposed investigation follows the six steps below. Sections 2.1–2.3 describe the proposed input contract, context preparation and generation baseline. Section 2.4 defines the proposed compilation, validation and evaluation contracts, result combination and compatibility requirements; concrete Ascend routes remain to be established. Section 2.5 describes feedback, investigation history and recovery. Section 2.6 defines the runnable finding and replay requirements.
 
 ### 2.1 Provide the input

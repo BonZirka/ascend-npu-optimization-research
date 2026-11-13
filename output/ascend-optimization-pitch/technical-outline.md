@@ -1,6 +1,6 @@
 # Ascend Optimization Finder — technical presentation
 
-**Status:** revised draft for technical expert review. 23 editable slides, 16:9, English. The original 12-slide draft is preserved.
+**Status:** revised draft for technical expert review. 24 editable slides, 16:9, English. The original 12-slide draft is preserved.
 
 [Editable PowerPoint](ascend-optimization-technical.pptx) · [PDF exported from the PowerPoint](ascend-optimization-technical.pdf) · [Authoring source](authoring/technical-deck.mjs)
 
@@ -85,7 +85,15 @@ These are intended capabilities, not achieved results. Verification coverage and
 
 **Sources:** LPO Figure 2, Algorithm 1 and §§3.2–3.3; PRAGMA Figures 1–2 and §III-C.
 
-### 06 — Proposed Ascend investigation architecture
+### 06 — Usage scenarios
+
+**On-slide structure:** Five concise rows: investigate one kernel, search a corpus on demand, run nightly discovery, test an optimization hypothesis, and continue from host to NPU. All text and separators remain native editable PowerPoint objects.
+
+The slide introduces the intended uses before the architecture. A kernel investigation can receive varying amounts of guidance. Nightly CI makes discovery routine without per-kernel annotations. Host-to-NPU continuation preserves the same snapshot and can use runtime as the later metric. Interface design and automation choices follow manual workflow exploration; the slide does not select a CLI or imply implemented capabilities.
+
+**Sources:** [[usage-scenarios/README|Usage scenario index]] and the linked US01, US02, US03, US04 and US06 discussion drafts.
+
+### 07 — Proposed Ascend investigation architecture
 
 **On-slide structure:** A fixed baseline kernel/pipeline bypasses generation. The agent proposes scoped kernel/pipeline alternatives; adapters check and assess them, retaining trials, reports and pending work.
 
@@ -94,7 +102,7 @@ Framework design defines stage contracts and a default search policy. Read-only 
 **Source basis:** Framework design §§2.1–2.6; MVP dialect knowledge task
 
 
-### 07 — Research directions and concrete starting points
+### 08 — Research directions and concrete starting points
 
 **On-slide structure:** The agenda adds rewrite-only, pipeline-only and joint studies alongside the existing metrics, validation, harness, tool, selection and feedback studies.
 
@@ -103,7 +111,7 @@ The studies remain open. New pass-ordering work compares fixed-pipeline IR rewri
 **Source basis:** Framework research agenda; experiment records and continuation design; Project-owner clarification, 2026-11-11
 
 
-### 08 — Search combines kernel variants and pass pipelines
+### 09 — Search combines kernel variants and pass pipelines
 
 **On-slide structure:** An editable two-input diagram joins kernel and pipeline variants into trials. The comparison table separates fixed baseline, ordering-only, rewrite-only and combined effects.
 
@@ -111,7 +119,7 @@ Treat the baseline kernel and pipeline as the fixed control. Candidate dimension
 
 **Source basis:** Project-owner clarification, 2026-11-11; MLIR pass pipelines and analysis management: https://mlir.llvm.org/docs/PassManagement/
 
-### 09 — Candidate transformations and applicability conditions
+### 10 — Candidate transformations and applicability conditions
 
 **On-slide structure:** Value ranges and precision through casts, predicates, cross-pass memory/UB concerns, vectorization, reduction, layout and explicit pass-ordering opportunities.
 
@@ -119,7 +127,7 @@ The arithmetic family focuses on tracking ranges and precision through casts, ra
 
 **Source basis:** Candidate optimization families; project-owner clarification, 2026-11-11; LPO §4.3: https://arxiv.org/abs/2508.16125v2; PRAGMA §IV-D: https://arxiv.org/abs/2511.06345v2; LLVM definedness and loads: https://llvm.org/docs/UndefinedBehavior.html https://llvm.org/docs/LangRef.html#load-instruction
 
-### 10 — MLIR case — redundant NaN handling
+### 11 — MLIR case — redundant NaN handling
 
 **On-slide structure:** Original and rewritten MLIR, highlighted removed operations and NaN/ordinary-value reasoning.
 
@@ -127,7 +135,7 @@ This is an illustrative MLIR adaptation of LPO Figure 4(c)/(f). It assumes that 
 
 **Source basis:** LPO §4.3 / Fig. 4(c,f): https://arxiv.org/abs/2508.16125v2; Candidate optimization families
 
-### 11 — Request resolution and dialect knowledge delivery
+### 12 — Request resolution and dialect knowledge delivery
 
 **On-slide structure:** Request fields include permitted pipeline variants alongside the input, policy, metric and limits. Dialect references remain a required information-delivery task.
 
@@ -135,7 +143,7 @@ The input and configuration fields are based on Framework design §2.1. The YAML
 
 **Source basis:** Framework design §§2.1–2.3; Agent context study; Agent tools study; MVP dialect knowledge task
 
-### 12 — Agent context research: public harness starting points
+### 13 — Agent context research: public harness starting points
 
 **On-slide structure:** Five public harness references and the specific prompt/context mechanisms to study, followed by a controlled comparison plan.
 
@@ -143,7 +151,7 @@ Inspect published prompts and message-assembly mechanisms, rather than assuming 
 
 **Source basis:** Codex: https://developers.openai.com/cookbook/examples/gpt-5/codex_prompting_guide; Claude Code: https://code.claude.com/docs/en/sub-agents; OpenCode: https://opencode.ai/docs/agents/; LangChain SQL agent: https://docs.langchain.com/oss/python/langchain/sql-agent; PaperQA prompts: https://github.com/Future-House/paper-qa/blob/main/src/paperqa/prompts.py
 
-### 13 — Compilation checkpoints determine route compatibility
+### 14 — Compilation checkpoints determine route compatibility
 
 **On-slide structure:** Each baseline/candidate route records its pipeline, input/check/metric checkpoints and hard stops. A deliberately different pass order is an experiment variable.
 
@@ -151,7 +159,7 @@ This is an illustrative route diagram, not a claim that Ascend accepts the depic
 
 **Source basis:** Framework design §2.4; Compilation and validation study; Metrics study
 
-### 14 — Validation research: LLVM and MLIR starting points
+### 15 — Validation research: LLVM and MLIR starting points
 
 **On-slide structure:** MLIR verification, Alive2, MLIR-TV, xdsl-smt and execution comparison, with their different inputs, evidence and open coverage questions.
 
@@ -159,7 +167,7 @@ The tools below offer different kinds of evidence and are not interchangeable. M
 
 **Source basis:** MLIR tool: https://mlir.llvm.org/docs/Tutorials/MlirOpt/; Alive2: https://github.com/AliveToolkit/alive2; MLIR-TV: https://github.com/aqjune/mlir-tv; xdsl-smt: https://github.com/opencompl/xdsl-smt; Framework compilation and validation contract
 
-### 15 — Metric research: concrete indicators and tools
+### 16 — Metric research: concrete indicators and tools
 
 **On-slide structure:** Operation counts, logical memory estimates, LLVM target cost estimates and Ascend profiling, with resource needs and interpretation limits.
 
@@ -167,7 +175,7 @@ Structural counts and logical-memory estimates are cheap screening candidates. M
 
 **Source basis:** MLIR op statistics: https://mlir.llvm.org/docs/Passes/#-print-op-stats; LLVM TargetTransformInfo: https://llvm.org/doxygen/classllvm_1_1TargetTransformInfo.html; llvm-mca: https://www.llvm.org/docs/CommandGuide/llvm-mca.html; Ascend msProf: https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html; LPO interestingness: https://arxiv.org/abs/2508.16125v2
 
-### 16 — A common experiment format joins variants and evidence
+### 17 — A common experiment format joins variants and evidence
 
 **On-slide structure:** Kernel, pipeline and case IDs join into a trial. Versioned records link per-environment executions, evidence and LLM-produced reports through stable identities.
 
@@ -175,7 +183,7 @@ The proposed storage contract covers whole investigations, not only successful f
 
 **Source basis:** Proposed experiment records and continuation design; Framework design persistence / replay contracts
 
-### 17 — Feedback, stopping rules and crash recovery
+### 18 — Feedback, stopping rules and crash recovery
 
 **On-slide structure:** Typed feedback outcomes and durable operations with restart reconciliation and retained budgets.
 
@@ -183,7 +191,7 @@ The default is same-session feedback, each candidate kernel/pipeline combination
 
 **Source basis:** Framework design §2.5; Agent context study
 
-### 18 — The finding is a replayable experiment
+### 19 — The finding is a replayable experiment
 
 **On-slide structure:** The finding bundle points back to its trial and saved baseline/candidate recipes, preserving variant, pipeline and report provenance.
 
@@ -191,7 +199,7 @@ Initial comparison and replay use the same versioned execution recipe. A finding
 
 **Source basis:** Framework design §§2.4 and 2.6; Evaluation protocol
 
-### 19 — Continue the same experiment in another environment
+### 20 — Continue the same experiment in another environment
 
 **On-slide structure:** A portable experiment record moves from host preparation to an NPU environment. Binding resolution, progress/agent recovery, reuse decisions and new paired measurements are explicit.
 
@@ -199,7 +207,7 @@ Experiment continuation is distinct from replaying a completed finding. A host e
 
 **Source basis:** Proposed experiment records and continuation design; Framework design recovery contract
 
-### 20 — Constraints resolve into an explicit experiment profile
+### 21 — Constraints resolve into an explicit experiment profile
 
 **On-slide structure:** IR edit scope and allowed pass changes are separate controls. The baseline remains fixed; invalid prerequisites and unsupported continuation remain visible.
 
@@ -207,7 +215,7 @@ Request resolution must establish a jointly supported route before search. The p
 
 **Source basis:** Framework design §§2.1 and 2.4; Metrics study; Compilation and validation study
 
-### 21 — MVP scope and implementation stages
+### 22 — MVP scope and implementation stages
 
 **On-slide structure:** The staged plan includes common variant/trial/report records and continuation of pending work across environments. Pass search is bounded by demonstrated integration.
 
@@ -215,7 +223,7 @@ The MVP target remains month 4 in a six-month horizon, assuming one developer, p
 
 **Source basis:** Resource outline; Implementation stages; MVP dialect knowledge task; implementation backlog
 
-### 22 — Primary risks concern finding yield and integration effort
+### 23 — Primary risks concern finding yield and integration effort
 
 **On-slide structure:** Finding yield and integration effort as primary risks, alongside expert effort and evidence quality.
 
@@ -223,7 +231,7 @@ Risk assessment orders the risks by severity and puts useful finding yield first
 
 **Source basis:** Risk assessment; Evaluation protocol
 
-### 23 — Evaluation protocol and controlled refinement studies
+### 24 — Evaluation protocol and controlled refinement studies
 
 **On-slide structure:** The protocol tests useful findings, replay and cross-environment continuation while preserving provenance and rerunning incompatible measurements.
 

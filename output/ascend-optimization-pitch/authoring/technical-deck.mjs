@@ -42,8 +42,8 @@ function t(s,name,value,x,y,w,h,o={}){
  sh.text=value;sh.text.style={typeface:o.mono?MONO:FONT,fontSize:o.size||27,color:o.color||P.ink,bold:!!o.bold,alignment:o.center?'center':'left',verticalAlignment:o.middle?'middle':'top',wrap:o.nowrap?'none':'square',autoFit:'none',insets:o.pad??0};return sh;
 }
 function bar(s,x,y,w,color=P.line,h=1.4){return s.shapes.add({name:'Rule',geometry:'rect',position:{left:x,top:y,width:w,height:h},fill:color,line:noLine});}
-function slide(title,notes,refs='',size=45){
- const s=deck.slides.add();s.background.fill=P.bg;t(s,'Title',title,60,36,1480,82,{size,bold:true});bar(s,60,130,1480,P.blue);
+function slide(title,notes,refs=''){
+ const s=deck.slides.add();s.background.fill=P.bg;t(s,'Title',title,60,36,1480,82,{size:45,bold:true});bar(s,60,130,1480,P.blue);
  s.speakerNotes.text=notes+(refs?'\n\nSources\n'+refs:'');source.push({slide:deck.slides.items.length,title,notes,refs});return s;
 }
 function foot(s,value){t(s,'Source or applicability condition',value,60,846,1360,40,{size:18,color:P.muted});}
@@ -134,6 +134,17 @@ t(s,'Checks pass','Pass',758,622,89,30,{size:18,color:P.blue,center:true});
 const fail1=point(s,'Failure branch',590,754),fail2=point(s,'Failure delivery',1392,754);a(s,verifier,fail1,{fromSide:'bottom',toSide:'top',color:P.amber,arrow:false});a(s,fail1,fail2,{color:P.amber,arrow:false});a(s,fail2,conductor,{fromSide:'top',toSide:'bottom',color:P.amber});
 t(s,'Failure feedback','Compilation errors / output mismatches',650,717,690,30,{size:21,color:P.amber,center:true});
 const gp1=point(s,'Guidance turn',1392,588),gp2=point(s,'Guidance return',195,588);a(s,conductor,gp1,{fromSide:'top',toSide:'bottom',color:P.amber,arrow:false});a(s,gp1,gp2,{color:P.amber,arrow:false});a(s,gp2,coder,{fromSide:'bottom',toSide:'top',color:P.amber});t(s,'Guidance','Guidance for the next edit',570,552,600,30,{size:21,color:P.amber,center:true});
+}
+{
+const s=slide('Usage scenarios','Intended usage scenarios drawn from the scenario documents. US01: engineer-supplied kernel with optional region, bottleneck or transformation guidance. US02: manually initiated search over existing code. US03: scheduled proactive discovery without per-kernel ranges or hypotheses required for each nightly run. US04: a focused investigation of a suspected rewrite or pass interaction. US06: start without an NPU, retain the same snapshot, then continue on an NPU machine, potentially changing the metric to runtime. These journeys can overlap and do not prescribe a particular interface. The workflow is to be tried and refined manually before choosing automation and interaction details. Concrete routes and capabilities remain to establish.','usage-scenarios/README.md\nusage-scenarios/US01 - Investigate a particular kernel.md\nusage-scenarios/US02 - Search a collection on demand.md\nusage-scenarios/US03 - Nightly CI discovery.md\nusage-scenarios/US04 - Investigate an optimization hypothesis.md\nusage-scenarios/US06 - Investigate on host and evaluate on NPU.md');
+const scenarios=[
+ ['Investigate one kernel','Supply a kernel, with optional region or bottleneck guidance.'],
+ ['Search a corpus','Launch an on-demand search across existing kernels.'],
+ ['Run nightly CI discovery','Seek improvements in scheduled runs before an issue is noticed.'],
+ ['Test an optimization hypothesis','Investigate a suspected rewrite or pass-placement opportunity.'],
+ ['Continue from host to NPU','Search on a host; continue from the same snapshot on NPU, including runtime evaluation.']
+];
+scenarios.forEach(([title,body],i)=>{const y=174+i*132;t(s,'Scenario '+(i+1),title,60,y,430,108,{size:30,bold:true,color:P.blue,middle:true});t(s,'Scenario detail '+(i+1),body,520,y,1020,108,{size:28,middle:true});if(i<scenarios.length-1)bar(s,60,y+120,1480);});
 }
 {
 const s=slide('Proposed Ascend investigation architecture','Framework design defines stage contracts and a default search policy. Read-only input snapshots remain distinct from candidate working copies. A single agent session proposes candidate IR and permitted pipeline changes. Adapters compile the fixed baseline route and each candidate route through saved recipes. Candidate kernels and pipeline variants have separate identities. Typed feedback returns independent outcomes and evidence pointers to the same conversation. The durable store records intent and completion plus budget usage at every stage.','Framework design §§2.1–2.6; MVP dialect knowledge task');
@@ -279,6 +290,6 @@ await fs.mkdir(path.join(root,'.codex-finalizer'),{recursive:true});
 await fs.mkdir(path.dirname(out),{recursive:true});
 const candidate=path.join(root,'.codex-finalizer','technical-candidate.pptx');
 await(await PresentationFile.exportPptx(deck)).save(candidate);
-await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:23,requiredNativeTableOwnerSlides:[2,7,8,9,10,12,14,15,16,17,19,20,21,22,23],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[2,7,8,9,10,12,14,15,16,17,19,20,21,22,23].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
+await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:24,requiredNativeTableOwnerSlides:[2,8,9,10,11,13,15,16,17,18,20,21,22,23,24],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[2,8,9,10,11,13,15,16,17,18,20,21,22,23,24].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
 await fs.writeFile(path.join(root,'technical-outline.json'),JSON.stringify(source,null,2)+'\n');
 console.log('Created '+deck.slides.items.length+' editable technical slides.');

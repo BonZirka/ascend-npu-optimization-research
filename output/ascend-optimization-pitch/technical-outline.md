@@ -93,15 +93,17 @@ The slide introduces the intended uses before the architecture. A kernel investi
 
 **Sources:** [[usage-scenarios/README|Usage scenario index]] and the linked US01, US02, US03, US04 and US06 discussion drafts.
 
-### 07 — Investigation control and data flow
+### 07 — Proposed framework architecture
 
-**On-slide structure:** A top-to-bottom interaction sequence with four responsibility lanes: framework controller, IR-editing agent, evaluation adapters and experiment record. Every horizontal arrow names its request or data/reference handoff. Blue means work requests/control transitions; grey means artifact references or recorded outcomes. A dashed blue loop explicitly returns retry decisions to the next editing task with retained feedback. Lane membership does not choose deployment boundaries or a user-facing API.
+**On-slide structure:** A responsibility and interaction diagram centred on the framework controller. An investigation request supplies original code and policy. The controller exchanges editing tasks and candidate IR with the editing agent, and paired evaluation requests/results with the adapters. Blue arrows request work, grey arrows carry inputs/results and the green branch retains a qualifying finding. All arrows are solid, with named handoffs; the view does not imply a deployment topology or a storage protocol.
 
-The record supplies baseline/policy/progress references. The controller constructs the editing task and receives an edited-copy reference, then registers the submitted snapshot and obtains its immutable candidate ID. Framework scope checks precede evaluation; failed admission skips evaluation. The controller schedules a baseline/candidate comparison using IDs. Adapters resolve artifacts/recipes, append check and metric evidence, and return the saved comparison reference with diagnostic/status information.
+The framework prepares context, selects configured checks/metrics/pass controls, schedules work within budget and decides whether to accept, retry, defer or stop. The agent edits the scoped IR copy and returns candidate code and stated assumptions. Scope and policy admission remain framework responsibilities. Diagnostic and metric feedback reaches the controller before another editing task; a PRAGMA-style LLM Conductor is not assumed.
 
-The controller then applies required-check, metric-criterion and replay-readiness conditions. It publishes a reproducible finding or decides to retry, defer or stop. Compilation occurs in evaluation; the decision stage consumes recorded outcomes. Pending NPU work and later metric changes use the retained record. The normal-path sequence omits detailed retry protocols and preserves the authoritative-state contract.
+The evaluation block separates the compiler adapter (`bishengir-opt`, supported pass sequences and continuation), behavior-checking policy/coverage and baseline/candidate metric comparison. Its columns name responsibilities rather than imposing a universal order. Static scores or runtime can serve as metrics; a metric result alone does not qualify a finding. The green branch requires passing checks, improvement and complete replay material. Semantic evidence remains limited to the selected checking coverage.
 
-**Source basis:** Diagram clarity discussion; [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [candidate pass runner](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp).
+A supporting band shows the persistent shared experiment record: code and pass settings, checking/metric outcomes and feedback. It preserves replay and cross-environment continuation without drawing ID registration handshakes. The existing slide is retained in the [architecture backup](backups/2026-11-13-slide-07-e237cab/README.md).
+
+**Source basis:** [[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed source review]]; LPO Figure 2, Algorithms 1-2 and §3.3; PRAGMA Figures 1-2 and §III; [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [candidate pass runner](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp). Ascend integration and checking coverage remain to establish.
 
 ### 08 — Research directions and concrete starting points
 

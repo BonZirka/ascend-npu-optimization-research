@@ -23,3 +23,19 @@ soffice --headless --convert-to pdf --outdir "$PITCH_BUILD_ROOT/final" "$PITCH_B
 The script writes a private draft, finalization receipt and `technical-outline.json` under the build directory. It validates slide count, geometry, fonts, editable table ownership and Artifact Tool re-import before writing the final PPTX. Render and inspect all PDF pages before replacing committed deliverables. The JSON contains titles, speaker notes and references, not a substitute for the curated Markdown outline.
 
 When publishing a revision, copy the finalized PPTX and its PDF together, update the curated outline, and commit the iteration. Keep temporary previews, caches and validation receipts outside the vault.
+
+## Focused slide replacements
+
+For a change to one native diagram, keep the current delivered PPTX as the base. A complete generation can normalize formatting on unrelated slides. Build the authored revision in a fresh temporary directory, then copy only the requested slide and its speaker notes into a new candidate:
+
+```sh
+"$RUNTIME_PYTHON" replace-native-slide.py \
+  --base ../ascend-optimization-technical.pptx \
+  --authored "$PITCH_BUILD_ROOT/final/ascend-optimization-technical.pptx" \
+  --slide 7 \
+  --output "$PITCH_BUILD_ROOT/focused-candidate.pptx"
+```
+
+The helper resolves the presentation's slide order rather than assuming that file numbers equal slide positions. It preserves every other package part byte for byte. It supports native slides with the existing layout and speaker-note relationships; resource-bearing objects need an import workflow instead. The authored content still comes from Artifact Tool.
+
+Run the finalizer on the focused candidate, export that finalized PPTX to PDF and review the result before replacing the canonical files. For the slide 7 architecture revision, all other PPTX package parts and all other rendered PDF pages were preserved. Keep the Markdown outline and builder source aligned with the edited slide.

@@ -95,7 +95,7 @@ The slide introduces the intended uses before the architecture. A kernel investi
 
 ### 07 — Proposed framework architecture
 
-**On-slide structure:** Twelve functional modules replace the catch-all controller. The architecture shows their inputs and results, two candidate dimensions, separate checking/measurement branches, and feedback into bounded search. These are proposed logical boundaries, not deployed services or frozen APIs.
+**On-slide structure:** Twelve module names and essential payload/feedback labels. Responsibility descriptions, checking outcomes, comparison conditions and state requirements remain in the speaker notes and detailed contracts below. Module boundaries are proposed; the comparison and feedback connections remain intact.
 
 | Module | Responsibility |
 | --- | --- |
@@ -122,15 +122,13 @@ Exports preserve both IR and pass variants so rewrite-only, pass-only and joint 
 
 **Source basis:** [[questions/H03 - What is new in our approach|Framework design §§2.1-2.6]]; [[framework/planning/experiment-contract|Experiment contract]]; [[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed paper review]]; LPO Figure 2 and Algorithms 1-2; PRAGMA Figures 1-2 and §III; [candidate pass backend](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp). Ascend integration, module algorithms and checking/metric coverage remain open work. The older slide remains in the [architecture backup](backups/2026-11-13-slide-07-e237cab/README.md).
 
-### 08 — Research directions by module
+### 08 — Research directions and concrete starting points
 
-**On-slide structure:** The research agenda uses the same module names as slide 7. Each row gives candidate starting points, a comparison and the evidence to retain.
+**On-slide structure:** The agenda adds rewrite-only, pipeline-only and joint studies alongside the existing metrics, validation, harness, tool, selection and feedback studies.
 
-The rows cover region selection, context building, agent editing tools, pass planning/trial assembly, compilation/behavior checking, metric evaluation and feedback/controller policy. The agent-harness comparison concerns ordinary file edits versus structured IR tools and edit restrictions; pass-plan search remains with the framework's pass planner. Rewrite-only, ordering-only and combined studies remain distinct comparisons.
+The studies remain open. New pass-ordering work compares fixed-pipeline IR rewrites, existing-pass pipeline variants and their combinations. A shared experiment format and continuation across environments are implementation requirements, with exact schemas and compatible execution bindings to design. Advanced selectors, richer context, tools and feedback policies remain comparisons after the baseline.
 
-These are studies that can improve most of the modules. Request resolution, finding export and shared persistence also require implementation; they are not hidden inside a generic controller or represented as already solved research. Candidate tools, Ascend support and useful coverage remain unestablished. The diagram locates the work without selecting every listed mechanism.
-
-**Source basis:** [[questions/H03 - What is new in our approach|Framework design and open agenda]]; [[framework/planning/experiment-contract|Experiment records and continuation]]; [[research/LPO and PRAGMA - Workflow and diagram analysis|Paper workflow review]].
+**Source basis:** Framework research agenda; experiment records and continuation design; Project-owner clarification, 2026-11-11
 
 
 ### 09 — Search combines kernel variants and pass pipelines

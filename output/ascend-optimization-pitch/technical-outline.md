@@ -95,23 +95,38 @@ The slide introduces the intended uses before the architecture. A kernel investi
 
 ### 07 — Proposed framework architecture
 
-**On-slide structure:** A responsibility and interaction diagram centred on the framework controller. An investigation request supplies original code and policy. The controller exchanges editing tasks and candidate IR with the editing agent, and paired evaluation requests/results with the adapters. Blue arrows request work, grey arrows carry inputs/results and the green branch retains a qualifying finding. All arrows are solid, with named handoffs; the view does not imply a deployment topology or a storage protocol.
+**On-slide structure:** Twelve functional modules replace the catch-all controller. The architecture shows their inputs and results, two candidate dimensions, separate checking/measurement branches, and feedback into bounded search. These are proposed logical boundaries, not deployed services or frozen APIs.
 
-The framework prepares context, selects configured checks/metrics/pass controls, schedules work within budget and decides whether to accept, retry, defer or stop. The agent edits the scoped IR copy and returns candidate code and stated assumptions. Scope and policy admission remain framework responsibilities. Diagnostic and metric feedback reaches the controller before another editing task; a PRAGMA-style LLM Conductor is not assumed.
+| Module | Responsibility |
+| --- | --- |
+| Request resolver | Snapshot input and resolve scope, checks, objective, compilation profiles and limits. |
+| Region selector | Use the supplied region or selected classifiers to establish the next investigation scope. |
+| Context builder | Combine dialect semantics/examples, task settings, history and diagnostics. |
+| Agent harness | Expose scoped file/edit tools, invoke the IR-editing LLM and capture its candidate. |
+| Pass planner | Supply the baseline pipeline or bounded variants of existing passes/options in a fixed compiler build. |
+| Trial assembler | Check actual editing scope and bind IR, pass variants, case and fixed baseline into a recorded comparison. |
+| Compiler runner | Invoke recorded pipelines and produce required IR checkpoints or runnable artifacts plus diagnostics. |
+| Behavior checker | Run the selected checks and report outcomes, conditions and actual semantic coverage. |
+| Metric evaluator | Compare baseline and candidate using the configured static or runtime protocol. |
+| Feedback builder | Combine compiler/check diagnostics, metric comparisons and history into feedback for another task. |
+| Search policy | Apply budgets and acceptance criteria; retry, advance, defer, stop or dispatch export. |
+| Finding exporter | Retain the IR pair, conditions, evidence, metric delta and exercised replay recipe. |
 
-The evaluation block separates the compiler adapter (`bishengir-opt`, supported pass sequences and continuation), behavior-checking policy/coverage and baseline/candidate metric comparison. Its columns name responsibilities rather than imposing a universal order. Static scores or runtime can serve as metrics; a metric result alone does not qualify a finding. The green branch requires passing checks, improvement and complete replay material. Semantic evidence remains limited to the selected checking coverage.
+Blue arrows carry code, context, artifacts and evidence. Amber arrows carry feedback and next-task decisions. The green branch exports an eligible finding. The policy has separate next-region/retry and next-pass-plan paths; the editing agent does not control the whole investigation. Compiler errors can reach feedback directly. The compiler's artifact fan-out provides separate inputs to behavior checking and metric evaluation: it does not require concurrent execution or a universal order. Concrete routes can screen cheaply, check first or defer unavailable hardware work.
 
-A supporting band shows the persistent shared experiment record: code and pass settings, checking/metric outcomes and feedback. It preserves replay and cross-environment continuation without drawing ID registration handshakes. The existing slide is retained in the [architecture backup](backups/2026-11-13-slide-07-e237cab/README.md).
+Every module shares persistent requests, code/pass variants, cases, provenance, evidence, feedback, budgets and pending work. The record supports recovery, replay and compatible continuation elsewhere without making internal ID handshakes the main diagram. Scope admission, required checks, improvement and complete replay material remain necessary for a ready finding; unsupported or inconclusive required checks do not become successes.
 
-**Source basis:** [[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed source review]]; LPO Figure 2, Algorithms 1-2 and §3.3; PRAGMA Figures 1-2 and §III; [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [candidate pass runner](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp). Ascend integration and checking coverage remain to establish.
+**Source basis:** [[questions/H03 - What is new in our approach|Framework design §§2.1-2.6]]; [[framework/planning/experiment-contract|Experiment contract]]; [[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed paper review]]; LPO Figure 2 and Algorithms 1-2; PRAGMA Figures 1-2 and §III; [candidate pass backend](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp). Ascend integration, module algorithms and checking/metric coverage remain open work. The older slide remains in the [architecture backup](backups/2026-11-13-slide-07-e237cab/README.md).
 
-### 08 — Research directions and concrete starting points
+### 08 — Research directions by module
 
-**On-slide structure:** The agenda adds rewrite-only, pipeline-only and joint studies alongside the existing metrics, validation, harness, tool, selection and feedback studies.
+**On-slide structure:** The research agenda uses the same module names as slide 7. Each row gives candidate starting points, a comparison and the evidence to retain.
 
-The studies remain open. New pass-ordering work compares fixed-pipeline IR rewrites, existing-pass pipeline variants and their combinations. A shared experiment format and continuation across environments are implementation requirements, with exact schemas and compatible execution bindings to design. Advanced selectors, richer context, tools and feedback policies remain comparisons after the baseline.
+The rows cover region selection, context building, agent editing tools, pass planning/trial assembly, compilation/behavior checking, metric evaluation and feedback/search policy. The agent-harness comparison concerns ordinary file edits versus structured IR tools and edit restrictions; pass-plan search remains with the framework's pass planner. Rewrite-only, ordering-only and combined studies remain distinct comparisons.
 
-**Source basis:** Framework research agenda; experiment records and continuation design; Project-owner clarification, 2026-11-11
+These are studies that can improve most of the modules. Request resolution, finding export and shared persistence also require implementation; they are not hidden inside a generic controller or represented as already solved research. Candidate tools, Ascend support and useful coverage remain unestablished. The diagram locates the work without selecting every listed mechanism.
+
+**Source basis:** [[questions/H03 - What is new in our approach|Framework design and open agenda]]; [[framework/planning/experiment-contract|Experiment records and continuation]]; [[research/LPO and PRAGMA - Workflow and diagram analysis|Paper workflow review]].
 
 
 ### 09 — Search combines kernel variants and pass pipelines

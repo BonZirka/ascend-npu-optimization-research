@@ -86,7 +86,7 @@ def replace_slide(base, authored, number, output):
         if original.namelist() != result.namelist():
             raise ValueError('Package contents changed outside the selected slide')
         changed = {name for name in original.namelist() if original.read(name) != result.read(name)}
-        if changed != set(updates):
+        if not changed.issubset(updates):
             raise ValueError(f'Unexpected changed parts: {sorted(changed)}')
     print(f'Replaced slide {number} and its notes; all other package parts are unchanged.')
 

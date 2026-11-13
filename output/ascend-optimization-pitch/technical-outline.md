@@ -104,17 +104,21 @@ The slide introduces the intended uses before the architecture. A kernel investi
 | Context builder | Combine dialect semantics/examples, task settings, history and diagnostics. |
 | Agent harness | Expose scoped file/edit tools, invoke the IR-editing LLM and capture its candidate. |
 | Pass planner | Supply the baseline pipeline or bounded variants of existing passes/options in a fixed compiler build. |
-| Trial assembler | Check actual editing scope and bind IR, pass variants, case and fixed baseline into a recorded comparison. |
-| Compiler runner | Invoke recorded pipelines and produce required IR checkpoints or runnable artifacts plus diagnostics. |
-| Behavior checker | Run the selected checks and report outcomes, conditions and actual semantic coverage. |
+| Trial assembler | Check actual editing scope and bind region, original/candidate IR, pass plans, case and fixed baseline into the comparison. |
+| Compiler runner | Execute the bound comparison and supply comparable original/candidate checkpoints or runnable artifacts plus diagnostics. |
+| Behavior checker | Report passed, failed or inconclusive checks and the evidence/coverage actually obtained. |
 | Metric evaluator | Compare baseline and candidate using the configured static or runtime protocol. |
 | Feedback builder | Combine compiler/check diagnostics, metric comparisons and history into feedback for another task. |
-| Search policy | Apply budgets and acceptance criteria; retry, advance, defer, stop or dispatch export. |
-| Finding exporter | Retain the IR pair, conditions, evidence, metric delta and exercised replay recipe. |
+| Investigation controller | Coordinate dispatch, budgets, eligibility and next actions while delegating substantive work to the other modules. |
+| Finding exporter | Retain IR and pass variants, conditions, evidence, metric delta and the exercised replay recipe. |
 
-Blue arrows carry code, context, artifacts and evidence. Amber arrows carry feedback and next-task decisions. The green branch exports an eligible finding. The policy has separate next-region/retry and next-pass-plan paths; the editing agent does not control the whole investigation. Compiler errors can reach feedback directly. The compiler's artifact fan-out provides separate inputs to behavior checking and metric evaluation: it does not require concurrent execution or a universal order. Concrete routes can screen cheaply, check first or defer unavailable hardware work.
+Blue arrows carry code, context, artifacts and evidence. The editing agent submits candidate IR only through the trial assembler. The compiler runner produces the bound artifact pair consumed by checking and measurement; the outward arrow and compiler-output label make that ownership explicit. Checking and metric results now pass directly down to the feedback builder, which sends feedback to the investigation controller. Compiler diagnostics can bypass downstream evaluation. The two evaluation branches describe data dependencies, not mandatory concurrency or a universal order.
 
-Every module shares persistent requests, code/pass variants, cases, provenance, evidence, feedback, budgets and pending work. The record supports recovery, replay and compatible continuation elsewhere without making internal ID handshakes the main diagram. Scope admission, required checks, improvement and complete replay material remain necessary for a ready finding; unsupported or inconclusive required checks do not become successes.
+Amber paths dispatch alternative next actions from the same controller: retry or advance a region, or request another permitted pass plan. Their priority, allocation and stopping strategy remain search-policy work; the diagram does not prescribe exhausting all pass variants before moving to another region. Shared persistent state records the explored region/IR/pass/case combinations, reusable candidates, outcomes, decisions, budgets and pending work. All modules read and write their relevant state through this layer and restore compatible progress on continuation.
+
+The green export branch still requires scope admission, successful compilation, required checks, improvement and complete replay material under the selected policy. Inconclusive or unsupported required evidence remains an unresolved attempt, retained in the experiment history rather than accepted as a finding. Passing selected tests reports their coverage and does not become an unconditional proof.
+
+Exports preserve both IR and pass variants so rewrite-only, pass-only and joint comparisons remain distinguishable. Those observations do not automatically establish whether the cause is an absent transformation, a missed trigger, pass ordering or a deliberate tradeoff. Root-cause diagnosis remains follow-up work.
 
 **Source basis:** [[questions/H03 - What is new in our approach|Framework design §§2.1-2.6]]; [[framework/planning/experiment-contract|Experiment contract]]; [[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed paper review]]; LPO Figure 2 and Algorithms 1-2; PRAGMA Figures 1-2 and §III; [candidate pass backend](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp). Ascend integration, module algorithms and checking/metric coverage remain open work. The older slide remains in the [architecture backup](backups/2026-11-13-slide-07-e237cab/README.md).
 
@@ -122,7 +126,7 @@ Every module shares persistent requests, code/pass variants, cases, provenance, 
 
 **On-slide structure:** The research agenda uses the same module names as slide 7. Each row gives candidate starting points, a comparison and the evidence to retain.
 
-The rows cover region selection, context building, agent editing tools, pass planning/trial assembly, compilation/behavior checking, metric evaluation and feedback/search policy. The agent-harness comparison concerns ordinary file edits versus structured IR tools and edit restrictions; pass-plan search remains with the framework's pass planner. Rewrite-only, ordering-only and combined studies remain distinct comparisons.
+The rows cover region selection, context building, agent editing tools, pass planning/trial assembly, compilation/behavior checking, metric evaluation and feedback/controller policy. The agent-harness comparison concerns ordinary file edits versus structured IR tools and edit restrictions; pass-plan search remains with the framework's pass planner. Rewrite-only, ordering-only and combined studies remain distinct comparisons.
 
 These are studies that can improve most of the modules. Request resolution, finding export and shared persistence also require implementation; they are not hidden inside a generic controller or represented as already solved research. Candidate tools, Ascend support and useful coverage remain unestablished. The diagram locates the work without selecting every listed mechanism.
 

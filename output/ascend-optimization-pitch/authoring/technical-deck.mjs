@@ -147,7 +147,7 @@ const scenarios=[
 scenarios.forEach(([title,body],i)=>{const y=174+i*132;t(s,'Scenario '+(i+1),title,60,y,430,108,{size:30,bold:true,color:P.blue,middle:true});t(s,'Scenario detail '+(i+1),body,520,y,1020,108,{size:28,middle:true});if(i<scenarios.length-1)bar(s,60,y+120,1480);});
 }
 {
-const s=slide('Proposed framework architecture','Proposed functional decomposition of the framework. Boxes name modules, not deployed services. Blue arrows carry code, context, artifacts and evidence. Amber arrows carry feedback or the next search task. The green branch exports an eligible finding. The request resolver snapshots supplied code and resolves scope, compilation/checking profiles, objective and limits. Region selection uses the supplied region or selected classifiers; the classifier can initially be the prompted agent rather than a separate static analysis. The context builder combines the selected region, versioned dialect semantics/examples, task settings and recorded history/diagnostics. The agent harness constructs the agent interaction, exposes permitted file/editing tools and captures candidate IR produced by the LLM on a working copy. The agent is responsible for IR edits, not framework scheduling or compiler changes. Pass planning is a separate framework module: it supplies the fixed baseline pipeline or bounded variants of existing registered passes and options in a fixed compiler build. The trial assembler checks actual editing scope and mechanically enforceable conditions, snapshots submissions and binds original/candidate IR, explicit pass variants and case material. It preserves rejected submissions. The compiler runner invokes each recorded code/pipeline combination and returns required IR checkpoints or runnable artifacts plus compiler diagnostics; compatible baseline results can be reused. bishengir-opt is the candidate registered-pass backend; supported checkpoints, continuation and runnable NPU routes remain to establish. The artifact fan-out supplies behavior checking and metric evaluation independently. These are data dependencies, not a requirement to run both branches concurrently or in a universal order. A route may use cheap screening, require behavior checks first or defer hardware work. Compiler failures can reach feedback without downstream artifacts. The behavior checker reports selected test/refinement outcomes and semantic coverage; ordinary structural validity is not a behavior proof. The metric evaluator compares the baseline and candidate under a static indicator or runtime protocol. Unsupported, inconclusive, failed and unavailable outcomes remain distinguishable. The feedback builder combines compiler/checking diagnostics, counterexamples when available, metric comparisons and history into feedback for subsequent tasks. Search policy owns remaining budgets, eligibility and dispatch decisions: retry a region, advance selection, request another permitted pass plan, defer unavailable work or stop. The outer amber path advances or retries region selection; the shorter amber path requests another pass plan. These are alternative next actions, not mandatory traversal of every module on every iteration. Additional agent assumptions need evidence or review. The finding exporter requires admission/compilation/checking conditions, sufficient metric improvement and complete exercised replay material. It emits the IR pair, conditions, checking evidence, delta and replay recipe, not an automatically implemented optimization pass. Every module shares the persistent experiment record for requests, variants, cases, provenance, model-visible context, outcomes, spent/reserved budgets and pending work, supporting recovery and compatible continuation elsewhere. The next slide organizes open studies around these module boundaries. The decomposition locates implementation and research work; concrete algorithms, support coverage and interfaces are not established capabilities.','Framework design §§2.1-2.6: questions/H03 - What is new in our approach.md\nframework/planning/experiment-contract.md\nresearch/LPO and PRAGMA - Workflow and diagram analysis.md\nLPO Figure 2 and Algorithms 1-2: '+LPO+'\nPRAGMA Figures 1-2 and §III: '+PRAGMA+'\nCandidate pass backend: https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp');
+const s=slide("Proposed framework architecture","Proposed functional decomposition with twelve modules. Blue arrows carry code, context, artifacts and evidence. Amber arrows carry feedback and alternative dispatch decisions. Green exports an eligible finding. The request resolver snapshots supplied code and resolves guidance, scope, compiler/checker/evaluator profiles and limits. Region selection respects a supplied scope or selected classifiers. The context builder supplies versioned dialect semantics, examples, task settings and recorded diagnostics/history. The agent harness exposes scoped file/edit tools, invokes the IR-editing LLM and captures only proposed candidate IR and assumptions. Its output goes to the trial assembler, never directly to evaluators. The trial assembler owns comparison binding: region, original/candidate IR, baseline/candidate pass plans, case and fixed reference. It checks mechanically enforceable scope/constraints and preserves rejected submissions. The compiler runner executes the recorded combinations, reusing a compatible baseline where justified, and produces comparable IR checkpoints or runnable artifacts. Evaluators receive the artifact pair produced by the compiler runner under the bound comparison. Behavior checking and metric evaluation consume the bound compiler outputs independently; their fan-out does not prescribe concurrent execution or a universal order. Compiler diagnostics can bypass those stages and reach feedback directly. The behavior checker reports pass, fail or inconclusive/unsupported evidence with declared coverage. Passing selected tests is not an unconditional equivalence proof. The metric evaluator returns paired values and the configured comparison. Straight downward result arrows feed the feedback builder, which formats diagnostics, comparisons and relevant history for subsequent tasks. The investigation controller coordinates dispatch, budgets and eligibility, delegating selection, context, editing, pass planning, compilation and evaluation to the named modules. The two amber return paths are alternative next actions: retry/advance a region or request another allowed pass plan. Their ordering and allocation remain search-policy work, not a commitment to exhaust every pipeline for each region. Shared persistent state records explored region/IR/pass/case combinations, candidate reuse, evidence, decisions and spent/reserved budgets. All modules read and write their relevant artifacts and progress through that layer, which supports recovery and compatible continuation. Eligibility requires configured admission, compilation and required behavior checks, sufficient metric improvement and complete exercised replay material. Inconclusive required checks remain unresolved attempts; they are retained as experiment records rather than accepted findings. The controller does not silently relax checking policy. The finding exporter preserves IR and pass variants, applicability conditions, evidence, delta and replay recipe. This supports comparing rewrite-only, pass-only and joint experiments. It does not automatically establish whether a compiler transformation is absent, deliberately blocked or mistimed; causal diagnosis remains follow-up engineering. No compiler source modification or rebuild is part of the search. bishengir-opt is the candidate existing-pass backend; concrete checkpoints, Ascend semantics, metrics and NPU execution routes remain to establish.","Framework design §§2.1-2.6: questions/H03 - What is new in our approach.md\nframework/planning/experiment-contract.md\nresearch/LPO and PRAGMA - Workflow and diagram analysis.md\nLPO Figure 2 and Algorithms 1-2: https://arxiv.org/abs/2508.16125v2\nPRAGMA Figures 1-2 and §III: https://arxiv.org/abs/2511.06345v2\nProject-owner supplied diagram review, 2026-11-14\nCandidate pass backend: https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp");
 function edge(name,x1,y1,x2,y2,color=P.blue,arrow=true){
  const start=point(s,name+' start',x1,y1),end=point(s,name+' end',x2,y2);
  const vertical=x1===x2,forward=vertical?y2>y1:x2>x1;
@@ -169,19 +169,19 @@ module('Request resolver','Kernel or corpus and guidance\nResolve checks, metric
 module('Region selector','Supplied range or classifiers\nSelect the next code region',585,205,420);
 module('Context builder','Dialect semantics and examples\nTask, history and diagnostics',1110,205,430);
 module('Pass planner','Existing passes and options\nBounded pipeline variants',110,360,380);
-module('Trial assembler','Check scope and bind the trial\nIR, passes, case and baseline',585,360,420);
+module('Trial assembler','Bind comparison and check scope\nRegion, IR, passes, case, baseline',585,360,420);
 module('Agent harness','File tools for scoped IR edits\nLLM returns candidate IR',1110,360,430,110,{bg:P.lightPurple,color:P.purple,border:P.purple});
-module('Search policy','Budgets and acceptance criteria\nRetry, defer or stop',110,520,380,120,{bg:P.pale,color:P.amber,border:P.amber});
-module('Compiler runner','bishengir-opt pass execution\nContinue to required checkpoints',585,520,420,120);
-module('Finding exporter','IR pair, conditions and evidence\nMetric delta and replay recipe',110,690,380,110,{bg:P.lightGreen,color:P.green,border:P.green});
-module('Feedback builder','Merge diagnostics and metrics\nPrepare feedback for next task',585,690,420,110,{bg:P.pale,color:P.amber,border:P.amber});
+module('Investigation controller','Dispatch work within budget\nAccept, retry, defer or stop',585,690,420,110,{bg:P.pale,color:P.amber,border:P.amber});
+module('Compiler runner','Compile the bound comparison\nbishengir-opt and checkpoints',585,520,420,120);
+module('Finding exporter','IR and pass variants, conditions\nEvidence, delta and replay recipe',110,690,380,110,{bg:P.lightGreen,color:P.green,border:P.green});
+module('Feedback builder','Combine diagnostics and comparisons\nPrepare feedback for the next task',1110,690,430,110,{bg:P.pale,color:P.amber,border:P.amber});
 
-box(s,'Behavior checker frame','',1110,520,200,120,{bg:P.tint,color:P.line});
-t(s,'Behavior checker heading','Behavior\nchecker',1124,532,172,50,{size:24,bold:true,color:P.blue,middle:true});
-t(s,'Behavior checker responsibility','Selected checks\nCoverage limits',1124,589,172,42,{size:20,middle:true});
-box(s,'Metric evaluator frame','',1340,520,200,120,{bg:P.tint,color:P.line});
-t(s,'Metric evaluator heading','Metric\nevaluator',1354,532,172,50,{size:24,bold:true,color:P.blue,middle:true});
-t(s,'Metric evaluator responsibility','Static or runtime\nPaired comparison',1354,589,172,42,{size:20,middle:true});
+box(s,'Behavior checker frame','',1110,520,230,120,{bg:P.tint,color:P.line});
+t(s,'Behavior checker heading','Behavior checker',1124,534,202,32,{size:23,bold:true,color:P.blue,middle:true});
+t(s,'Behavior checker responsibility','Pass, fail, inconclusive\nCoverage recorded',1124,581,202,51,{size:19,middle:true});
+box(s,'Metric evaluator frame','',1360,520,180,120,{bg:P.tint,color:P.line});
+t(s,'Metric evaluator heading','Metric\nevaluator',1374,532,152,50,{size:24,bold:true,color:P.blue,middle:true});
+t(s,'Metric evaluator responsibility','Static or runtime\nPaired values',1374,589,152,42,{size:19,middle:true});
 
 edge('Resolve request for region selection',490,260,585,260);
 t(s,'Resolved request label','Request',495,225,85,24,{size:18,color:P.blue,center:true,middle:true});
@@ -198,45 +198,47 @@ t(s,'Pass variant label','Pass plan',495,380,85,24,{size:18,color:P.blue,center:
 edge('Capture agent IR candidate',1110,415,1005,415);
 t(s,'IR variant label','IR variant',1010,380,95,24,{size:18,color:P.blue,center:true,middle:true});
 edge('Schedule recorded paired trial',795,470,795,520);
-t(s,'Paired trial label','Paired trial',815,481,185,26,{size:19,color:P.blue,middle:true});
+t(s,'Paired trial label','Bound comparison',815,481,185,26,{size:19,color:P.blue,middle:true});
 
-edge('Produced artifact exit',1005,560,1045,560,P.blue,false);
-edge('Produced artifact rise',1045,560,1045,500,P.blue,false);
-edge('Produced artifact fan-out',1045,500,1440,500,P.blue,false);
-edge('Supply behavior-check artifacts',1210,500,1210,520);
-edge('Supply metric artifacts',1440,500,1440,520);
-s.shapes.add({name:'Artifact fan-out junction',geometry:'ellipse',position:{left:1206,top:496,width:8,height:8},fill:P.blue,line:noLine});
-t(s,'Produced artifact pair label','IR or runnable artifact pair',1090,472,450,24,{size:19,color:P.blue,middle:true});
+edge('Produced artifact exit',1005,560,1070,560,P.blue);
+edge('Produced artifact rise',1070,560,1070,505,P.blue,false);
+edge('Produced artifact fan-out',1070,505,1450,505,P.blue,false);
+edge('Supply behavior-check artifacts',1225,505,1225,520);
+edge('Supply metric artifacts',1450,505,1450,520);
+s.shapes.add({name:'Artifact fan-out junction',geometry:'ellipse',position:{left:1222,top:502,width:6,height:6},fill:P.blue,line:noLine});
+t(s,'Produced artifact pair label','Compiler output: baseline and candidate artifacts',1045,476,495,24,{size:18,color:P.blue,middle:true});
 
-edge('Compiler diagnostics to feedback',795,640,795,690);
-t(s,'Compiler diagnostics label','Compiler diagnostics',610,651,175,28,{size:18,color:P.blue,middle:true});
-edge('Checking outcome descent',1210,640,1210,655,P.blue,false);
-edge('Checking outcome return',1210,655,900,655,P.blue,false);
-edge('Checking evidence to feedback',900,655,900,690);
-edge('Metric outcome descent',1440,640,1440,675,P.blue,false);
-edge('Metric outcome return',1440,675,960,675,P.blue,false);
-edge('Metric evidence to feedback',960,675,960,690);
+edge('Compiler diagnostic descent',990,640,990,665,P.blue,false);
+edge('Compiler diagnostic handoff',990,665,1160,665,P.blue,false);
+edge('Compiler diagnostics to feedback',1160,665,1160,690);
+t(s,'Compiler diagnostics label','Compiler diagnostics',1010,641,200,22,{size:18,color:P.blue,middle:true});
+edge('Checking evidence to feedback',1225,640,1225,690);
+t(s,'Checking status label','Status',1237,650,100,24,{size:18,color:P.blue,middle:true});
+edge('Metric evidence to feedback',1450,640,1450,690);
+t(s,'Metric values label','Values',1460,650,80,24,{size:18,color:P.blue,middle:true});
 
-edge('Feedback exit',585,745,535,745,P.amber,false);
-edge('Feedback rise',535,745,535,580,P.amber,false);
-edge('Feedback to search policy',535,580,490,580,P.amber);
-t(s,'Measured feedback label','Feedback',440,651,90,28,{size:18,color:P.amber,middle:true});
-edge('Advance permitted pipeline search',300,520,300,470,P.amber);
-t(s,'Next pass-plan label','Next pass plan',320,481,180,26,{size:19,color:P.amber,middle:true});
-edge('Next task exit',110,580,60,580,P.amber,false);
-edge('Next task outer return',60,580,60,190,P.amber,false);
+edge('Feedback to investigation controller',1110,745,1005,745,P.amber);
+t(s,'Measured feedback label','Feedback',1010,710,95,24,{size:18,color:P.amber,center:true,middle:true});
+edge('Next pass-plan ascent',660,690,660,655,P.amber,false);
+edge('Next pass-plan dispatch',660,655,300,655,P.amber,false);
+edge('Advance permitted pipeline search',300,655,300,470,P.amber);
+t(s,'Next pass-plan label','Next pass plan',320,570,200,28,{size:19,color:P.amber,middle:true});
+edge('Next region-task ascent',620,690,620,675,P.amber,false);
+edge('Next region-task exit',620,675,60,675,P.amber,false);
+edge('Next task outer return',60,675,60,190,P.amber,false);
 edge('Next task dispatch',60,190,795,190,P.amber,false);
 edge('Next task to region selector',795,190,795,205,P.amber);
-t(s,'Next search-task label','Next task',70,325,160,24,{size:19,color:P.amber,middle:true});
+t(s,'Next search-task label','Next region or retry',70,325,230,24,{size:19,color:P.amber,middle:true});
 
-edge('Export eligible finding',300,640,300,690,P.green);
-t(s,'Finding acceptance label','Accept',320,651,100,28,{size:19,color:P.green,middle:true});
-const record=t(s,'Persistent shared record','Persistent experiment record: input, IR and pass variants, evidence, feedback and pending work. Resume or replay.',60,815,1480,25,{size:20,bg:P.tint,middle:true,pad:{left:10,right:10,top:0,bottom:0}});
-record.text.get('Persistent experiment record:').bold=true;
-record.text.get('Persistent experiment record:').fill=P.blue;
+edge('Export eligible finding',585,745,490,745,P.green);
+t(s,'Finding acceptance label','Accept',495,710,85,24,{size:18,color:P.green,center:true,middle:true});
+
+const record=t(s,'Persistent shared record','Shared persistent state: all modules read and write trials, artifacts, results, decisions and resumable execution state.',60,815,1480,25,{size:20,bg:P.tint,middle:true,pad:{left:10,right:10,top:0,bottom:0}});
+record.text.get('Shared persistent state:').bold=true;
+record.text.get('Shared persistent state:').fill=P.blue;
 }{
-const s=slide('Research directions by module','The research studies refine the modules in the preceding architecture. Region selection compares supplied scopes, prompted selection and static/cost-guided classifiers. Context construction studies instructions, dialect references and retrieval. The agent harness studies file-based versus operation-aware tools and edit restrictions. Pass planner and trial assembler studies compare IR-only, existing-pass ordering-only and joint search. Compiler runner and behavior checker studies establish checkpoint compatibility and semantic coverage. Metric evaluation compares cheap indicators with downstream code or runtime where feasible. Feedback builder and search policy studies compare feedback detail, history use and budget allocation. The module mapping locates the work; it does not select every listed mechanism or establish Ascend integration. Shared records, provenance, replay and cross-environment continuation support every module.','Framework research agenda and design §§2.1-2.6\nresearch/LPO and PRAGMA - Workflow and diagram analysis.md\nframework/planning/experiment-contract.md');
-tbl(s,[['Module','Concrete starting points','What to compare','Evidence to retain'],['Region selector','Use-def / effect scans.\nCost or profile estimates.','Supplied range vs prompted, static or cost-guided selection.','Coverage, useful yield and selection cost.'],['Context builder','Codex / Claude Code / OpenCode.\nSQL agents / PaperQA.','Direct dialect context vs retrieval or added analyses.','Useful findings, invalid edits and context cost.'],['Agent harness','File edits and diagnostics.\nOperation-aware editor.','Ordinary file edits vs structured IR tools and edit restrictions.','Valid proposals, reachable changes and total cost.'],['Pass planner\nTrial assembler','MLIR textual pass pipelines.\nIR variants + scoped pass edits.','Rewrite only, ordering only and combined candidates.','Full pass sequences, checkpoints and paired results.'],['Compiler runner\nBehavior checker','MLIR verifier / Alive2.\nMLIR-TV / xdsl-smt.','Checkpoint compatibility and cross-pass semantic coverage.','Route matrix, assumptions and reproducible probes.'],['Metric evaluator','MLIR op statistics.\nLLVM TTI / llvm-mca.\nAscend msProf.','Cheap indicators vs downstream code or execution.','Coverage, downstream survival and collection cost.'],['Feedback builder\nSearch policy','LPO errors / counterexamples.\nPRAGMA profiles and history.','Feedback detail, continuation and budget allocation.','Attempt traces, useful yield and expensive checks.']],[235,415,440,390],168,[54,87,87,87,87,87,87,87],23);
+const s=slide('Research directions by module','The research studies refine the modules in the preceding architecture. Region selection compares supplied scopes, prompted selection and static/cost-guided classifiers. Context construction studies instructions, dialect references and retrieval. The agent harness studies file-based versus operation-aware tools and edit restrictions. Pass planner and trial assembler studies compare IR-only, existing-pass ordering-only and joint search. Compiler runner and behavior checker studies establish checkpoint compatibility and semantic coverage. Metric evaluation compares cheap indicators with downstream code or runtime where feasible. Studies of feedback construction and controller policy compare feedback detail, history use and budget allocation. The module mapping locates the work; it does not select every listed mechanism or establish Ascend integration. Shared records, provenance, replay and cross-environment continuation support every module.','Framework research agenda and design §§2.1-2.6\nresearch/LPO and PRAGMA - Workflow and diagram analysis.md\nframework/planning/experiment-contract.md');
+tbl(s,[['Module','Concrete starting points','What to compare','Evidence to retain'],['Region selector','Use-def / effect scans.\nCost or profile estimates.','Supplied range vs prompted, static or cost-guided selection.','Coverage, useful yield and selection cost.'],['Context builder','Codex / Claude Code / OpenCode.\nSQL agents / PaperQA.','Direct dialect context vs retrieval or added analyses.','Useful findings, invalid edits and context cost.'],['Agent harness','File edits and diagnostics.\nOperation-aware editor.','Ordinary file edits vs structured IR tools and edit restrictions.','Valid proposals, reachable changes and total cost.'],['Pass planner\nTrial assembler','MLIR textual pass pipelines.\nIR variants + scoped pass edits.','Rewrite only, ordering only and combined candidates.','Full pass sequences, checkpoints and paired results.'],['Compiler runner\nBehavior checker','MLIR verifier / Alive2.\nMLIR-TV / xdsl-smt.','Checkpoint compatibility and cross-pass semantic coverage.','Route matrix, assumptions and reproducible probes.'],['Metric evaluator','MLIR op statistics.\nLLVM TTI / llvm-mca.\nAscend msProf.','Cheap indicators vs downstream code or execution.','Coverage, downstream survival and collection cost.'],['Feedback builder\nInvestigation controller','LPO errors / counterexamples.\nPRAGMA profiles and history.','Feedback detail, continuation and budget allocation.','Attempt traces, useful yield and expensive checks.']],[235,415,440,390],168,[54,87,87,87,87,87,87,87],23);
 foot(s,'Candidate tools and mechanisms to investigate. Ascend integration and useful semantic / metric coverage remain unestablished.');
 }
 

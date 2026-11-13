@@ -1,0 +1,19 @@
+{
+  "source_commit": "e237cab6f0517f5939ae15d8fe611c16fc5a7f2a",
+  "slide": 7,
+  "slide_title": "Investigation control and data flow",
+  "files": {
+    "ascend-optimization-technical.pptx": {
+      "sha256": "560bd71a87a4b1979fc4f1076d2750ff0348490c9bde250cb82848747d9ab0c2",
+      "bytes": 134933
+    },
+    "ascend-optimization-technical.pdf": {
+      "sha256": "21c96c93e2a6db4233757d1274402206b15dbacfb296c6d73d7eb538dbe413a8",
+      "bytes": 496743
+    },
+    "slide-07.png": {
+      "sha256": "cbf0197456fb1be2aa4a021f4264265730d4ca5f55ffd535e906874f413a2762",
+      "bytes": 132578
+    }
+  }
+}

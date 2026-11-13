@@ -29,11 +29,13 @@ Whether detailed profiling feedback helps LLMs generate faster kernels than corr
 
 ## Approach
 
-- Coder proposes code; a deterministic Verifier compiles, executes and compares outputs.
+- Coder proposes code; a non-LLM Verifier compiles, executes and compares outputs.
 - Profiler collects CPU `perf` or GPU Nsight Compute metrics.
 - Conductor interprets diagnostics, metric definitions and profiles, retaining the best code/profile pair to guide revisions. (§III; Figures 1–2.)
 
 Method reference: [[attachments/papers/PRAGMA-2511.06345v2.pdf#page=2|§III, PDF page 2]].
+
+Detailed source review: [[research/LPO and PRAGMA - Workflow and diagram analysis|original diagrams, exact feedback paths, checking responsibilities and reuse limits]]. The LPO section also distinguishes the paper from its pinned public artifact. This review does not settle our Ascend design.
 
 ## Evidence and results
 

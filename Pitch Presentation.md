@@ -6,6 +6,8 @@
 
 [[Pitch Follow-ups|Deferred presentation changes]]
 
+[[research/LPO and PRAGMA - Workflow and diagram analysis|Detailed review of the original paper diagrams]] · [[output/ascend-optimization-pitch/backups/2026-11-13-slide-07-e237cab/README|Current architecture slide backup]]
+
 [[usage-scenarios/README|Usage scenarios — discussion drafts for architecture, interfaces and pitch motivation]]
 
 The revision combines new optimization opportunities with pass placement / ordering experiments. It includes range and precision tracking, cross-pass semantic limits, named research starting points and a shared format for kernel/pipeline variants, evidence and LLM-produced reports. [Experiment records and continuation design](framework/planning/experiment-contract.md) specifies how unfinished work can continue in another compatible environment. These are proposed contracts with concrete integration and coverage still to establish. The primary target remains AscendNPU-IR and the problem-first narrative is retained.

@@ -32,6 +32,8 @@ Discovering missed local LLVM optimizations while rejecting incorrect LLM replac
 
 Method reference: [[attachments/papers/LPO-2508.16125v2.pdf#page=7|§3.3, PDF page 7]].
 
+Detailed source review: [[research/LPO and PRAGMA - Workflow and diagram analysis|original diagrams, exact feedback paths, checking responsibilities and reuse limits]]. The LPO section also distinguishes the paper from its pinned public artifact. This review does not settle our Ascend design.
+
 ## Evidence and results
 
 **Authors' reports:**

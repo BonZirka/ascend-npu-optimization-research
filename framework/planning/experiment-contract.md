@@ -4,6 +4,14 @@
 
 This extends [[questions/H03 - What is new in our approach|the framework design]]. The framework should investigate **new optimization opportunities and better placement/ordering of existing passes together**. Its shared records must represent kernel permutations, pipeline alternatives, experiment evidence and LLM-produced reports, and allow unfinished work to continue in another compatible execution environment.
 
+## Control and execution ownership
+
+The framework controls the investigation and generates the editing agent's prompts from the task, context, restrictions and retained evidence. It owns case/scope selection, candidate capture, pass-sequence configuration, execution, limits, acceptance, continuation and persistent state. The agent edits an assigned IR working copy and records proposed assumptions; it does not own compiler-pass configuration or investigation scheduling.
+
+Pass-order experiments invoke existing registered passes with supported options using a fixed compiler build. Compiler source modification and rebuild are outside these experiments. `bishengir-opt` is a candidate backend for this adapter. Its upstream default driver registers MLIR/BiShengIR passes and calls `MlirOptMain`; some targets delegate to another binary, so concrete build/target coverage still needs verification. See [driver source](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp) and [MLIR textual pipelines](https://mlir.llvm.org/docs/Tutorials/MlirOpt/).
+
+Pass-by-pass control does not fix process granularity: running a configured sequence within the existing driver and separate invocations require evaluation against the supported checkpoint/state contract. Installed pass inventory, nesting, prerequisite handling, artifact round trips and device compilation continuation remain open in [[questions/Q08 - Compilation continuation and validation routes|Q08]]. No new user-facing interface or pass-selection algorithm is selected here.
+
 ## Search space and baseline
 
 Preserve a fixed baseline kernel/IR and its baseline pipeline. A candidate can change the kernel/IR, the permitted pass sequence/options, or both. Kernel configurations can also vary shape, type, layout, precision and supplied inputs. The candidate space is bounded by request scope, pass prerequisites, available checkpoints, validation coverage and resource limits. It is not an instruction to enumerate every combination.

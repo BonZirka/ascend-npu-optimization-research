@@ -12,6 +12,12 @@ Q08 owns the feasibility and compatibility of the compilation/validation route. 
 
 Correctness checking, improvement assessment and runtime timing have different purposes. Avoiding timing does not itself establish an NPU-free correctness-checking route.
 
+## Candidate pass-execution entry point
+
+**Source observation, 2026-11-13:** the [upstream `bishengir-opt` driver](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp) registers MLIR and BiShengIR dialects/passes and calls `MlirOptMain` in its default path. It also contains target-dependent delegation. This supports investigating the existing driver's pass/pipeline interface as a framework adapter, using a fixed compiler build. [MLIR's driver documentation](https://mlir.llvm.org/docs/Tutorials/MlirOpt/) describes ordered textual pipelines, options, operation anchoring and IR output.
+
+The installed build's registered passes/options, target behavior, accepted snapshots, round-trip state and downstream continuation still require manual demonstration. This observation does not establish a runnable Ascend validation route or require a separate process for each pass.
+
 ## Distinguish the relevant checkpoints
 
 | Term | Meaning for this investigation |

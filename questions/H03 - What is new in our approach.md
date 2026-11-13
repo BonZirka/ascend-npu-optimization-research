@@ -23,6 +23,12 @@ Possible later work:
 
 ## 2. Search mechanism
 
+### Control responsibilities
+
+**Boundary agreed in the project-owner discussion, 2026-11-13:** the framework controls the investigation. It selects cases and scope, constructs prompts and context, captures candidates, enforces restrictions and budgets, executes comparisons, decides the next action and preserves investigation state. The editing agent is responsible for IR edits within the assigned scope, including operation reordering where permitted. Proposed additional assumptions remain linked to the candidate.
+
+Compiler-pass sequencing is a separate framework-controlled search dimension. It invokes existing passes and supported options in a fixed compiler build; changing compiler source or rebuilding the compiler is outside the investigation. `bishengir-opt` is a candidate execution backend. Concrete pass selection policies, integration coverage and user interfaces remain to be established through manual exploration and Q08.
+
 A proposed investigation follows the six steps below. Sections 2.1–2.3 describe the proposed input contract, context preparation and generation baseline. Section 2.4 defines the proposed compilation, validation and evaluation contracts, result combination and compatibility requirements; concrete Ascend routes remain to be established. Section 2.5 describes feedback, investigation history and recovery. Section 2.6 defines the runnable finding and replay requirements.
 
 ### 2.1 Provide the input

@@ -95,12 +95,13 @@ The slide introduces the intended uses before the architecture. A kernel investi
 
 ### 07 — Proposed Ascend investigation architecture
 
-**On-slide structure:** A fixed baseline kernel/pipeline bypasses generation. The agent proposes scoped kernel/pipeline alternatives; adapters check and assess them, retaining trials, reports and pending work.
+**On-slide structure:** An explicit framework responsibility boundary encloses the investigation controller, prompt/context builder, execution adapters and durable experiment state. The delegated IR-editing agent sits outside that boundary. The controller captures edits and owns execution, policy, budgets and next actions. Compilation diagnostics, behavior-check outcomes and metric results return to framework state before subsequent prompts are constructed.
 
-Framework design defines stage contracts and a default search policy. Read-only input snapshots remain distinct from candidate working copies. A single agent session proposes candidate IR and permitted pipeline changes. Adapters compile the fixed baseline route and each candidate route through saved recipes. Candidate kernels and pipeline variants have separate identities. Typed feedback returns independent outcomes and evidence pointers to the same conversation. The durable store records intent and completion plus budget usage at every stage.
+`bishengir-opt` is the candidate backend for invoking registered passes in a configured order using a fixed compiler build. Compiler source changes and rebuilds are outside the investigation. The editing agent changes the IR working copy; compiler-pass ordering is framework-controlled configuration. Exact inventory, checkpoint support and device-artifact continuation remain to be established for the installed build. The pass-execution/compilation adapter can include the additional tools required by that route.
 
-**Source basis:** Framework design §§2.1–2.6; MVP dialect knowledge task
+The saved record retains original/candidate snapshots, pass variants, metric-specific evidence, context, pending operations, bindings and budgets. Metric work can wait for an NPU; the same snapshot can later be assessed under runtime. Checkpoint/restore arrows represent persistence around operations. The layout describes responsibilities without selecting a process topology, user interface or API.
 
+**Source basis:** [[questions/H03 - What is new in our approach|Framework design]]; [[framework/planning/experiment-contract|Experiment control and execution contract]]; [[usage-scenarios/US06 - Investigate on host and evaluate on NPU|US06]]; [upstream driver](https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/tools/bishengir-opt/bishengir-opt.cpp); [MLIR pipeline interface](https://mlir.llvm.org/docs/Tutorials/MlirOpt/).
 
 ### 08 — Research directions and concrete starting points
 

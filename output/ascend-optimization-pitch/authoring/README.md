@@ -1,6 +1,6 @@
 # Technical deck authoring
 
-`technical-deck.mjs` builds the 24-slide technical revision with native PowerPoint text, shapes, connectors and tables through the Codex Artifact Tool. It retains speaker notes and source references. This is the source for `../ascend-optimization-technical.pptx`.
+`technical-deck.mjs` builds the technical presentation, including its appendix with native PowerPoint text, shapes, connectors and tables through the Codex Artifact Tool. It retains speaker notes and source references. This is the source for `../ascend-optimization-technical.pptx`.
 
 ## Dependencies
 
@@ -23,6 +23,24 @@ soffice --headless --convert-to pdf --outdir "$PITCH_BUILD_ROOT/final" "$PITCH_B
 The script writes a private draft, finalization receipt and `technical-outline.json` under the build directory. It validates slide count, geometry, fonts, editable table ownership and Artifact Tool re-import before writing the final PPTX. Render and inspect all PDF pages before replacing committed deliverables. The JSON contains titles, speaker notes and references, not a substitute for the curated Markdown outline.
 
 When publishing a revision, copy the finalized PPTX and its PDF together, update the curated outline, and commit the iteration. Keep temporary previews, caches and validation receipts outside the vault.
+
+## Removed slides and appendix
+
+From the former slide 9 onward, move removed or rejected main-talk slides to the appendix instead of deleting them. Preserve their native editable content and speaker notes. Use a single unnumbered divider containing only the centered word **APPENDIX**, append newly removed slides after the existing archived slides, and insert new main-talk slides before the divider.
+
+`archive-slides.py` reorders the existing PPTX while preserving the original slide bodies and package resources. It changes visible page counters to match the new order and total, leaving the divider unnumbered. Select slides by their current main-talk positions; repeat `--slide` to move several slides:
+
+```sh
+"$RUNTIME_PYTHON" archive-slides.py \
+  --base ../ascend-optimization-technical.pptx \
+  --slide 9 \
+  --output "$PITCH_BUILD_ROOT/archived-candidate.pptx" \
+  --report "$PITCH_BUILD_ROOT/archive-report.json"
+```
+
+For the first removal only, supply `--divider-source` pointing to an Artifact Tool-authored PPTX with a word-only, asset-free APPENDIX divider. Later removals reuse the existing divider. The helper requires `lxml` and writes a new output file. Its report supplies the new slide mapping, total count and native-table positions for finalization.
+
+Keep `technical-deck.mjs` aligned: main-slide blocks first, divider block next, archived blocks last. Mark the divider `unnumbered` in the source metadata. Update the Markdown outline and finalizer counts/table positions, finalize the candidate, export its PDF, and check that all existing slide bodies and notes are preserved. Keep frozen backups unchanged.
 
 ## Focused slide replacements
 

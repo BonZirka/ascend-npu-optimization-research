@@ -229,13 +229,7 @@ tbl(s,[['Study','Concrete starting points','What to compare','Evidence to retain
 foot(s,'Candidate tools and mechanisms to investigate. Ascend integration and useful semantic / metric coverage remain unestablished.');
 }
 
-{
-const s=slide('Search combines kernel variants and pass pipelines','Treat the baseline kernel and pipeline as the fixed control. Candidate dimensions include kernel/IR rewrites, permitted existing-pass sequences/options and case configurations. This diagram is illustrative and does not claim the named relative order improves Ascend. Pass dependencies, nesting, analysis invalidation and available pipeline entry points must be checked. The product of dimensions defines the search space, not a requirement to enumerate it exhaustively.','Project-owner clarification, 2026-11-11\nMLIR pass pipelines and analysis management: '+REF.passes);
-const kv=box(s,'Kernel variants','Kernel / IR variants\nK0 original, K1 rewritten',60,193,580,95,{size:26}),pv=box(s,'Pipeline variants','Permitted pass pipelines\nP0 baseline, P1 reordered',960,193,580,95,{size:26});
-const trial=box(s,'Trial','Trial = kernel variant + pipeline variant + case\ncompile, check and assess the complete combination',425,374,750,96,{size:26,bg:P.pale,color:P.amber});a(s,kv,trial,{fromSide:'bottom',toSide:'left',kind:'elbow'});a(s,pv,trial,{fromSide:'bottom',toSide:'right',kind:'elbow'});
-tbl(s,[['Experiment','Question / comparison'],['K0 + P0','Fixed baseline under recorded compiler, target and workload settings.'],['K0 + P1','Does pass placement / ordering expose an existing optimization?'],['K1 + P0, then K1 + P1','Does the IR change help alone or together with the pipeline change?']],[350,1130],527,[49,72,72,83],26);
-foot(s,'Example: track ranges / cast precision, then run the consuming simplification. Check pass invariants and downstream output.');
-}
+
 {
 const s=slide('Candidate transformations and applicability conditions','The arithmetic family focuses on tracking ranges and precision through casts, rather than only removing a clamp. Memory-access rewrites may require cross-pass reasoning about bounds, alignment, definedness and lowering assumptions. Keep these as a later/high-complexity study until the selected checking route covers them; this is not a commitment to a general UB planner. Pass placement and ordering are an explicit family alongside direct IR rewrites. The paper examples motivate cases but do not establish Ascend defects.','Candidate optimization families; project-owner clarification, 2026-11-11\nLPO §4.3: '+LPO+'\nPRAGMA §IV-D: '+PRAGMA+'\nLLVM definedness and loads: '+REF.ub+' '+REF.load);
 tbl(s,[['Family','Opportunity to investigate','Conditions / checkpoint information'],['Value ranges / precision','Track ranges and precision through casts to expose simplifications.','Signedness, rounding / overflow, cast semantics and observed results.'],['Predicates / selects','Remove a NaN guard before ordered equality.','FP predicate semantics and other uses of the sanitized value.'],['Memory / UB across passes','Combine accesses only with covered cross-pass definedness assumptions.','Bounds, alignment, address space, effects and poison/undef or dialect semantics after lowering.'],['Vectorization / lowering','Expose a target instruction or change vectorization choices.','Vector width, legal operations and contraction permissions.'],['Reduction organization','Change reduction structure or target mapping.','Shape, neutral element, NaN handling and numeric order.'],['Layout conversions','Eliminate inverse changes or retain a layout across consumers.','Physical layout, aliasing and downstream requirements.'],['Pass placement / ordering','Move or repeat an existing pass after enabling facts / forms appear.','Pass invariants, required analyses / invalidation and remaining pipeline.']],[300,530,650],174,[54,84,75,101,75,75,75,85],23);
@@ -343,7 +337,24 @@ const corpus=box(s,'Cases','Fixed held-out corpus\nseparate development cases',6
 tbl(s,[['Primary evidence','Additional outcomes'],['Engineer-reviewed useful findings','Rejected, duplicate, unsupported and inconclusive cases.'],['Replay and environment continuation','Resume pending trials elsewhere, retain provenance and rerun incompatible measurements.'],['At least one real case for MVP','Preparation/review effort, model use and host/NPU usage.']],[650,830],492,[48,68,68,68],22);
 t(s,'Protocol condition','Before the study, agree case selection, usefulness criteria, search budgets and repeats. Any effort-saving claim identifies its reference workflow.',60,760,1480,65,{size:22});
 }
+{
+const s=deck.slides.add();
+s.background.fill=P.bg;
+t(s,'Appendix divider','APPENDIX',60,409,1480,82,{size:45,bold:true,center:true,middle:true});
+const notes='Removed slides are retained in this appendix for reference and excluded from the main talk.';
+s.speakerNotes.text=notes;
+source.push({slide:deck.slides.items.length,title:'APPENDIX',notes,refs:'',section:'appendix-divider',unnumbered:true});
+}
+{
+const s=slide('Search combines kernel variants and pass pipelines','Treat the baseline kernel and pipeline as the fixed control. Candidate dimensions include kernel/IR rewrites, permitted existing-pass sequences/options and case configurations. This diagram is illustrative and does not claim the named relative order improves Ascend. Pass dependencies, nesting, analysis invalidation and available pipeline entry points must be checked. The product of dimensions defines the search space, not a requirement to enumerate it exhaustively.','Project-owner clarification, 2026-11-11\nMLIR pass pipelines and analysis management: '+REF.passes);
+const kv=box(s,'Kernel variants','Kernel / IR variants\nK0 original, K1 rewritten',60,193,580,95,{size:26}),pv=box(s,'Pipeline variants','Permitted pass pipelines\nP0 baseline, P1 reordered',960,193,580,95,{size:26});
+const trial=box(s,'Trial','Trial = kernel variant + pipeline variant + case\ncompile, check and assess the complete combination',425,374,750,96,{size:26,bg:P.pale,color:P.amber});a(s,kv,trial,{fromSide:'bottom',toSide:'left',kind:'elbow'});a(s,pv,trial,{fromSide:'bottom',toSide:'right',kind:'elbow'});
+tbl(s,[['Experiment','Question / comparison'],['K0 + P0','Fixed baseline under recorded compiler, target and workload settings.'],['K0 + P1','Does pass placement / ordering expose an existing optimization?'],['K1 + P0, then K1 + P1','Does the IR change help alone or together with the pipeline change?']],[350,1130],527,[49,72,72,83],26);
+foot(s,'Example: track ranges / cast precision, then run the consuming simplification. Check pass invariants and downstream output.');
+source[source.length-1].section='appendix';
+}
 for(const [index,s] of deck.slides.items.entries()){
+ if(source[index]?.unnumbered) continue;
  const n=t(s,'Slide number',String(index+1)+' / '+deck.slides.items.length,1450,860,90,28,{size:18,color:P.muted,nowrap:true});
  n.text.style={alignment:'right'};
 }
@@ -351,6 +362,6 @@ await fs.mkdir(path.join(root,'.codex-finalizer'),{recursive:true});
 await fs.mkdir(path.dirname(out),{recursive:true});
 const candidate=path.join(root,'.codex-finalizer','technical-candidate.pptx');
 await(await PresentationFile.exportPptx(deck)).save(candidate);
-await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:24,requiredNativeTableOwnerSlides:[2,8,9,10,11,13,15,16,17,18,20,21,22,23,24],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[2,8,9,10,11,13,15,16,17,18,20,21,22,23,24].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
+await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:25,requiredNativeTableOwnerSlides:[2,8,9,10,12,14,15,16,17,19,20,21,22,23,25],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[2,8,9,10,12,14,15,16,17,19,20,21,22,23,25].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
 await fs.writeFile(path.join(root,'technical-outline.json'),JSON.stringify(source,null,2)+'\n');
 console.log('Created '+deck.slides.items.length+' editable technical slides.');

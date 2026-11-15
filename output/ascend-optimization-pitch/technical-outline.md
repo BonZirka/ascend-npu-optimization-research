@@ -1,6 +1,6 @@
 # Ascend Optimization Finder — technical presentation
 
-**Status:** revised draft for technical expert review. 24 editable slides, 16:9, English. The original 12-slide draft is preserved.
+**Status:** revised draft for technical expert review. 25 editable slides: 23 main-talk slides, an APPENDIX divider and one archived slide. 16:9, English. The original 12-slide draft is preserved.
 
 [Editable PowerPoint](ascend-optimization-technical.pptx) · [PDF exported from the PowerPoint](ascend-optimization-technical.pdf) · [Authoring source](authoring/technical-deck.mjs)
 
@@ -131,15 +131,7 @@ The studies remain open. New pass-ordering work compares fixed-pipeline IR rewri
 **Source basis:** Framework research agenda; experiment records and continuation design; Project-owner clarification, 2026-11-11
 
 
-### 09 — Search combines kernel variants and pass pipelines
-
-**On-slide structure:** An editable two-input diagram joins kernel and pipeline variants into trials. The comparison table separates fixed baseline, ordering-only, rewrite-only and combined effects.
-
-Treat the baseline kernel and pipeline as the fixed control. Candidate dimensions include kernel/IR rewrites, permitted existing-pass sequences/options and case configurations. This diagram is illustrative and does not claim the named relative order improves Ascend. Pass dependencies, nesting, analysis invalidation and available pipeline entry points must be checked. The product of dimensions defines the search space, not a requirement to enumerate it exhaustively.
-
-**Source basis:** Project-owner clarification, 2026-11-11; MLIR pass pipelines and analysis management: https://mlir.llvm.org/docs/PassManagement/
-
-### 10 — Candidate transformations and applicability conditions
+### 09 — Candidate transformations and applicability conditions
 
 **On-slide structure:** Value ranges and precision through casts, predicates, cross-pass memory/UB concerns, vectorization, reduction, layout and explicit pass-ordering opportunities.
 
@@ -147,7 +139,7 @@ The arithmetic family focuses on tracking ranges and precision through casts, ra
 
 **Source basis:** Candidate optimization families; project-owner clarification, 2026-11-11; LPO §4.3: https://arxiv.org/abs/2508.16125v2; PRAGMA §IV-D: https://arxiv.org/abs/2511.06345v2; LLVM definedness and loads: https://llvm.org/docs/UndefinedBehavior.html https://llvm.org/docs/LangRef.html#load-instruction
 
-### 11 — MLIR case — redundant NaN handling
+### 10 — MLIR case — redundant NaN handling
 
 **On-slide structure:** Original and rewritten MLIR, highlighted removed operations and NaN/ordinary-value reasoning.
 
@@ -155,7 +147,7 @@ This is an illustrative MLIR adaptation of LPO Figure 4(c)/(f). It assumes that 
 
 **Source basis:** LPO §4.3 / Fig. 4(c,f): https://arxiv.org/abs/2508.16125v2; Candidate optimization families
 
-### 12 — Request resolution and dialect knowledge delivery
+### 11 — Request resolution and dialect knowledge delivery
 
 **On-slide structure:** Request fields include permitted pipeline variants alongside the input, policy, metric and limits. Dialect references remain a required information-delivery task.
 
@@ -163,7 +155,7 @@ The input and configuration fields are based on Framework design §2.1. The YAML
 
 **Source basis:** Framework design §§2.1–2.3; Agent context study; Agent tools study; MVP dialect knowledge task
 
-### 13 — Agent context research: public harness starting points
+### 12 — Agent context research: public harness starting points
 
 **On-slide structure:** Five public harness references and the specific prompt/context mechanisms to study, followed by a controlled comparison plan.
 
@@ -171,7 +163,7 @@ Inspect published prompts and message-assembly mechanisms, rather than assuming 
 
 **Source basis:** Codex: https://developers.openai.com/cookbook/examples/gpt-5/codex_prompting_guide; Claude Code: https://code.claude.com/docs/en/sub-agents; OpenCode: https://opencode.ai/docs/agents/; LangChain SQL agent: https://docs.langchain.com/oss/python/langchain/sql-agent; PaperQA prompts: https://github.com/Future-House/paper-qa/blob/main/src/paperqa/prompts.py
 
-### 14 — Compilation checkpoints determine route compatibility
+### 13 — Compilation checkpoints determine route compatibility
 
 **On-slide structure:** Each baseline/candidate route records its pipeline, input/check/metric checkpoints and hard stops. A deliberately different pass order is an experiment variable.
 
@@ -179,7 +171,7 @@ This is an illustrative route diagram, not a claim that Ascend accepts the depic
 
 **Source basis:** Framework design §2.4; Compilation and validation study; Metrics study
 
-### 15 — Validation research: LLVM and MLIR starting points
+### 14 — Validation research: LLVM and MLIR starting points
 
 **On-slide structure:** MLIR verification, Alive2, MLIR-TV, xdsl-smt and execution comparison, with their different inputs, evidence and open coverage questions.
 
@@ -187,7 +179,7 @@ The tools below offer different kinds of evidence and are not interchangeable. M
 
 **Source basis:** MLIR tool: https://mlir.llvm.org/docs/Tutorials/MlirOpt/; Alive2: https://github.com/AliveToolkit/alive2; MLIR-TV: https://github.com/aqjune/mlir-tv; xdsl-smt: https://github.com/opencompl/xdsl-smt; Framework compilation and validation contract
 
-### 16 — Metric research: concrete indicators and tools
+### 15 — Metric research: concrete indicators and tools
 
 **On-slide structure:** Operation counts, logical memory estimates, LLVM target cost estimates and Ascend profiling, with resource needs and interpretation limits.
 
@@ -195,7 +187,7 @@ Structural counts and logical-memory estimates are cheap screening candidates. M
 
 **Source basis:** MLIR op statistics: https://mlir.llvm.org/docs/Passes/#-print-op-stats; LLVM TargetTransformInfo: https://llvm.org/doxygen/classllvm_1_1TargetTransformInfo.html; llvm-mca: https://www.llvm.org/docs/CommandGuide/llvm-mca.html; Ascend msProf: https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html; LPO interestingness: https://arxiv.org/abs/2508.16125v2
 
-### 17 — A common experiment format joins variants and evidence
+### 16 — A common experiment format joins variants and evidence
 
 **On-slide structure:** Kernel, pipeline and case IDs join into a trial. Versioned records link per-environment executions, evidence and LLM-produced reports through stable identities.
 
@@ -203,7 +195,7 @@ The proposed storage contract covers whole investigations, not only successful f
 
 **Source basis:** Proposed experiment records and continuation design; Framework design persistence / replay contracts
 
-### 18 — Feedback, stopping rules and crash recovery
+### 17 — Feedback, stopping rules and crash recovery
 
 **On-slide structure:** Typed feedback outcomes and durable operations with restart reconciliation and retained budgets.
 
@@ -211,7 +203,7 @@ The default is same-session feedback, each candidate kernel/pipeline combination
 
 **Source basis:** Framework design §2.5; Agent context study
 
-### 19 — The finding is a replayable experiment
+### 18 — The finding is a replayable experiment
 
 **On-slide structure:** The finding bundle points back to its trial and saved baseline/candidate recipes, preserving variant, pipeline and report provenance.
 
@@ -219,7 +211,7 @@ Initial comparison and replay use the same versioned execution recipe. A finding
 
 **Source basis:** Framework design §§2.4 and 2.6; Evaluation protocol
 
-### 20 — Continue the same experiment in another environment
+### 19 — Continue the same experiment in another environment
 
 **On-slide structure:** A portable experiment record moves from host preparation to an NPU environment. Binding resolution, progress/agent recovery, reuse decisions and new paired measurements are explicit.
 
@@ -227,7 +219,7 @@ Experiment continuation is distinct from replaying a completed finding. A host e
 
 **Source basis:** Proposed experiment records and continuation design; Framework design recovery contract
 
-### 21 — Constraints resolve into an explicit experiment profile
+### 20 — Constraints resolve into an explicit experiment profile
 
 **On-slide structure:** IR edit scope and allowed pass changes are separate controls. The baseline remains fixed; invalid prerequisites and unsupported continuation remain visible.
 
@@ -235,7 +227,7 @@ Request resolution must establish a jointly supported route before search. The p
 
 **Source basis:** Framework design §§2.1 and 2.4; Metrics study; Compilation and validation study
 
-### 22 — MVP scope and implementation stages
+### 21 — MVP scope and implementation stages
 
 **On-slide structure:** The staged plan includes common variant/trial/report records and continuation of pending work across environments. Pass search is bounded by demonstrated integration.
 
@@ -243,7 +235,7 @@ The MVP target remains month 4 in a six-month horizon, assuming one developer, p
 
 **Source basis:** Resource outline; Implementation stages; MVP dialect knowledge task; implementation backlog
 
-### 23 — Primary risks concern finding yield and integration effort
+### 22 — Primary risks concern finding yield and integration effort
 
 **On-slide structure:** Finding yield and integration effort as primary risks, alongside expert effort and evidence quality.
 
@@ -251,13 +243,31 @@ Risk assessment orders the risks by severity and puts useful finding yield first
 
 **Source basis:** Risk assessment; Evaluation protocol
 
-### 24 — Evaluation protocol and controlled refinement studies
+### 23 — Evaluation protocol and controlled refinement studies
 
 **On-slide structure:** The protocol tests useful findings, replay and cross-environment continuation while preserving provenance and rerunning incompatible measurements.
 
 The proposed MVP target is at least one real replayable finding worth engineer investigation. Main evaluation uses representative held-out cases, separate from development. Agree usefulness criteria, limits and repeat counts in advance. Report every kernel/pipeline/case trial, including duplicates, rejected, unsupported and inconclusive outcomes. Test that a checkpointed ongoing experiment can resume in a second declared environment, preserving completed compatible work, reports, budgets and unresolved operations. Controlled refinement studies change one component while keeping cases, model, checks, objective and relevant budgets comparable. A comparable engineer workflow is needed to claim expert-effort saving.
 
 **Source basis:** Evaluation protocol; research backlog planned comparison studies
+
+## Appendix
+
+Removed slides remain after the divider rather than being deleted. Future removals append to this section.
+
+### 24 — APPENDIX
+
+An unnumbered divider containing only the centered word **APPENDIX**.
+
+### 25 — Search combines kernel variants and pass pipelines
+
+**Archive status:** Former main-talk slide 9, moved here on 2026-11-15. Its content and speaker notes are retained for reference.
+
+**On-slide structure:** An editable two-input diagram joins kernel and pipeline variants into trials. The comparison table separates fixed baseline, ordering-only, rewrite-only and combined effects.
+
+Treat the baseline kernel and pipeline as the fixed control. Candidate dimensions include kernel/IR rewrites, permitted existing-pass sequences/options and case configurations. This diagram is illustrative and does not claim the named relative order improves Ascend. Pass dependencies, nesting, analysis invalidation and available pipeline entry points must be checked. The product of dimensions defines the search space, not a requirement to enumerate it exhaustively.
+
+**Source basis:** Project-owner clarification, 2026-11-11; MLIR pass pipelines and analysis management: https://mlir.llvm.org/docs/PassManagement/
 
 ## Primary references for the starting points
 

@@ -2,7 +2,7 @@
 
 [Editable PowerPoint](output/ascend-optimization-pitch/ascend-optimization-technical.pptx) · [PDF export](output/ascend-optimization-pitch/ascend-optimization-technical.pdf)
 
-[[output/ascend-optimization-pitch/technical-outline|24-slide technical outline and research/source map]]
+[[output/ascend-optimization-pitch/technical-outline|Technical outline and research/source map]]
 
 [[Pitch Follow-ups|Deferred presentation changes]]
 

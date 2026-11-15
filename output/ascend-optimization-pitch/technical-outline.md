@@ -38,11 +38,11 @@ Every direction on slide 8 has at least one dedicated slide after the agenda and
 | Research direction | Dedicated main-talk slides | Supporting material |
 | --- | --- | --- |
 | Pass / rewrite search | 9 — Pass and rewrite search | 10 — transformation families; 11 — MLIR example. |
-| Improvement metrics | 18 — Metric research | 16 — checkpoint compatibility. |
-| Compilation / checks | 16 — Compilation checkpoints; 17 — Validation research | 23 — configuration constraints. |
-| Agent context | 13 — Agent context research | 12 — request resolution and dialect knowledge. |
-| Agent tools | 14 — Agent tools and editing constraints | 23 — configured editing boundaries. |
-| Region discovery | 15 — Region discovery and selection | 10 — provisional transformation families. |
+| Improvement metrics | 12 — Metric research | 13 — checkpoint compatibility. |
+| Compilation / checks | 13 — Compilation checkpoints; 14 — Validation research | 23 — configuration constraints. |
+| Agent context | 16 — Agent context research | 15 — request resolution and dialect knowledge. |
+| Agent tools | 17 — Agent tools and editing constraints | 23 — configured editing boundaries. |
+| Region discovery | 18 — Region discovery and selection | 10 — provisional transformation families. |
 | Feedback / policy | 20 — Feedback and search policy | 19 — records; 22 — environment continuation; 29 — archived recovery detail. |
 
 Slides 19, 21-23 cover shared records, replay, continuation and configuration. Slides 24-26 cover implementation stages, risks and evaluation. These support the research directions without replacing their dedicated explanations. Appendix slides are excluded from the coverage requirement.
@@ -172,7 +172,31 @@ This is an illustrative MLIR adaptation of LPO Figure 4(c)/(f). It assumes that 
 
 **Source basis:** LPO §4.3 / Fig. 4(c,f): https://arxiv.org/abs/2508.16125v2; Candidate optimization families
 
-### 12 — Request resolution and dialect knowledge delivery
+### 12 — Metric research: concrete indicators and tools
+
+**On-slide structure:** Operation counts, logical memory estimates, LLVM target cost estimates and Ascend profiling, with resource needs and interpretation limits.
+
+Structural counts and logical-memory estimates are cheap screening candidates. MLIR print-op-stats provides operation counts, not a performance guarantee. LLVM TargetTransformInfo exposes target-dependent IR costs; llvm-mca estimates supported CPU assembly using scheduling models. Neither establishes an Ascend NPU model. Ascend documentation describes msProf / msprof op for operator profiling. Its local availability, permissions, artifacts and relevant counters must still be checked. Compare indicator rankings against later code or execution when feasible.
+
+**Source basis:** MLIR op statistics: https://mlir.llvm.org/docs/Passes/#-print-op-stats; LLVM TargetTransformInfo: https://llvm.org/doxygen/classllvm_1_1TargetTransformInfo.html; llvm-mca: https://www.llvm.org/docs/CommandGuide/llvm-mca.html; Ascend msProf: https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html; LPO interestingness: https://arxiv.org/abs/2508.16125v2
+
+### 13 — Compilation checkpoints determine route compatibility
+
+**On-slide structure:** Each baseline/candidate route records its pipeline, input/check/metric checkpoints and hard stops. A deliberately different pass order is an experiment variable.
+
+This is an illustrative route diagram, not a claim that Ascend accepts the depicted checkpoints. Compilation and validation study must establish input state restoration, prerequisite passes and exact output boundaries. A metric observation may occur earlier than the artifact consumed by execution validation. An explicit stop before the required lowering makes that runtime policy incompatible. Record the exact compiler version, pass sequence/options, metadata, target and required resources for each demonstrated route. A pipeline candidate may differ intentionally from the baseline, while preserving agreed comparison conditions.
+
+**Source basis:** Framework design §2.4; Compilation and validation study; Metrics study
+
+### 14 — Validation research: LLVM and MLIR starting points
+
+**On-slide structure:** MLIR verification, Alive2, MLIR-TV, xdsl-smt and execution comparison, with their different inputs, evidence and open coverage questions.
+
+The tools below offer different kinds of evidence and are not interchangeable. MLIR verification checks IR invariants. Alive2 checks LLVM refinement. MLIR-TV and xdsl-smt supply semantic checking for supported MLIR/xDSL subsets. Their exact operation, control-flow, memory and floating-point coverage must be probed before use. Translating custom Ascend operations into a supported representation creates an additional semantic obligation. Execution compares only the selected observable results on recorded cases.
+
+**Source basis:** MLIR tool: https://mlir.llvm.org/docs/Tutorials/MlirOpt/; Alive2: https://github.com/AliveToolkit/alive2; MLIR-TV: https://github.com/aqjune/mlir-tv; xdsl-smt: https://github.com/opencompl/xdsl-smt; Framework compilation and validation contract
+
+### 15 — Request resolution and dialect knowledge delivery
 
 **On-slide structure:** Request fields include permitted pipeline variants alongside the input, policy, metric and limits. Dialect references remain a required information-delivery task.
 
@@ -180,7 +204,7 @@ The input and configuration fields are based on Framework design §2.1. The YAML
 
 **Source basis:** Framework design §§2.1–2.3; Agent context study; Agent tools study; MVP dialect knowledge task
 
-### 13 — Agent context research: public harness starting points
+### 16 — Agent context research: public harness starting points
 
 **On-slide structure:** Five public harness references and the specific prompt/context mechanisms to study, followed by a controlled comparison plan.
 
@@ -188,7 +212,7 @@ Inspect published prompts and message-assembly mechanisms, rather than assuming 
 
 **Source basis:** Codex: https://developers.openai.com/cookbook/examples/gpt-5/codex_prompting_guide; Claude Code: https://code.claude.com/docs/en/sub-agents; OpenCode: https://opencode.ai/docs/agents/; LangChain SQL agent: https://docs.langchain.com/oss/python/langchain/sql-agent; PaperQA prompts: https://github.com/Future-House/paper-qa/blob/main/src/paperqa/prompts.py
 
-### 14 — Agent tools and editing constraints
+### 17 — Agent tools and editing constraints
 
 **Research direction:** Agent tools.
 
@@ -200,7 +224,7 @@ Keep model, context, cases, checks and total budgets comparable; vary one capabi
 
 **Source basis:** [Agent tools question](../../questions/Q10%20-%20Agent%20tools%20and%20editing%20constraints.md); [detailed LPO interaction review](../../research/LPO%20and%20PRAGMA%20-%20Workflow%20and%20diagram%20analysis.md); [MLIR PatternRewriter](https://mlir.llvm.org/docs/PatternRewriter/).
 
-### 15 — Region discovery and selection
+### 18 — Region discovery and selection
 
 **Research direction:** Region discovery.
 
@@ -211,30 +235,6 @@ Engineer-specified scope bypasses discovery and is a guided control with annotat
 Compare useful findings per shared budget, selection overhead and category coverage on the same corpus while fixing the downstream rewrite/check policy. Coverage of code categories is distinct from the mechanism that selects regions. Do not claim measured recall without an independently established reference set. The initial classifiers and shared classification scheme remain open.
 
 **Source basis:** [Classifier and classification question](../../questions/Q07%20-%20Initial%20classifiers%20and%20code%20classification%20scheme.md); [MLIR IR traversal](https://mlir.llvm.org/docs/Tutorials/UnderstandingTheIRStructure/); [MLIR effects and speculation](https://mlir.llvm.org/docs/Rationale/SideEffectsAndSpeculation/).
-
-### 16 — Compilation checkpoints determine route compatibility
-
-**On-slide structure:** Each baseline/candidate route records its pipeline, input/check/metric checkpoints and hard stops. A deliberately different pass order is an experiment variable.
-
-This is an illustrative route diagram, not a claim that Ascend accepts the depicted checkpoints. Compilation and validation study must establish input state restoration, prerequisite passes and exact output boundaries. A metric observation may occur earlier than the artifact consumed by execution validation. An explicit stop before the required lowering makes that runtime policy incompatible. Record the exact compiler version, pass sequence/options, metadata, target and required resources for each demonstrated route. A pipeline candidate may differ intentionally from the baseline, while preserving agreed comparison conditions.
-
-**Source basis:** Framework design §2.4; Compilation and validation study; Metrics study
-
-### 17 — Validation research: LLVM and MLIR starting points
-
-**On-slide structure:** MLIR verification, Alive2, MLIR-TV, xdsl-smt and execution comparison, with their different inputs, evidence and open coverage questions.
-
-The tools below offer different kinds of evidence and are not interchangeable. MLIR verification checks IR invariants. Alive2 checks LLVM refinement. MLIR-TV and xdsl-smt supply semantic checking for supported MLIR/xDSL subsets. Their exact operation, control-flow, memory and floating-point coverage must be probed before use. Translating custom Ascend operations into a supported representation creates an additional semantic obligation. Execution compares only the selected observable results on recorded cases.
-
-**Source basis:** MLIR tool: https://mlir.llvm.org/docs/Tutorials/MlirOpt/; Alive2: https://github.com/AliveToolkit/alive2; MLIR-TV: https://github.com/aqjune/mlir-tv; xdsl-smt: https://github.com/opencompl/xdsl-smt; Framework compilation and validation contract
-
-### 18 — Metric research: concrete indicators and tools
-
-**On-slide structure:** Operation counts, logical memory estimates, LLVM target cost estimates and Ascend profiling, with resource needs and interpretation limits.
-
-Structural counts and logical-memory estimates are cheap screening candidates. MLIR print-op-stats provides operation counts, not a performance guarantee. LLVM TargetTransformInfo exposes target-dependent IR costs; llvm-mca estimates supported CPU assembly using scheduling models. Neither establishes an Ascend NPU model. Ascend documentation describes msProf / msprof op for operator profiling. Its local availability, permissions, artifacts and relevant counters must still be checked. Compare indicator rankings against later code or execution when feasible.
-
-**Source basis:** MLIR op statistics: https://mlir.llvm.org/docs/Passes/#-print-op-stats; LLVM TargetTransformInfo: https://llvm.org/doxygen/classllvm_1_1TargetTransformInfo.html; llvm-mca: https://www.llvm.org/docs/CommandGuide/llvm-mca.html; Ascend msProf: https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html; LPO interestingness: https://arxiv.org/abs/2508.16125v2
 
 ### 19 — A common experiment format joins variants and evidence
 
@@ -306,7 +306,8 @@ The proposed MVP target is at least one real replayable finding worth engineer i
 
 ## Appendix
 
-Removed or replaced slides remain after the divider rather than being deleted. Future removals append to this section.
+Removed slides are retained for reference.
+
 
 ### 27 — APPENDIX
 

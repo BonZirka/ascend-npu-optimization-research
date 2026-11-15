@@ -1,6 +1,6 @@
 # Technical deck authoring
 
-`technical-deck.mjs` builds the technical presentation, including its appendix with native PowerPoint text, shapes, connectors and tables through the Codex Artifact Tool. It retains speaker notes and source references. This is the source for `../ascend-optimization-technical.pptx`.
+`technical-deck.mjs` builds the technical presentation and its appendix through the Codex Artifact Tool, using native PowerPoint text, shapes, connectors and tables. It retains speaker notes and source references. This is the source for `../ascend-optimization-technical.pptx`.
 
 ## Dependencies
 
@@ -41,6 +41,23 @@ From the former slide 9 onward, move removed or rejected main-talk slides to the
 For the first removal only, supply `--divider-source` pointing to an Artifact Tool-authored PPTX with a word-only, asset-free APPENDIX divider. Later removals reuse the existing divider. The helper requires `lxml` and writes a new output file. Its report supplies the new slide mapping, total count and native-table positions for finalization.
 
 Keep `technical-deck.mjs` aligned: main-slide blocks first, divider block next, archived blocks last. Mark the divider `unnumbered` in the source metadata. Update the Markdown outline and finalizer counts/table positions, finalize the candidate, export its PDF, and check that all existing slide bodies and notes are preserved. Keep frozen backups unchanged.
+
+## Inserting native slides while preserving the delivered deck
+
+`assemble-native-deck.py` imports selected asset-free native slides and their notes from an Artifact Tool-authored revision. A JSON order lists one-based presentation positions as `{"base": N}` or `{"authored": N}`. Every base slide must appear exactly once, including removed slides placed after the existing APPENDIX divider. Existing content and notes are preserved; regular page counters follow the resulting order.
+
+```sh
+"$RUNTIME_PYTHON" assemble-native-deck.py \
+  --base /absolute/path/to/base.pptx \
+  --authored "$PITCH_BUILD_ROOT/final/ascend-optimization-technical.pptx" \
+  --order 2026-11-15-research-coverage-order.json \
+  --output "$PITCH_BUILD_ROOT/assembled-candidate.pptx" \
+  --report "$PITCH_BUILD_ROOT/assembly-report.json"
+```
+
+The checked-in order records this research-coverage revision against base commit `4928a7c`, with the 29-slide authored source. Select a new order for subsequent revisions. The helper uses `archive-slides.py` and requires compatible blank layouts, notes and table styles. Resource-bearing slides need a full import instead. Finalize the assembled candidate, render it, and compare every original slide against its new position before publication.
+
+The builder's `researchCoverage` declaration requires a dedicated main-talk slide for each direction after the agenda and before the appendix. Update the declaration and the outline's coverage table when changing research topics or dedicated slide titles.
 
 ## Focused slide replacements
 

@@ -6,7 +6,52 @@ Implementation directory for the AscendNPU-IR optimization-discovery framework, 
 
 ## Python
 
-Use Python **3.15 or newer**. `.python-version` pins **3.15.2**, the latest stable release verified on 2026-11-11 against the [official release page](https://www.python.org/downloads/release/python-3152/).
+Use Python **3.11**. The interpreter on the NPU host runs the triton-ascend
+stack (Python 3.11), and the prototype below runs in that same environment, so
+the pin follows the deployed toolchain rather than the newest stable release.
+
+## Prototype scaffolding (viability demonstration)
+
+`src/aof` implements a minimal round-trip that demonstrates the compile-capture-
+inject path on a Triton-Ascend installation. This is **not** the architecture
+the real framework will be based on; it only shows the idea is workable.
+
+Given a Python file that launches a Triton kernel, `aof`:
+
+1. Runs the file with an isolated `TRITON_CACHE_DIR`/`TRITON_DUMP_DIR` and
+   `TRITON_DEBUG=1`, capturing the debug output.
+2. Locates the dump directory and cache entry for the requested kernel.
+3. Takes the **verbatim compiler command printed by TRITON_DEBUG** (not a
+   reconstruction), redirects its input, output and `--save-temps` locations,
+   and recompiles the saved `kernel.ttadapter.mlir` with it.
+4. Injects the resulting binary into the triton cache in place of the
+   `kernel.npubin` (baseline backed up).
+5. Reruns the file; the run must hit the cache (no recompile), load the
+   injected binary, and produce the same exit code and output.
+
+Usage on the NPU host (environment with CANN/triton loaded):
+
+```sh
+PYTHONPATH=framework/src python3 -m aof.cli framework/examples/vecadd.py \
+    --kernel add_kernel --work-dir /tmp/aof-vecadd
+```
+
+The command writes `report.md` with the captured and patched commands, binary
+hashes and the validation verdict. `examples/vecadd.py` is a self-validating
+fixture kernel.
+
+Operational notes:
+
+- The NPU host shell exports `TRITON_ALWAYS_COMPILE=1`; the tool pins it to `0`
+  for both runs so the validation run can hit the cache and load the injected
+  binary. Both runs share the isolated cache, so the cache key is stable.
+- The bishengir compiler build is deterministic: recompiling the saved
+  `kernel.ttadapter.mlir` reproduces triton's own binary byte-for-byte. Loading
+  of the injected bytes was therefore verified separately (a corrupted npubin
+  aborts the launch; the restored binary passes).
+- Validated on the A5 host with triton-ascend 3.6.0, torch_npu
+  2.7.1.post11.dev20261020 and the bishengir-compile of AscendNPU-IR 7c698c403
+  (2026-11-16); work dir `aof-work/vecadd2` holds the passing report.
 
 ## Implementation plan
 

@@ -1,0 +1,36 @@
+import sys
+
+import torch
+import torch_npu
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def add_kernel(x_ptr, y_ptr, out_ptr, n, BLOCK: tl.constexpr):
+    pid = tl.program_id(0)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < n
+    x = tl.load(x_ptr + offs, mask=mask)
+    y = tl.load(y_ptr + offs, mask=mask)
+    tl.store(out_ptr + offs, x + y, mask=mask)
+
+
+def main():
+    torch.manual_seed(0)
+    dev = torch.device("npu:0")
+    torch.npu.set_device(dev)
+    n = 4096
+    x = torch.randn(n, device=dev)
+    y = torch.randn(n, device=dev)
+    out = torch.empty_like(x)
+    grid = (triton.cdiv(n, 1024),)
+    add_kernel[grid](x, y, out, n, BLOCK=1024)
+    ref = x + y
+    ok = torch.allclose(out.cpu(), ref.cpu())
+    print(f"VALIDATION: {'PASS' if ok else 'FAIL'}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

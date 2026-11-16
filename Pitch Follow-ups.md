@@ -13,3 +13,7 @@ Deferred changes to the presentation.
 From the former slide 9 onward, retain removed or rejected slides after the unnumbered, word-only **APPENDIX** divider. Append future removals there, preserving their editable content and notes. The appendix stays outside the main talk.
 
 The numbering denominator excludes the APPENDIX divider and all retained slides after it. Appendix numerators keep physical page positions.
+
+## Slides marked for later rework
+
+Slides **10, 11, 13, 15, 16, 19, 21 and 22** carry `[REWORK]` title tags. Content changes are deferred.

@@ -154,7 +154,7 @@ The excerpt is an illustration, not a measured Ascend finding. A shorter excerpt
 
 **Source basis:** LPO Figure 4(c,f), adapted to MLIR; Framework design sections 2.1, 2.4 and 2.6; implementation stages and evaluation protocol.
 
-### 10 — Constraints resolve into an explicit experiment profile
+### 10 — [REWORK] Constraints resolve into an explicit experiment profile
 
 **On-slide structure:** IR edit scope and allowed pass changes are separate controls. The baseline remains fixed; invalid prerequisites and unsupported continuation remain visible.
 
@@ -162,7 +162,7 @@ Request resolution must establish a jointly supported route before search. The p
 
 **Source basis:** Framework design §§2.1 and 2.4; Metrics study; Compilation and validation study
 
-### 11 — Proposed framework architecture
+### 11 — [REWORK] Proposed framework architecture
 
 **On-slide structure:** Twelve module names and essential payload/feedback labels. Responsibility descriptions, checking outcomes, comparison conditions and state requirements remain in the speaker notes and detailed contracts below. Module boundaries are proposed; the comparison and feedback connections remain intact.
 
@@ -201,7 +201,7 @@ The studies remain open. New pass-ordering work compares fixed-pipeline IR rewri
 
 The agenda footer distinguishes resolving baseline routes, checks and a metric from later comparisons of richer editing, selection or feedback methods. These are possible studies, not a promise to compare every alternative during the initial project.
 
-### 13 — Pass and rewrite search
+### 13 — [REWORK] Pass and rewrite search
 
 **Research direction:** Pass / rewrite search.
 
@@ -219,7 +219,7 @@ The arithmetic family focuses on tracking ranges and precision through casts, ra
 
 **Source basis:** Candidate optimization families; project-owner clarification, 2026-11-11; LPO §4.3: https://arxiv.org/abs/2508.16125v2; PRAGMA §IV-D: https://arxiv.org/abs/2511.06345v2; LLVM definedness and loads: https://llvm.org/docs/UndefinedBehavior.html https://llvm.org/docs/LangRef.html#load-instruction
 
-### 15 — Metric research: concrete indicators and tools
+### 15 — [REWORK] Metric research: concrete indicators and tools
 
 **On-slide structure:** Operation counts, logical memory estimates, LLVM target cost estimates and Ascend profiling, with resource needs and interpretation limits.
 
@@ -227,7 +227,7 @@ Structural counts and logical-memory estimates are cheap screening candidates. M
 
 **Source basis:** MLIR op statistics: https://mlir.llvm.org/docs/Passes/#-print-op-stats; LLVM TargetTransformInfo: https://llvm.org/doxygen/classllvm_1_1TargetTransformInfo.html; llvm-mca: https://www.llvm.org/docs/CommandGuide/llvm-mca.html; Ascend msProf: https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html; LPO interestingness: https://arxiv.org/abs/2508.16125v2
 
-### 16 — Compilation checkpoints determine route compatibility
+### 16 — [REWORK] Compilation checkpoints determine route compatibility
 
 **On-slide structure:** Each baseline/candidate route records its pipeline, input/check/metric checkpoints and hard stops. A deliberately different pass order is an experiment variable.
 
@@ -253,7 +253,7 @@ The starting context includes supplied IR and versioned operation/type/attribute
 
 **Source basis:** [Agent context question](../../questions/Q09%20-%20Agent%20prompt%20construction%20and%20information%20delivery.md); Framework design sections 2.1-2.3; MVP dialect knowledge task.
 
-### 19 — Agent context research: public harness starting points
+### 19 — [REWORK] Agent context research: public harness starting points
 
 **On-slide structure:** Five public harness references and the specific prompt/context mechanisms to study, followed by a controlled comparison plan.
 
@@ -273,7 +273,7 @@ Keep model, context, cases, checks and total budgets comparable; vary one capabi
 
 **Source basis:** [Agent tools question](../../questions/Q10%20-%20Agent%20tools%20and%20editing%20constraints.md); [detailed LPO interaction review](../../research/LPO%20and%20PRAGMA%20-%20Workflow%20and%20diagram%20analysis.md); [MLIR PatternRewriter](https://mlir.llvm.org/docs/PatternRewriter/).
 
-### 21 — Region discovery and selection
+### 21 — [REWORK] Region discovery and selection
 
 **Research direction:** Region discovery.
 
@@ -285,7 +285,7 @@ Compare useful findings per shared budget, selection overhead and category cover
 
 **Source basis:** [Classifier and classification question](../../questions/Q07%20-%20Initial%20classifiers%20and%20code%20classification%20scheme.md); [MLIR IR traversal](https://mlir.llvm.org/docs/Tutorials/UnderstandingTheIRStructure/); [MLIR effects and speculation](https://mlir.llvm.org/docs/Rationale/SideEffectsAndSpeculation/).
 
-### 22 — Feedback and search policy
+### 22 — [REWORK] Feedback and search policy
 
 **Research direction:** Feedback / policy.
 

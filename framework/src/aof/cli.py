@@ -1,9 +1,23 @@
 import argparse
+import json
+import shlex
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import roundtrip
+from . import agent, roundtrip
+
+COMPILE_TIMEOUT_S = 600
+RUN_TIMEOUT_S = 1800
+CAPTURE_POINT = (
+    "complete compilation input of the captured bishengir-compile invocation "
+    "(kernel.ttadapter.mlir, the triton-to-linalg output consumed by the Ascend backend)"
+)
+BEHAVIOR_CONTRACT = (
+    "the fixture that launches this kernel compares its outputs against a reference "
+    "implementation and exits nonzero on any mismatch"
+)
 
 
 def parse_args(argv=None):
@@ -11,30 +25,61 @@ def parse_args(argv=None):
         prog="aof",
         description="Round-trip a Triton kernel through the captured Ascend compiler command.",
     )
-    parser.add_argument("user_file", type=Path, help="Python file that launches the Triton kernel")
-    parser.add_argument("--kernel", help="name of the triton kernel (prompted if omitted)")
-    parser.add_argument(
-        "--work-dir",
-        type=Path,
-        default=None,
-        help="working directory for caches, artifacts and report (default: aof-work/<file>-<timestamp>)",
-    )
-    parser.add_argument("--force", action="store_true", help="reuse an existing work directory")
-    return parser.parse_args(argv)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p):
+        p.add_argument("user_file", type=Path)
+        p.add_argument("--kernel", help="name of the triton kernel (prompted if omitted)")
+        p.add_argument("--work-dir", type=Path, default=None)
+        p.add_argument("--force", action="store_true")
+
+    common(sub.add_parser("roundtrip", help="prepare + evaluate without agent editing"))
+    common(sub.add_parser("prepare", help="baseline run + capture only"))
+
+    p_edit = sub.add_parser("edit", help="run the editing-agent session on a prepared work dir")
+    p_edit.add_argument("work_dir", type=Path)
+    p_edit.add_argument("--opencode-config", type=Path, default=Path.home() / ".config/opencode/opencode.json")
+    p_edit.add_argument("--provider", default="csi-provider")
+    p_edit.add_argument("--model", default="GLM-5.3-Flash")
+    p_edit.add_argument("--max-turns", type=int, default=12)
+    p_edit.add_argument("--per-call-timeout-s", type=int, default=300)
+    p_edit.add_argument("--session-budget-s", type=int, default=1800)
+    p_edit.add_argument("--max-output-tokens", type=int, default=8192)
+
+    p_eval = sub.add_parser("evaluate", help="compile chosen candidate, inject, run and validate")
+    p_eval.add_argument("work_dir", type=Path)
+    p_eval.add_argument("--candidate-from-agent", action="store_true")
+    p_eval.add_argument("--force", action="store_true")
+
+    args = parser.parse_args(argv)
+    if args.command in ("roundtrip", "prepare"):
+        args.user_file = args.user_file.resolve()
+        if not args.user_file.is_file():
+            parser.error(f"no such file: {args.user_file}")
+        if not args.kernel:
+            if sys.stdin.isatty():
+                args.kernel = input("Name of the kernel to investigate: ").strip()
+            else:
+                parser.error("--kernel is required when running non-interactively")
+    return args
 
 
-def request_kernel_name(args):
-    if args.kernel:
-        return args.kernel
-    if sys.stdin.isatty():
-        return input("Name of the kernel to investigate: ").strip()
-    parser = argparse.ArgumentParser(prog="aof")
-    parser.error("--kernel is required when running non-interactively")
+def resolve_work_dir(args) -> Path:
+    if getattr(args, "work_dir", None) is None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        args.work_dir = Path.cwd() / "aof-work" / f"{args.user_file.stem}-{stamp}"
+    work_dir = args.work_dir.resolve()
+    if work_dir.exists() and any(work_dir.iterdir()) and not getattr(args, "force", False):
+        raise SystemExit(f"work directory not empty: {work_dir} (use --force to reuse)")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    return work_dir
+
+
+def default_limits() -> agent.Limits:
+    return agent.Limits(compile_timeout_s=COMPILE_TIMEOUT_S, run_timeout_s=RUN_TIMEOUT_S)
 
 
 def toolchain_versions():
-    import subprocess
-
     probe = (
         "import triton, torch;"
         "import torch_npu;"
@@ -57,40 +102,191 @@ def toolchain_versions():
     return dict(zip(names, lines)) if lines else {}
 
 
-def write_report(
-    work_dir,
-    user_file,
-    kernel_name,
-    versions,
-    baseline,
-    capture_,
-    recompile_,
-    injection,
-    validation,
-):
-    import shlex
+def do_prepare(args) -> Path:
+    work_dir = resolve_work_dir(args)
+    print(f"[aof] work dir: {work_dir}")
+    print(f"[aof] kernel: {args.kernel}")
+    print("[aof] phase 1/2: baseline run (captures TRITON_DEBUG output)")
+    baseline = roundtrip.run_user_file(args.user_file, work_dir, "baseline")
+    print(f"[aof]   exit={baseline.returncode} duration={baseline.duration_s:.1f}s")
+    print("[aof] phase 2/2: capture dump dir, compiler command, cache npubin")
+    capture_ = roundtrip.capture(work_dir, baseline.stdout, args.kernel)
+    print(f"[aof]   dump dir: {capture_.dump_dir}")
+    print(f"[aof]   npubin: {capture_.npubin}")
 
+    inputs_dir = work_dir / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    saved_temp = inputs_dir / "kernel.ttadapter.mlir"
+    import shutil
+
+    shutil.copy2(capture_.ttadapter, saved_temp)
+    print(f"[aof]   saved temp: {saved_temp}")
+
+    target = next(
+        (a[len("--target="):] for a in capture_.compiler_cmd if a.startswith("--target=")), "unknown"
+    )
+    compiler_version = "unknown"
+    try:
+        proc = subprocess.run(
+            [capture_.compiler_cmd[0], "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=60,
+        )
+        compiler_version = proc.stdout.splitlines()[0].strip() if proc.stdout else "unknown"
+    except Exception:
+        pass
+    case_meta = {
+        "kernel_name": args.kernel,
+        "user_file": str(args.user_file),
+        "capture_point": CAPTURE_POINT,
+        "compiler_path": capture_.compiler_cmd[0],
+        "compiler_version": compiler_version,
+        "compile_route": "the verbatim compiler command captured from TRITON_DEBUG output, patched only in input/output/save-temps paths",
+        "target": target,
+        "behavior_contract": BEHAVIOR_CONTRACT,
+        "case_facts": {
+            "num_warps": None,
+            "note": "argument types, shapes and folded specialization constants are visible in the func.func signature of the module",
+        },
+    }
+    (work_dir / "case.json").write_text(json.dumps(case_meta, indent=1))
+    return work_dir
+
+
+def agent_summary(work_dir: Path) -> dict | None:
+    path = work_dir / "agent" / "agent-report.json"
+    if path.is_file():
+        return json.loads(path.read_text())
+    return None
+
+
+def do_edit(args) -> int:
+    work_dir = args.work_dir.resolve()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    limits = agent.Limits(
+        max_turns=args.max_turns,
+        per_call_timeout_s=args.per_call_timeout_s,
+        session_budget_s=args.session_budget_s,
+        max_output_tokens=args.max_output_tokens,
+        compile_timeout_s=COMPILE_TIMEOUT_S,
+        run_timeout_s=RUN_TIMEOUT_S,
+    )
+    cfg = agent.load_provider_config(args.opencode_config, args.provider)
+    client = agent.ChatClient(cfg["base_url"], cfg["api_key"], args.model, limits)
+    print(f"[aof] agent model: {args.model} (provider {args.provider})")
+    print(f"[aof] limits: {json.dumps(limits.as_dict())}")
+    record = agent.run_edit_session(work_dir, client, limits, case_meta)
+    print(f"[aof] turns={record.turns_used} tool_calls={record.tool_calls} "
+          f"tokens(in/out)={record.input_tokens}/{record.output_tokens} wall={record.wall_s:.1f}s")
+    print(f"[aof] proposal={record.proposal} file_changed={record.file_changed}")
+    if record.inconsistencies:
+        print(f"[aof] INCONSISTENCIES: {record.inconsistencies}")
+    if record.failure:
+        print(f"[aof] FAILURE: {record.failure}")
+    return 0
+
+
+def do_evaluate(args) -> int:
+    work_dir = args.work_dir.resolve()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    kernel_name = case_meta["kernel_name"]
+
+    baseline_stdout = (work_dir / "run-baseline" / "stdout.txt").read_text()
+    capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name)
+
+    summary = agent_summary(work_dir)
+    if args.candidate_from_agent:
+        if summary is None:
+            raise SystemExit("no agent session in this work dir; run `aof edit` first")
+        if not summary.get("has_candidate"):
+            raise SystemExit(
+                "agent produced no usable candidate "
+                f"(proposal={summary.get('proposal')}, file_changed={summary.get('file_changed')}, "
+                f"reason={summary.get('no_proposal_reason') or summary.get('failure')})"
+            )
+        compile_input = work_dir / "agent" / "candidate.mlir"
+    else:
+        compile_input = work_dir / "inputs" / "kernel.ttadapter.mlir"
+
+    limits = default_limits()
+    import time
+
+    started = time.monotonic()
+    inputs_dir = work_dir / "inputs"
+    artifacts_dir = work_dir / "artifacts"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    patched = roundtrip.patch_compiler_cmd(
+        capture_.compiler_cmd, compile_input, artifacts_dir / "kernel.o", artifacts_dir / "save-temps"
+    )
+    (artifacts_dir / "cmd.original.txt").write_text(shlex.join(capture_.compiler_cmd) + "\n")
+    (artifacts_dir / "cmd.patched.txt").write_text(shlex.join(patched) + "\n")
+    proc = subprocess.run(
+        patched, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        timeout=limits.compile_timeout_s,
+    )
+    (artifacts_dir / "compile.stdout.txt").write_text(proc.stdout)
+    (artifacts_dir / "compile.stderr.txt").write_text(proc.stderr)
+    compile_duration = time.monotonic() - started
+    if proc.returncode != 0:
+        raise SystemExit(
+            f"compiler failed with exit {proc.returncode}; see {artifacts_dir / 'compile.stderr.txt'}"
+        )
+    binary = artifacts_dir / "kernel.o"
+    print(f"[aof] compiled {compile_input.name} -> {binary} ({binary.stat().st_size} bytes, "
+          f"duration={compile_duration:.1f}s)")
+
+    injection = roundtrip.inject(capture_.npubin, binary)
+    print(f"[aof] injected sha256 {injection.injected_sha256[:16]}… (backup: {injection.backup})")
+
+    print("[aof] validation run")
+    validation_run = roundtrip.run_user_file(
+        Path(case_meta["user_file"]), work_dir, "injected", timeout_s=limits.run_timeout_s
+    )
+    baseline = roundtrip.RunResult(
+        returncode=0, stdout="", stderr="", duration_s=0.0
+    ) if not (work_dir / "run-baseline").exists() else None
+    if baseline is None:
+        baseline_stdout_text = (work_dir / "run-baseline" / "stdout.txt").read_text()
+        baseline = roundtrip.RunResult(
+            returncode=int((work_dir / "run-baseline" / "exit.txt").read_text().strip()),
+            stdout=baseline_stdout_text,
+            stderr=(work_dir / "run-baseline" / "stderr.txt").read_text(),
+            duration_s=0.0,
+        )
+    validation = roundtrip.validate(
+        baseline, validation_run, capture_.npubin, injection.injected_sha256
+    )
+    versions = toolchain_versions()
+    write_report(
+        work_dir, case_meta, versions, compile_input, binary,
+        compile_duration, injection, validation, validation_run, summary,
+    )
+    print(f"[aof] verdict: {validation.verdict}")
+    print(f"[aof] report: {work_dir / 'report.md'}")
+    return 0 if validation.verdict == "PASS" else 1
+
+
+def write_report(
+    work_dir, case_meta, versions, compile_input, binary,
+    compile_duration, injection, validation, validation_run, agent_summary_,
+):
+    kernel_name = case_meta["kernel_name"]
+    original = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    capture_ = roundtrip.capture(
+        work_dir, (work_dir / "run-baseline" / "stdout.txt").read_text(), kernel_name
+    )
     lines = [
         "# Round-trip report",
         "",
-        f"- user file: `{user_file}`",
+        f"- user file: `{case_meta['user_file']}`",
         f"- kernel: `{kernel_name}`",
         f"- generated: {datetime.now().isoformat(timespec='seconds')}",
         f"- triton: `{versions.get('triton', 'unknown')}` "
         f"torch: `{versions.get('torch', 'unknown')}` "
         f"torch_npu: `{versions.get('torch_npu', 'unknown')}`",
-        "",
-        "## Baseline run",
-        "",
-        f"- exit code: {baseline.returncode}, duration: {baseline.duration_s:.1f}s",
-        f"- dump dir: `{capture_.dump_dir}`",
-    ]
-    if capture_.triton_binary:
-        lines.append(
-            f"- triton's own binary `{capture_.triton_binary.name}`: "
-            f"sha256 `{roundtrip.sha256_of(capture_.triton_binary)[:16]}…`"
-        )
-    lines += [
+        f"- compile input: `{compile_input}`",
         "",
         "## Captured compiler command (verbatim from TRITON_DEBUG output)",
         "",
@@ -98,84 +294,68 @@ def write_report(
         shlex.join(capture_.compiler_cmd),
         "```",
         "",
-        "## Patched command (input, output and save-temps redirected)",
-        "",
-        "```sh",
-        shlex.join(recompile_.patched_cmd),
-        "```",
-        "",
-        f"- recompiled binary: `{recompile_.binary}` "
-        f"({recompile_.binary.stat().st_size} bytes, "
-        f"sha256 `{roundtrip.sha256_of(recompile_.binary)[:16]}…`, "
-        f"duration {recompile_.duration_s:.1f}s)",
+        f"- compiled binary: `{binary}` ({binary.stat().st_size} bytes, "
+        f"sha256 `{roundtrip.sha256_of(binary)[:16]}…`, duration {compile_duration:.1f}s)",
         "",
         "## Injection",
         "",
         f"- cache npubin: `{injection.npubin}`",
         f"- baseline sha256: `{injection.baseline_sha256[:16]}…`",
         f"- injected sha256: `{injection.injected_sha256[:16]}…`",
-        f"- backup: `{injection.backup}`",
         "",
         "## Validation run",
         "",
         f"- verdict: **{validation.verdict}**",
+        f"- exit code: {validation_run.returncode}",
+        f"- duration: {validation_run.duration_s:.1f}s",
     ]
     for key, value in validation.details.items():
         lines.append(f"- {key}: {value}")
+    if agent_summary_ is not None:
+        s = agent_summary_
+        lines += [
+            "",
+            "## Agent editing session",
+            "",
+            f"- model: `{s['model']}`",
+            f"- turns: {s['turns_used']} (tool calls: {s['tool_calls']}), "
+            f"tokens in/out: {s['input_tokens']}/{s['output_tokens']}, wall: {s['wall_s']}s",
+            f"- proposal: {s['proposal']}, file changed: {s['file_changed']}",
+            f"- inconsistencies: {s['inconsistencies'] or 'none'}",
+            f"- failure: {s['failure'] or 'none'}",
+            f"- changed operations: {s['changed_operations'] or 'n/a'}",
+            f"- predicted benefit: {s['expected_benefit'] or 'n/a'}",
+            f"- validity facts: {s['validity_facts'] or 'n/a'}",
+            f"- no-proposal reason: {s['no_proposal_reason'] or 'n/a'}",
+            f"- diff: `agent/changes.diff` ({sum(1 for l in (work_dir / 'agent' / 'changes.diff').read_text().splitlines())} lines)",
+            "",
+            "The predicted benefit above is the agent's claim; the measured outcome is the "
+            "validation verdict and duration in this report. Equal or slower timings are "
+            "acceptable results for this prototype.",
+        ]
     lines.append("")
     (work_dir / "report.md").write_text("\n".join(lines))
 
 
 def main(argv=None):
     args = parse_args(argv)
-    user_file = args.user_file.resolve()
-    if not user_file.is_file():
-        raise SystemExit(f"no such file: {user_file}")
-    kernel_name = request_kernel_name(args)
-
-    if args.work_dir is None:
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        args.work_dir = Path.cwd() / "aof-work" / f"{user_file.stem}-{stamp}"
-    work_dir = args.work_dir.resolve()
-    if work_dir.exists() and any(work_dir.iterdir()) and not args.force:
-        raise SystemExit(f"work directory not empty: {work_dir} (use --force to reuse)")
-    work_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"[aof] work dir: {work_dir}")
-    print(f"[aof] kernel: {kernel_name}")
-
-    print("[aof] phase 1/5: baseline run (captures TRITON_DEBUG output)")
-    baseline = roundtrip.run_user_file(user_file, work_dir, "baseline")
-    print(f"[aof]   exit={baseline.returncode} duration={baseline.duration_s:.1f}s")
-
-    print("[aof] phase 2/5: capture dump dir, compiler command, cache npubin")
-    capture_ = roundtrip.capture(work_dir, baseline.stdout, kernel_name)
-    print(f"[aof]   dump dir: {capture_.dump_dir}")
-    print(f"[aof]   npubin: {capture_.npubin}")
-
-    print("[aof] phase 3/5: recompile saved MLIR via patched captured command")
-    recompile_ = roundtrip.recompile(capture_, work_dir)
-    print(f"[aof]   binary: {recompile_.binary} ({recompile_.binary.stat().st_size} bytes)")
-
-    print("[aof] phase 4/5: inject compiled binary into the triton cache")
-    injection = roundtrip.inject(capture_.npubin, recompile_.binary)
-    print(f"[aof]   baseline sha256 {injection.baseline_sha256[:16]}…")
-    print(f"[aof]   injected sha256 {injection.injected_sha256[:16]}…")
-
-    print("[aof] phase 5/5: validation run (cache hit must load the injected binary)")
-    validation_run = roundtrip.run_user_file(user_file, work_dir, "injected")
-    print(f"[aof]   exit={validation_run.returncode} duration={validation_run.duration_s:.1f}s")
-
-    validation = roundtrip.validate(baseline, validation_run, capture_.npubin, injection.injected_sha256)
-
-    versions = toolchain_versions()
-    write_report(
-        work_dir, user_file, kernel_name, versions,
-        baseline, capture_, recompile_, injection, validation,
-    )
-    print(f"[aof] verdict: {validation.verdict}")
-    print(f"[aof] report: {work_dir / 'report.md'}")
-    return 0 if validation.verdict == "PASS" else 1
+    if args.command == "prepare":
+        do_prepare(args)
+        print("[aof] work dir prepared; run `aof edit` where the model API is reachable, "
+              "then `aof evaluate --candidate-from-agent` on the NPU host")
+        return 0
+    if args.command == "edit":
+        return do_edit(args)
+    if args.command == "evaluate":
+        return do_evaluate(args)
+    if args.command == "roundtrip":
+        args.force = args.force
+        do_prepare(args)
+        args.work_dir = Path(args.work_dir) if args.work_dir else None
+        return do_evaluate(argparse.Namespace(
+            work_dir=args.work_dir, candidate_from_agent=False, force=True
+        ))
+    raise SystemExit(f"unknown command {args.command}")
 
 
 if __name__ == "__main__":

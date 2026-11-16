@@ -1,0 +1,362 @@
+import json
+import os
+import re
+import shutil
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, asdict, field
+from datetime import datetime
+from difflib import unified_diff
+from pathlib import Path
+
+STARTER_PROMPT = """Inspect `candidate.mlir` and find one change you expect would reduce the work required to execute this kernel on the supplied target. Choose the region and the transformation yourself. Any kind of rewrite is eligible if you can explain its benefit and preserve the kernel's behavior for the stated contract.
+
+Apply the change directly to `candidate.mlir`. Preserve the entry interface, observable memory effects and synchronization semantics. In your response, identify the changed function or operations, the work you expect to save, and what facts make the rewrite valid. If those facts depend on an assumption, point to its source in the IR, the case contract or the dialect reference.
+
+If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
+
+SYSTEM_PROMPT = """You are an MLIR editing agent working on one captured kernel module for an Ascend NPU target. Your writable directory contains `candidate.mlir`, an exact copy of the captured module. The original captured module is kept outside your writable directory and must not be assumed modifiable. Use the supplied tools to inspect and edit the working copy. You may inspect the module and revise your working copy several times before submitting one candidate. You must end the session by calling the `finish` tool exactly once: with `proposal: true` after applying an edit you can justify, or with `proposal: false` (no_proposal) leaving the file as supplied."""
+
+OP_RE = re.compile(r"\b(?:scf|arith|vector|math|linalg|memref|tensor|tt|tla|hivm|llvm|cf|func|util)\.[a-zA-Z_0-9]+")
+
+
+@dataclass
+class Limits:
+    candidate_limit: int = 1
+    max_turns: int = 12
+    per_call_timeout_s: int = 300
+    session_budget_s: int = 1800
+    max_output_tokens: int = 8192
+    temperature: float = 0.0
+    retries_per_call: int = 2
+    compile_timeout_s: int = 600
+    run_timeout_s: int = 1800
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def load_provider_config(opencode_config: Path, provider_name: str) -> dict:
+    cfg = json.loads(Path(opencode_config).read_text())
+    providers = cfg.get("provider", {})
+    if provider_name not in providers:
+        raise SystemExit(f"provider {provider_name!r} not in {opencode_config}")
+    options = providers[provider_name].get("options", {})
+    return {
+        "api_key": options.get("apiKey"),
+        "base_url": options.get("baseURL"),
+        "models": list(providers[provider_name].get("models", {}).keys()),
+    }
+
+
+class ChatClient:
+    def __init__(self, base_url: str, api_key: str, model: str, limits: Limits):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.limits = limits
+
+    def chat(self, messages: list, tools: list) -> tuple[dict, dict]:
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "auto",
+            "temperature": self.limits.temperature,
+            "max_tokens": self.limits.max_output_tokens,
+        }
+        last_error = None
+        for attempt in range(self.limits.retries_per_call + 1):
+            try:
+                request = urllib.request.Request(
+                    self.base_url + "/chat/completions",
+                    data=json.dumps(payload).encode(),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {self.api_key}",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=self.limits.per_call_timeout_s) as response:
+                    body = json.loads(response.read())
+                choice = body["choices"][0]["message"]
+                usage = body.get("usage", {})
+                return choice, usage
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode(errors="replace")[:500]
+                last_error = f"HTTP {e.code}: {detail}"
+                if e.code < 500 and e.code != 429:
+                    break
+            except Exception as e:
+                last_error = f"{type(e).__name__}: {e}"
+            time.sleep(2 * (attempt + 1))
+        raise RuntimeError(f"model call failed after retries: {last_error}")
+
+
+def tool_specs() -> list:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "description": "Read a text file from the writable directory (candidate.mlir, references.md, case.json).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "write_file",
+                "description": "Write a complete text file inside the writable directory. Use it to apply your edit to candidate.mlir.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "finish",
+                "description": "End the session exactly once. proposal=true means you applied a justified edit to candidate.mlir; proposal=false means no_proposal and the file must be left as supplied.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "proposal": {"type": "boolean"},
+                        "changed_operations": {"type": "string"},
+                        "expected_benefit": {"type": "string"},
+                        "validity_facts": {"type": "string"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["proposal"],
+                },
+            },
+        },
+    ]
+
+
+class AgentDir:
+    def __init__(self, agent_dir: Path):
+        self.dir = agent_dir
+
+    def resolve(self, raw: str) -> Path | None:
+        path = (self.dir / raw).resolve()
+        if self.dir not in path.parents and path != self.dir:
+            return None
+        return path
+
+
+@dataclass
+class SessionRecord:
+    model: str
+    limits: dict
+    turns_used: int = 0
+    tool_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    wall_s: float = 0.0
+    proposal: bool | None = None
+    finish_args: dict = field(default_factory=dict)
+    file_changed: bool = False
+    inconsistencies: list = field(default_factory=list)
+    failure: str | None = None
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def _constrained_read(agent: AgentDir, args: dict) -> str:
+    path = agent.resolve(args.get("path", ""))
+    if path is None or not path.is_file():
+        return f"ERROR: no readable file {args.get('path')!r} inside the writable directory"
+    return path.read_text(errors="replace")
+
+
+def _constrained_write(agent: AgentDir, args: dict) -> str:
+    path = agent.resolve(args.get("path", ""))
+    if path is None:
+        return f"ERROR: {args.get('path')!r} is outside the writable directory"
+    if path.name != "candidate.mlir":
+        return "ERROR: only candidate.mlir may be edited"
+    content = args.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return "ERROR: empty content rejected"
+    path.write_text(content)
+    return "OK: candidate.mlir updated"
+
+
+def prepare_agent_dir(work_dir: Path, capture_meta: dict) -> Path:
+    agent_dir = work_dir / "agent"
+    agent_dir.mkdir(exist_ok=True)
+    shutil.copy2(work_dir / "inputs" / "kernel.ttadapter.mlir", agent_dir / "candidate.mlir")
+
+    module_text = (agent_dir / "candidate.mlir").read_text()
+    ops = sorted(set(OP_RE.findall(module_text)))
+    by_dialect: dict[str, list[str]] = {}
+    for op in ops:
+        by_dialect.setdefault(op.split(".", 1)[0], []).append(op)
+    lines = [
+        "# Dialect references for this case",
+        "",
+        f"- compiler build: `{capture_meta['compiler_version']}`",
+        f"- capture point: {capture_meta['capture_point']}",
+        "- operations present in this module, grouped by dialect:",
+    ]
+    for dialect, names in sorted(by_dialect.items()):
+        lines.append(f"  - {dialect}: {', '.join(names)}")
+    lines += [
+        "",
+        "These names are extracted from the module itself. Semantics of the MLIR",
+        "dialects above follow the compiler build cited above; treat undocumented",
+        "behavior as an assumption to record rather than a fact.",
+    ]
+    (agent_dir / "references.md").write_text("\n".join(lines))
+
+    (agent_dir / "case.json").write_text(json.dumps(capture_meta, indent=1))
+    return agent_dir
+
+
+def _case_facts(capture_meta: dict) -> str:
+    return json.dumps(capture_meta, indent=1)
+
+
+def run_edit_session(
+    work_dir: Path,
+    client: ChatClient,
+    limits: Limits,
+    capture_meta: dict,
+) -> SessionRecord:
+    agent_dir = prepare_agent_dir(work_dir, capture_meta)
+    agent = AgentDir(agent_dir)
+    record = SessionRecord(model=client.model, limits=limits.as_dict())
+
+    original_bytes = (agent_dir / "candidate.mlir").read_bytes()
+    transcript_path = agent_dir / "transcript.jsonl"
+    transcript = transcript_path.open("w")
+
+    def log(entry: dict):
+        entry["ts"] = datetime.now().isoformat(timespec="seconds")
+        transcript.write(json.dumps(entry) + "\n")
+        transcript.flush()
+
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                "Case and target facts:\n"
+                f"{_case_facts(capture_meta)}\n\n"
+                "Dialect references are available as `references.md` in your writable "
+                "directory. The behavior contract for this case: the fixture that launches "
+                "this kernel compares its outputs against a reference implementation and "
+                "exits nonzero on any mismatch; your edit must preserve the entry "
+                "interface, observable memory effects and synchronization semantics.\n\n"
+                + STARTER_PROMPT
+            ),
+        },
+    ]
+    log({"type": "message", "role": "user", "content": messages[1]["content"]})
+
+    started = time.monotonic()
+    finish_args = None
+    try:
+        for turn in range(1, limits.max_turns + 1):
+            if time.monotonic() - started > limits.session_budget_s:
+                record.failure = f"session budget {limits.session_budget_s}s exhausted at turn {turn}"
+                break
+            assistant, usage = client.chat(messages, tool_specs())
+            record.turns_used = turn
+            record.input_tokens += usage.get("prompt_tokens", 0)
+            record.output_tokens += usage.get("completion_tokens", 0)
+            log({"type": "message", "role": "assistant", "content": assistant.get("content"),
+                 "usage": usage, "turn": turn})
+            messages.append(assistant)
+
+            tool_calls = assistant.get("tool_calls") or []
+            if not tool_calls:
+                messages.append({"role": "user", "content": "Continue by using a tool; call `finish` when done."})
+                log({"type": "nudge", "turn": turn})
+                continue
+            for call in tool_calls:
+                name = call["function"]["name"]
+                try:
+                    args = json.loads(call["function"].get("arguments") or "{}")
+                except json.JSONDecodeError as e:
+                    args = {}
+                    result = f"ERROR: malformed arguments ({e})"
+                record.tool_calls += 1
+                if name == "read_file":
+                    result = _constrained_read(agent, args)
+                elif name == "write_file":
+                    result = _constrained_write(agent, args)
+                elif name == "finish":
+                    finish_args = args
+                    result = "OK: session ended"
+                else:
+                    result = f"ERROR: unknown tool {name!r}"
+                log({"type": "tool_call", "turn": turn, "name": name, "args": args, "result": result[:20000]})
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": call.get("id", f"call_{record.tool_calls}"),
+                    "content": result,
+                })
+            if finish_args is not None:
+                break
+        else:
+            record.failure = f"turn budget {limits.max_turns} exhausted without finish"
+    except Exception as e:
+        record.failure = f"agent failure: {type(e).__name__}: {e}"
+    finally:
+        record.wall_s = time.monotonic() - started
+        transcript.close()
+
+    candidate_bytes = (agent_dir / "candidate.mlir").read_bytes()
+    record.file_changed = candidate_bytes != original_bytes
+    if finish_args is not None:
+        record.proposal = bool(finish_args.get("proposal"))
+        record.finish_args = finish_args
+        if record.proposal and not record.file_changed:
+            record.inconsistencies.append("claimed an edit but candidate.mlir is unchanged")
+        if not record.proposal and record.file_changed:
+            record.inconsistencies.append("returned no_proposal but candidate.mlir was changed")
+    elif record.failure is None:
+        record.failure = "session ended without finish"
+
+    changed = record.file_changed
+    diff_lines = list(unified_diff(
+        original_bytes.decode(errors="replace").splitlines(),
+        candidate_bytes.decode(errors="replace").splitlines(),
+        fromfile="original/kernel.ttadapter.mlir",
+        tofile="agent/candidate.mlir",
+    ))
+    (agent_dir / "changes.diff").write_text("\n".join(diff_lines) + "\n")
+
+    summary = {
+        "model": record.model,
+        "provider_limits": record.limits,
+        "turns_used": record.turns_used,
+        "tool_calls": record.tool_calls,
+        "input_tokens": record.input_tokens,
+        "output_tokens": record.output_tokens,
+        "wall_s": round(record.wall_s, 1),
+        "proposal": record.proposal,
+        "file_changed": record.file_changed,
+        "inconsistencies": record.inconsistencies,
+        "failure": record.failure,
+        "changed_operations": record.finish_args.get("changed_operations", ""),
+        "expected_benefit": record.finish_args.get("expected_benefit", ""),
+        "validity_facts": record.finish_args.get("validity_facts", ""),
+        "no_proposal_reason": record.finish_args.get("reason", ""),
+        "has_candidate": bool(record.proposal and record.file_changed),
+    }
+    (agent_dir / "agent-report.json").write_text(json.dumps(summary, indent=1))
+    return record

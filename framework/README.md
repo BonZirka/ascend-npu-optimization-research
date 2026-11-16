@@ -40,6 +40,49 @@ The command writes `report.md` with the captured and patched commands, binary
 hashes and the validation verdict. `examples/vecadd.py` is a self-validating
 fixture kernel.
 
+## Editing-agent phase (per the editing-agent brief)
+
+`aof` follows `planning/hivm-optimization-agent.md`: one editing session per
+captured module, original kept outside the agent's writable directory,
+`candidate.mlir` initialized as an exact copy, ordinary file-reading and
+editing tools, the verbatim neutral starter prompt, exactly one submitted
+candidate, `no_proposal` recorded without allocating NPU time.
+
+The model endpoint is unreachable from the NPU host, so the agent phase runs
+where the API is reachable (it reads the provider, key and base URL from the
+opencode config):
+
+```sh
+aof prepare  examples/duplicate_mul.py --kernel mul_kernel --work-dir W   # NPU host
+aof edit     W --model GLM-5.3-Flash                                      # host with API access
+aof evaluate W --candidate-from-agent                                     # NPU host
+```
+
+`aof roundtrip` remains the no-agent pipeline (prepare + evaluate on the
+unedited copy). The session transcript (`agent/transcript.jsonl`), the exact
+prompt, the framework-generated diff (`agent/changes.diff`), the model
+identifier and the agent's public response are retained in the work dir;
+inconsistencies (claimed edit with unchanged bytes, `no_proposal` with changed
+bytes) are recorded and flagged.
+
+### Draft limits (H03 §2.1 budget categories)
+
+| Limit | Default | Category |
+| --- | --- | --- |
+| candidate limit | 1 submitted candidate per session | candidate limit |
+| model turns | 12 tool-loop iterations | resource limits |
+| per model call timeout | 300 s | time limits |
+| session wall-clock budget | 1800 s | time limits |
+| max output tokens per call | 8192 | resource limits |
+| temperature | 0.0 (recorded, not tuned) | model parameters |
+| retries per model call | 2 (transient errors only) | resource limits |
+| compile timeout | 600 s | time limits |
+| validation run timeout | 1800 s | time limits |
+
+Consumption (turns, tool calls, tokens, wall time) is recorded in
+`agent/agent-report.json` and echoed into the work-dir report next to the
+agent's predicted benefit and the measured outcome.
+
 Operational notes:
 
 - The NPU host shell exports `TRITON_ALWAYS_COMPILE=1`; the tool pins it to `0`
@@ -52,6 +95,20 @@ Operational notes:
 - Validated on the A5 host with triton-ascend 3.6.0, torch_npu
   2.7.1.post11.dev20261020 and the bishengir-compile of AscendNPU-IR 7c698c403
   (2026-11-16); work dir `aof-work/vecadd2` holds the passing report.
+- The agent phase was validated end-to-end on `examples/duplicate_mul.py`
+  (`aof-work/mul-agent`, 2026-11-16): GLM-5.3-Flash ran 6 turns / 4 tool calls
+  and removed both conditional padding zero-fills of the boundary tile plus the
+  dead compare and constant; the edited module compiled through the captured
+  command (20168 vs 20576 bytes baseline), was injected, cache-hit on
+  validation with no recompile, and the fixture's own correctness check
+  passed.
+- Because the original fixture only exercised full tiles (n=4096, where the
+  removed fills never execute), the edited binary was additionally validated
+  on boundary shapes (n=4080, 4064, 2032, 1008, 16 — last tile with fewer
+  stored lanes) against the baseline binary, three repeats each: all runs
+  passed and candidate outputs were bit-identical to baseline outputs. See
+  the edge-case section appended to `aof-work/mul-agent/report.md`. Non-div-16
+  shapes are a different specialization and need their own cycle.
 
 ## Implementation plan
 

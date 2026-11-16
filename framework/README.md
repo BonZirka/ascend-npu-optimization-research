@@ -32,13 +32,13 @@ Given a Python file that launches a Triton kernel, `aof`:
 Usage on the NPU host (environment with CANN/triton loaded):
 
 ```sh
-PYTHONPATH=framework/src python3 -m aof.cli framework/examples/vecadd.py \
+PYTHONPATH=framework/src python3 -m aof.cli roundtrip framework/examples/vecadd.py \
     --kernel add_kernel --work-dir /tmp/aof-vecadd
 ```
 
-The command writes `report.md` with the captured and patched commands, binary
-hashes and the validation verdict. `examples/vecadd.py` is a self-validating
-fixture kernel.
+The command writes `report-baseline.md` with the evaluated IR's SHA-256,
+compiler input path, binary hashes and validation verdict.
+`examples/vecadd.py` checks the kernel result against a reference.
 
 ## Editing-agent phase (per the editing-agent brief)
 
@@ -57,6 +57,13 @@ aof prepare  examples/duplicate_mul.py --kernel mul_kernel --work-dir W   # NPU 
 aof edit     W --model GLM-5.3-Flash                                      # host with API access
 aof evaluate W --candidate-from-agent                                     # NPU host
 ```
+
+`aof evaluate W` writes `report-baseline.md`. Adding `--candidate-from-agent`
+checks the candidate against the SHA-256 saved at submission and writes
+`report-candidate.md` with the agent's explanation and the evaluated IR diff.
+Either order works. Each compiler invocation retains its input and binary under
+`W/artifacts/`. For a candidate submitted by an older version, run `aof edit`
+again to create a submission with a recorded hash.
 
 `aof roundtrip` remains the no-agent pipeline (prepare + evaluate on the
 unedited copy). The session transcript (`agent/transcript.jsonl`), the exact

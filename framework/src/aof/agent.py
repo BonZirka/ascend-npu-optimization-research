@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -197,6 +198,7 @@ def _constrained_write(agent: AgentDir, args: dict) -> str:
 def prepare_agent_dir(work_dir: Path, capture_meta: dict) -> Path:
     agent_dir = work_dir / "agent"
     agent_dir.mkdir(exist_ok=True)
+    (agent_dir / "agent-report.json").unlink(missing_ok=True)
     shutil.copy2(work_dir / "inputs" / "kernel.ttadapter.mlir", agent_dir / "candidate.mlir")
 
     module_text = (agent_dir / "candidate.mlir").read_text()
@@ -331,14 +333,8 @@ def run_edit_session(
     elif record.failure is None:
         record.failure = "session ended without finish"
 
-    changed = record.file_changed
-    diff_lines = list(unified_diff(
-        original_bytes.decode(errors="replace").splitlines(),
-        candidate_bytes.decode(errors="replace").splitlines(),
-        fromfile="original/kernel.ttadapter.mlir",
-        tofile="agent/candidate.mlir",
-    ))
-    (agent_dir / "changes.diff").write_text("\n".join(diff_lines) + "\n")
+    (agent_dir / "changes.diff").write_text(ir_diff(original_bytes, candidate_bytes))
+    has_candidate = bool(record.proposal and record.file_changed and not record.failure)
 
     summary = {
         "model": record.model,
@@ -356,7 +352,19 @@ def run_edit_session(
         "expected_benefit": record.finish_args.get("expected_benefit", ""),
         "validity_facts": record.finish_args.get("validity_facts", ""),
         "no_proposal_reason": record.finish_args.get("reason", ""),
-        "has_candidate": bool(record.proposal and record.file_changed),
+        "has_candidate": has_candidate,
+        "candidate_sha256": hashlib.sha256(candidate_bytes).hexdigest() if has_candidate else None,
     }
     (agent_dir / "agent-report.json").write_text(json.dumps(summary, indent=1))
     return record
+
+
+def ir_diff(original: bytes, candidate: bytes) -> str:
+    lines = unified_diff(
+        original.decode(errors="replace").splitlines(),
+        candidate.decode(errors="replace").splitlines(),
+        fromfile="original/kernel.ttadapter.mlir",
+        tofile="agent/candidate.mlir",
+        lineterm="",
+    )
+    return "".join(f"{line}\n" for line in lines)

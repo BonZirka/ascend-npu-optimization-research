@@ -1,10 +1,12 @@
 import argparse
+import hashlib
 import json
 import shlex
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 
 from . import agent, roundtrip
 
@@ -196,8 +198,11 @@ def do_evaluate(args) -> int:
     baseline_stdout = (work_dir / "run-baseline" / "stdout.txt").read_text()
     capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name)
 
-    summary = agent_summary(work_dir)
+    original = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    summary = None
+    variant = "candidate" if args.candidate_from_agent else "baseline"
     if args.candidate_from_agent:
+        summary = agent_summary(work_dir)
         if summary is None:
             raise SystemExit("no agent session in this work dir; run `aof edit` first")
         if not summary.get("has_candidate"):
@@ -206,17 +211,27 @@ def do_evaluate(args) -> int:
                 f"(proposal={summary.get('proposal')}, file_changed={summary.get('file_changed')}, "
                 f"reason={summary.get('no_proposal_reason') or summary.get('failure')})"
             )
-        compile_input = work_dir / "agent" / "candidate.mlir"
+        if not summary.get("candidate_sha256"):
+            raise SystemExit("agent report lacks the submitted IR hash; run `aof edit` again")
+        source = work_dir / "agent" / "candidate.mlir"
     else:
-        compile_input = work_dir / "inputs" / "kernel.ttadapter.mlir"
+        source = original
+
+    ir = source.read_bytes()
+    ir_sha256 = hashlib.sha256(ir).hexdigest()
+    if summary is not None and ir_sha256 != summary["candidate_sha256"]:
+        raise SystemExit("candidate.mlir differs from the submitted IR hash; restore the submitted file or run `aof edit` again")
+    diff = agent.ir_diff(original.read_bytes(), ir) if summary is not None else ""
 
     limits = default_limits()
     import time
 
     started = time.monotonic()
-    inputs_dir = work_dir / "inputs"
-    artifacts_dir = work_dir / "artifacts"
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    artifacts_root = work_dir / "artifacts"
+    artifacts_root.mkdir(exist_ok=True)
+    artifacts_dir = Path(mkdtemp(prefix=f"{variant}-", dir=artifacts_root))
+    compile_input = artifacts_dir / source.name
+    compile_input.write_bytes(ir)
     patched = roundtrip.patch_compiler_cmd(
         capture_.compiler_cmd, compile_input, artifacts_dir / "kernel.o", artifacts_dir / "save-temps"
     )
@@ -242,7 +257,7 @@ def do_evaluate(args) -> int:
 
     print("[aof] validation run")
     validation_run = roundtrip.run_user_file(
-        Path(case_meta["user_file"]), work_dir, "injected", timeout_s=limits.run_timeout_s
+        Path(case_meta["user_file"]), work_dir, f"injected-{variant}", timeout_s=limits.run_timeout_s
     )
     baseline = roundtrip.RunResult(
         returncode=0, stdout="", stderr="", duration_s=0.0
@@ -259,26 +274,23 @@ def do_evaluate(args) -> int:
         baseline, validation_run, capture_.npubin, injection.injected_sha256
     )
     versions = toolchain_versions()
+    report_path = work_dir / f"report-{variant}.md"
     write_report(
-        work_dir, case_meta, versions, compile_input, binary,
-        compile_duration, injection, validation, validation_run, summary,
+        report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
+        compile_duration, injection, validation, validation_run, summary, diff, capture_.compiler_cmd,
     )
     print(f"[aof] verdict: {validation.verdict}")
-    print(f"[aof] report: {work_dir / 'report.md'}")
+    print(f"[aof] report: {report_path}")
     return 0 if validation.verdict == "PASS" else 1
 
 
 def write_report(
-    work_dir, case_meta, versions, compile_input, binary,
-    compile_duration, injection, validation, validation_run, agent_summary_,
+    report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
+    compile_duration, injection, validation, validation_run, agent_summary_, diff, compiler_cmd,
 ):
     kernel_name = case_meta["kernel_name"]
-    original = work_dir / "inputs" / "kernel.ttadapter.mlir"
-    capture_ = roundtrip.capture(
-        work_dir, (work_dir / "run-baseline" / "stdout.txt").read_text(), kernel_name
-    )
     lines = [
-        "# Round-trip report",
+        f"# Round-trip report ({variant})",
         "",
         f"- user file: `{case_meta['user_file']}`",
         f"- kernel: `{kernel_name}`",
@@ -287,11 +299,12 @@ def write_report(
         f"torch: `{versions.get('torch', 'unknown')}` "
         f"torch_npu: `{versions.get('torch_npu', 'unknown')}`",
         f"- compile input: `{compile_input}`",
+        f"- IR SHA-256: `{ir_sha256}`",
         "",
         "## Captured compiler command (verbatim from TRITON_DEBUG output)",
         "",
         "```sh",
-        shlex.join(capture_.compiler_cmd),
+        shlex.join(compiler_cmd),
         "```",
         "",
         f"- compiled binary: `{binary}` ({binary.stat().st_size} bytes, "
@@ -327,14 +340,21 @@ def write_report(
             f"- predicted benefit: {s['expected_benefit'] or 'n/a'}",
             f"- validity facts: {s['validity_facts'] or 'n/a'}",
             f"- no-proposal reason: {s['no_proposal_reason'] or 'n/a'}",
-            f"- diff: `agent/changes.diff` ({sum(1 for l in (work_dir / 'agent' / 'changes.diff').read_text().splitlines())} lines)",
+            "",
+            "### Evaluated IR diff",
+            "",
+            "```diff",
+            diff.rstrip("\n"),
+            "```",
             "",
             "The predicted benefit above is the agent's claim; the measured outcome is the "
             "validation verdict and duration in this report. Equal or slower timings are "
             "acceptable results for this prototype.",
         ]
     lines.append("")
-    (work_dir / "report.md").write_text("\n".join(lines))
+    draft = binary.parent / "report.tmp"
+    draft.write_text("\n".join(lines))
+    draft.replace(report_path)
 
 
 def main(argv=None):

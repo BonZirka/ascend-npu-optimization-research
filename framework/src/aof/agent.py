@@ -301,6 +301,8 @@ def run_edit_session(
                 elif name == "write_file":
                     result = _constrained_write(agent, args)
                 elif name == "finish":
+                    if not isinstance(args.get("proposal"), bool):
+                        raise ValueError("finish requires a boolean proposal")
                     finish_args = args
                     result = "OK: session ended"
                 else:
@@ -311,6 +313,8 @@ def run_edit_session(
                     "tool_call_id": call.get("id", f"call_{record.tool_calls}"),
                     "content": result,
                 })
+                if finish_args is not None:
+                    break
             if finish_args is not None:
                 break
         else:
@@ -324,7 +328,7 @@ def run_edit_session(
     candidate_bytes = (agent_dir / "candidate.mlir").read_bytes()
     record.file_changed = candidate_bytes != original_bytes
     if finish_args is not None:
-        record.proposal = bool(finish_args.get("proposal"))
+        record.proposal = finish_args["proposal"]
         record.finish_args = finish_args
         if record.proposal and not record.file_changed:
             record.inconsistencies.append("claimed an edit but candidate.mlir is unchanged")

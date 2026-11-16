@@ -187,7 +187,7 @@ def do_edit(args) -> int:
         print(f"[aof] INCONSISTENCIES: {record.inconsistencies}")
     if record.failure:
         print(f"[aof] FAILURE: {record.failure}")
-    return 0
+    return 1 if record.failure or record.inconsistencies else 0
 
 
 def do_evaluate(args) -> int:

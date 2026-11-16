@@ -48,6 +48,11 @@ captured module, original kept outside the agent's writable directory,
 editing tools, the verbatim neutral starter prompt, exactly one submitted
 candidate, `no_proposal` recorded without allocating NPU time.
 
+`aof edit` exits with status 0 for a submitted candidate or a clean
+`no_proposal`. After success, run evaluation when `has_candidate` in
+`agent/agent-report.json` is true. A failed or inconsistent session exits
+with status 1 and records its diagnostic in the same file.
+
 The model endpoint is unreachable from the NPU host, so the agent phase runs
 where the API is reachable (it reads the provider, key and base URL from the
 opencode config):

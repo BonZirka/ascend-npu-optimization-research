@@ -60,7 +60,7 @@ def checked_payload(archive, part):
     return payload
 
 
-def replace_slide(base, authored, number, output):
+def replace_slide(base, authored, number, output, authored_number=None):
     if output.resolve() in {base.resolve(), authored.resolve()}:
         raise ValueError('Output must be a new file, separate from both inputs')
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(authored) as replacement:
@@ -69,7 +69,7 @@ def replace_slide(base, authored, number, output):
         if base_root.find(f'{{{P}}}sldSz').attrib != new_root.find(f'{{{P}}}sldSz').attrib:
             raise ValueError('Slide dimensions must match')
         old_slide = slide_at(original, number)
-        new_slide = slide_at(replacement, number)
+        new_slide = slide_at(replacement, authored_number or number)
         old_note = note_for(original, old_slide)
         new_note = note_for(replacement, new_slide)
         if sorted(kind for kind, _ in relationships(replacement, new_note).values()) != ['notesMaster', 'slide']:
@@ -96,9 +96,10 @@ def main():
     parser.add_argument('--base', type=Path, required=True)
     parser.add_argument('--authored', type=Path, required=True)
     parser.add_argument('--slide', type=int, required=True)
+    parser.add_argument('--authored-slide', type=int, help='Source position when authored and base orders differ')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    replace_slide(args.base, args.authored, args.slide, args.output)
+    replace_slide(args.base, args.authored, args.slide, args.output, args.authored_slide)
 
 
 if __name__ == '__main__':

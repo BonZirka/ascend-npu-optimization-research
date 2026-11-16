@@ -55,9 +55,17 @@ Keep `technical-deck.mjs` aligned: main-slide blocks first, divider block next, 
   --report "$PITCH_BUILD_ROOT/assembly-report.json"
 ```
 
-The checked-in order records this research-coverage revision against base commit `4928a7c`, with the 29-slide authored source. Select a new order for subsequent revisions. The helper uses `archive-slides.py` and requires compatible blank layouts, notes and table styles. Resource-bearing slides need a full import instead. Finalize the assembled candidate, render it, and compare every original slide against its new position before publication.
+The checked-in `2026-11-15-research-coverage-order.json` is a historical recipe against base commit `4928a7c` and its 29-slide authored source; it does not describe the current order. Select the matching source/base revision or a new order for subsequent work. The helper uses `archive-slides.py` and requires compatible blank layouts, notes and table styles. Resource-bearing slides need a full import instead. Finalize the assembled candidate, render it, and compare every original slide against its new position before publication.
 
-The builder's `researchCoverage` declaration requires a dedicated main-talk slide for each direction after the agenda and before the appendix. Update the declaration and the outline's coverage table when changing research topics or dedicated slide titles.
+The builder's `researchCoverage` declaration requires a dedicated main-talk slide for each direction after the agenda and before the appendix, in the declared agenda order. Update the declaration and the outline's coverage table when changing research topics or dedicated slide titles.
+
+## Narrative revision on 2026-11-16
+
+`2026-11-16-narrative-order.json` records the revision against base commit `2f9ef79` and the 32-slide authored source. It keeps all 29 base slides, moves the mixed request/context and earlier evaluation slides to the appendix, and imports three new native slides.
+
+Before assembly, apply the two focused amendments: authored slide 5 replaces base slide 5 to add the paper-to-project bridge; authored slide 11 replaces base slide 8 to clarify baseline versus refinement scope. Use `replace-native-slide.py --authored-slide` when source and destination positions differ. Then assemble with this revision's order file, finalize the candidate and export its PDF.
+
+The outline's narrative and coverage tables describe the current main-talk sections. Keep the early experiment definition before architecture, the research block contiguous, and refinement comparisons subordinate to initial feasibility.
 
 ## Focused slide replacements
 
@@ -71,6 +79,6 @@ For a change to one native diagram, keep the current delivered PPTX as the base.
   --output "$PITCH_BUILD_ROOT/focused-candidate.pptx"
 ```
 
-The helper resolves the presentation's slide order rather than assuming that file numbers equal slide positions. It preserves every other package part byte for byte. It supports native slides with the existing layout and speaker-note relationships; resource-bearing objects need an import workflow instead. The authored content still comes from Artifact Tool.
+The helper resolves the presentation's slide order rather than assuming that file numbers equal slide positions. `--slide` selects the destination; optional `--authored-slide` selects a different source position, defaulting to the destination number. It preserves every other package part byte for byte. It supports native slides with the existing layout and speaker-note relationships; resource-bearing objects need an import workflow instead. The authored content still comes from Artifact Tool.
 
 For several focused changes, run the helper sequentially, using each resulting candidate as the next base. Unchanged speaker-note content is allowed. Run the finalizer on the completed candidate, export that finalized PPTX to PDF and review the result before replacing the canonical files. Compare every unaffected package part and rendered PDF page against the base. Keep the Markdown outline and builder source aligned with the edited slides.

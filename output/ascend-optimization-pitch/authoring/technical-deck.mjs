@@ -61,6 +61,18 @@ function tbl(s,values,widths,y,heights,size=24){
  values.forEach((row,r)=>{table.rows[r].height=heights[r];row.forEach((v,c)=>{const cell=table.getCell(r,c);cell.fill=r===0?P.blue:(r%2===0?P.tint:P.bg);cell.text.style={verticalAlignment:'middle',typeface:FONT,fontSize:r===0?22:size,color:r===0?'#FFFFFF':P.ink,bold:r===0||c===0};});});return table;
 }
 {
+const s=deck.slides.add();
+s.background.fill=P.ink;
+t(s,'Project name','ASCEND OPTIMIZATION FINDER',60,60,1480,48,{size:24,bold:true,color:'#B8C8D9'});
+t(s,'Title','Finding missed\ncompiler optimizations',60,248,1480,195,{size:78,bold:true,color:'#FCFDFF'});
+t(s,'Target compiler','AscendNPU-IR',60,472,1480,66,{size:43,color:'#A6C9F2'});
+t(s,'Project description','An LLM-assisted framework for systematic discovery\nand verification of findings',60,598,1320,100,{size:29,color:'#E4EDF5'});
+t(s,'Review context','Internal technical review',60,800,1200,40,{size:24,color:'#B8C8D9'});
+const notes='Experimental Ascend Optimization Finder proposal. The framework would coordinate systematic discovery of potential missed optimizations and verification under explicit checking and improvement policies. Ascend integration, finding yield and expert-effort savings remain to be demonstrated.';
+s.speakerNotes.text=notes;
+source.push({slide:deck.slides.items.length,title:'Finding missed compiler optimizations',notes,refs:'',section:'cover'});
+}
+{
 const s=slide('Compilers miss useful optimizations','The upper pipeline is a schematic dependency, not a trace diagnosing a particular compiler. A legality condition can hold while an implemented pattern fails to recognize the IR. A later pass can execute without applying a dependent rewrite because the enabling form was not produced. Misordering is another possible mechanism. The lower excerpt is a real documented LLVM missed-optimization case from LPO Figure 1(b,c), originating from a Rust clamp. SSA names are renamed and calls reflowed; the omitted function signature takes i32 x and returns i8 r. The alternative replaces comparison/select with signed max, followed by unsigned min and truncation. Four versus three counts only the shown IR operations, not runtime speedup. The generic cascade is not asserted as this case’s diagnosed cause.','Documented LLVM case: LPO §2.2, Figure 1(b,c): '+LPO+'\nLocal PDF: attachments/papers/LPO-2508.16125v2.pdf\nPass dependency illustration is schematic.');
 const input=box(s,'IR input','IR input',60,201,150,118,{size:25}),pa=box(s,'Pass A','Pass A\nEarlier transforms',255,201,180,118,{size:24}),pb=box(s,'Pass B','Pass B\nLegal rewrite\nnot matched',480,201,325,118,{size:25,bg:P.pale,color:P.amber}),pc=box(s,'Pass C','Pass C\nEnabling form absent\nrewrite not applied',850,201,325,118,{size:24,bg:P.pale,color:P.amber}),out=box(s,'Codegen','Suboptimal\ncodegen',1220,201,320,118,{size:27,bg:P.lightRed,color:P.red});
 a(s,input,pa);a(s,pa,pb);a(s,pb,pc,{color:P.amber});a(s,pc,out,{color:P.red});
@@ -422,15 +434,16 @@ for(const [direction,titles] of Object.entries(researchCoverage)){
  precedingResearchIndex=firstIndex;
  for(const entry of matches) entry.researchDirection=direction;
 }
+const mainSlideCount=appendixIndex>=0?appendixIndex:deck.slides.items.length;
 for(const [index,s] of deck.slides.items.entries()){
  if(source[index]?.unnumbered) continue;
- const n=t(s,'Slide number',String(index+1)+' / '+deck.slides.items.length,1450,860,90,28,{size:18,color:P.muted,nowrap:true});
+ const n=t(s,'Slide number',String(index+1)+' / '+mainSlideCount,1450,860,90,28,{size:18,color:source[index]?.section==='cover'?'#B8C8D9':P.muted,nowrap:true});
  n.text.style={alignment:'right'};
 }
 await fs.mkdir(path.join(root,'.codex-finalizer'),{recursive:true});
 await fs.mkdir(path.dirname(out),{recursive:true});
 const candidate=path.join(root,'.codex-finalizer','technical-candidate.pptx');
 await(await PresentationFile.exportPptx(deck)).save(candidate);
-await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:32,requiredNativeTableOwnerSlides:[2,7,8,9,11,12,13,14,16,18,19,20,21,22,24,25,26,27,29,30,32],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[2,7,8,9,11,12,13,14,16,18,19,20,21,22,24,25,26,27,29,30,32].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
+await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:33,requiredNativeTableOwnerSlides:[3,8,9,10,12,13,14,15,17,19,20,21,22,23,25,26,27,28,30,31,33],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[3,8,9,10,12,13,14,15,17,19,20,21,22,23,25,26,27,28,30,31,33].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
 await fs.writeFile(path.join(root,'technical-outline.json'),JSON.stringify(source,null,2)+'\n');
 console.log('Created '+deck.slides.items.length+' editable technical slides.');

@@ -24,11 +24,21 @@ The script writes a private draft, finalization receipt and `technical-outline.j
 
 When publishing a revision, copy the finalized PPTX and its PDF together, update the curated outline, and commit the iteration. Keep temporary previews, caches and validation receipts outside the vault.
 
+## Title and slide numbering
+
+The cover uses native editable text on the deck's navy background. It is part of the main-deck count. Ordinary content-slide titles retain their existing typography and margins.
+
+The visible denominator counts slides before the APPENDIX divider only. The divider has no visible counter. Appendix numerators keep their physical positions and may exceed the denominator. Current examples are 28 / 28 on the last main slide and 30 / 28 on the first appendix slide. The physical PPTX/PDF contains 33 pages; finalization and package metadata still use that physical count.
+
+Both `archive-slides.py` and `assemble-native-deck.py` derive the numbering denominator from the main section and report it as `numbering_total`. The builder uses the same convention. After additions or removals, refresh every existing counter and preview.
+
+`2026-11-16-title-order.json` records this cover insertion against base commit `2feb507` and the 33-slide authored source. It imports authored slide 1 and preserves all 32 base slides. Earlier order files remain historical recipes for their recorded bases.
+
 ## Removed slides and appendix
 
 From the former slide 9 onward, move removed or rejected main-talk slides to the appendix instead of deleting them. Preserve their native editable content and speaker notes. Use a single unnumbered divider containing only the centered word **APPENDIX**, append newly removed slides after the existing archived slides, and insert new main-talk slides before the divider.
 
-`archive-slides.py` reorders the existing PPTX while preserving the original slide bodies and package resources. It changes visible page counters to match the new order and total, leaving the divider unnumbered. Select slides by their current main-talk positions; repeat `--slide` to move several slides:
+`archive-slides.py` reorders the existing PPTX while preserving the original slide bodies and package resources. It changes visible page counters to match the new order and main-deck total, leaving the divider unnumbered. Select slides by their current main-talk positions; repeat `--slide` to move several slides:
 
 ```sh
 "$RUNTIME_PYTHON" archive-slides.py \

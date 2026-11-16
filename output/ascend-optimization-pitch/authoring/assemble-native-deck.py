@@ -107,7 +107,7 @@ def assemble(base, authored, order_path, output, report_path=None):
         raise ValueError('Require one word-only appendix divider')
     for position, part in enumerate(new_order, 1):
         if position != dividers[0]:
-            parts[part] = H.update_counter(parts[part], position, len(new_order))
+            parts[part] = H.update_counter(parts[part], position, dividers[0] - 1)
     if 'docProps/app.xml' in parts:
         app = H.parse(parts['docProps/app.xml'])
         for name in ['Slides', 'Notes']:
@@ -121,7 +121,7 @@ def assemble(base, authored, order_path, output, report_path=None):
             z.writestr(info, parts[info.filename])
         for part in added:
             z.writestr(part, parts[part])
-    report = {'total_slides': len(new_order), 'main_slides': dividers[0] - 1, 'divider_slide': dividers[0], 'archived_slides': len(new_order) - dividers[0], 'imported': imported, 'original_to_new': {str(i + 1): new_order.index(p) + 1 for i, p in enumerate(original_order)}, 'native_table_slides': [i + 1 for i, p in enumerate(new_order) if H.parse(parts[p]).xpath('//a:tbl', namespaces=H.NS)]}
+    report = {'total_slides': len(new_order), 'main_slides': dividers[0] - 1, 'numbering_total': dividers[0] - 1, 'divider_slide': dividers[0], 'archived_slides': len(new_order) - dividers[0], 'imported': imported, 'original_to_new': {str(i + 1): new_order.index(p) + 1 for i, p in enumerate(original_order)}, 'native_table_slides': [i + 1 for i, p in enumerate(new_order) if H.parse(parts[p]).xpath('//a:tbl', namespaces=H.NS)]}
     if report_path:
         report_path.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report))

@@ -160,7 +160,7 @@ def archive(base, removed_positions, divider_source, output, report_path=None):
             if words(parts, part).upper() != 'APPENDIX':
                 raise ValueError('Divider must contain only APPENDIX')
             continue
-        parts[part] = update_counter(parts[part], position, len(new_order))
+        parts[part] = update_counter(parts[part], position, len(main))
     if 'docProps/app.xml' in parts:
         app = parse(parts['docProps/app.xml'])
         for name, value in [('Slides', len(new_order)), ('Notes', sum(bool(re.fullmatch(r'ppt/notesSlides/notesSlide\d+\.xml', p)) for p in parts))]:
@@ -177,6 +177,7 @@ def archive(base, removed_positions, divider_source, output, report_path=None):
     report = {
         'total_slides': len(new_order),
         'main_slides': len(main),
+        'numbering_total': len(main),
         'divider_slide': len(main) + 1,
         'archived_slides': len(prior_archive) + len(removed),
         'moved': [{'from': old, 'to': new_order.index(original_order[old - 1]) + 1, 'part': original_order[old - 1]} for old in selected],

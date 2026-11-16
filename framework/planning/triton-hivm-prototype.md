@@ -2,6 +2,8 @@
 
 **Deliverable.** Build a small Python script that takes one runnable Triton kernel case, asks an LLM to edit its freshly lowered HIVM IR, and produces a side-by-side report for a compiler engineer. A successful demonstration shows a specific piece of redundant work the agent removed or reduced and agreement of the original and candidate outputs on the supplied case. The measured speedup may be zero.
 
+The [editing-agent brief](hivm-optimization-agent.md) specifies how the agent chooses a region and a rewrite when the engineer supplies only the kernel case.
+
 ## What goes in and what comes out
 
 The proposed first input is a Python fixture containing one Triton kernel and one reproducible invocation. It supplies the kernel arguments, shapes and dtypes, compile-time constants, grid, fixed launch options, deterministic inputs and a rule for comparing observable outputs. Start with a small kernel that already runs through the installed Triton–Ascend stack. Upstream uses vector addition to demonstrate compilation and dumping, which makes it a useful smoke test. Select the rewrite demonstration after inspecting an actual capture. [Triton–Ascend debugging guide](https://github.com/triton-lang/triton-ascend/blob/main/docs/en/debug_guide/debugging.md)

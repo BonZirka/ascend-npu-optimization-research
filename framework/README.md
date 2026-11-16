@@ -163,9 +163,23 @@ content hash. Each individual artifact is read into memory.
 
 ## Transfer an experiment as one file
 
-An `.aof` file is a versioned ZIP archive. For example, to edit a prepared
-experiment elsewhere and bring it back for evaluation, transfer the archive
-produced at the end of each host's commands:
+An `.aof` file transfers any committed checkpoint history. For example, a
+profiler can store samples and a binary trace in `W/checkpoints.sqlite3`.
+Run `aof pack W profile.aof`, send that file, and run
+`aof unpack profile.aof continued` at the destination. Open
+`CheckpointStore(Path("continued/checkpoints.sqlite3"))` to read the original
+trace or append an analysis commit. Record names, JSON shapes, files, revision
+IDs and parent links survive the transfer.
+
+The version 2 ZIP contains a manifest and the checkpoint database. A generic
+history uses `"runtime": null`. The Python module `aof.checkpoint_archive`
+also exposes `pack(work, output)` and `unpack(source, dest)` for this case.
+For prepared Triton work directories the CLI automatically includes the extra
+working files needed to resume execution. Use `--store-only` to export just
+the committed history from such a directory. Version 1 Triton archives can
+still be unpacked and continued.
+
+To edit a prepared Triton experiment elsewhere and return it for evaluation:
 
 ```sh
 # NPU host, after aof prepare
@@ -182,8 +196,8 @@ aof evaluate evaluation-work --candidate-from-agent
 ```
 
 Pack takes a consistent database snapshot while holding the phase writer lock.
-Version 1 contains `manifest.json`, `checkpoints.sqlite3`, a fixture entry point
-under `fixture/`, and the Triton `cache/` and `dump/` trees. The cache starts
+The Triton runtime adds a fixture entry point under `fixture/` and the
+`cache/` and `dump/` trees. The cache starts
 with the stock binary from preparation. The submitted candidate and every
 earlier checkpoint travel in the database. Unpack reconstructs the working
 IR, agent submission, baseline logs and available reports in a new or empty

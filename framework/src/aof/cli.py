@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
 
-from . import agent, archive, roundtrip
+from . import agent, archive, roundtrip, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -57,10 +57,12 @@ def parse_args(argv=None):
     p_eval.add_argument("--candidate-from-agent", action="store_true")
     p_eval.add_argument("--force", action="store_true")
 
-    p_pack = sub.add_parser("pack", help="export a prepared experiment as a portable .aof ZIP")
+    p_pack = sub.add_parser("pack", help="export a checkpoint history as a portable .aof ZIP")
     p_pack.add_argument("work_dir", type=Path)
     p_pack.add_argument("archive", type=Path)
-    p_pack.add_argument("--fixture-root", type=Path, help="include this fixture tree and its local dependencies")
+    content = p_pack.add_mutually_exclusive_group()
+    content.add_argument("--fixture-root", type=Path, help="include this fixture tree and its local dependencies")
+    content.add_argument("--store-only", action="store_true", help="transfer only the committed records and artifacts")
     p_unpack = sub.add_parser("unpack", help="restore an .aof experiment into a new or empty directory")
     p_unpack.add_argument("archive", type=Path)
     p_unpack.add_argument("work_dir", type=Path)
@@ -267,7 +269,7 @@ def do_evaluate(args, tx: Transaction) -> int:
     compile_input.write_bytes(ir)
     command = capture_.compiler_cmd
     if binding:
-        command = archive.relocate_command(command, recorded_root, work_dir)
+        command = triton_archive.relocate_command(command, recorded_root, work_dir)
         if not Path(command[0]).is_file():
             command[0] = shutil.which(Path(command[0]).name) or command[0]
     patched = roundtrip.patch_compiler_cmd(
@@ -415,7 +417,7 @@ def main(argv=None):
     args = parse_args(argv)
     if args.command in ("pack", "unpack"):
         if args.command == "pack":
-            archive.pack(args.work_dir, args.archive, args.fixture_root)
+            archive.pack(args.work_dir, args.archive, args.fixture_root, store_only=args.store_only)
             print(f"[aof] archive: {args.archive}")
         else:
             archive.unpack(args.archive, args.work_dir)

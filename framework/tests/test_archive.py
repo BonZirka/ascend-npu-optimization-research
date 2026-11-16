@@ -12,6 +12,34 @@ from aof.checkpoints import CheckpointStore
 
 
 class ArchiveTest(unittest.TestCase):
+    def test_continue_profiling_history_after_transfer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work, restored = root / "profile", root / "continued"
+            work.mkdir()
+            trace = work / "trace.bin"
+            trace.write_bytes(b"\xff\x00profile")
+            store = CheckpointStore(work / "checkpoints.sqlite3")
+            with store.transaction("profile") as first:
+                first.put("samples", [{"unit": "cycles", "values": [25, 30]}, None])
+                first.file("binary trace", trace)
+            portable = root / "profile.aof"
+            cli.main(["pack", str(work), str(portable)])
+            with ZipFile(portable) as contents:
+                self.assertEqual(set(contents.namelist()), {"manifest.json", "checkpoints.sqlite3"})
+                self.assertIsNone(json.loads(contents.read("manifest.json"))["runtime"])
+            shutil.rmtree(work)
+            cli.main(["unpack", str(portable), str(restored)])
+            continued = CheckpointStore(restored / "checkpoints.sqlite3")
+            self.assertEqual(continued.history(), [first.checkpoint])
+            self.assertEqual(continued.read(first.checkpoint.id, "samples")[0]["values"], [25, 30])
+            with continued.transaction("analyze") as second:
+                second.put("median", 27.5)
+            self.assertEqual(second.checkpoint.parent, first.checkpoint.id)
+            self.assertEqual(continued.read(second.checkpoint.id, "binary trace"), b"\xff\x00profile")
+            self.assertEqual(continued.read(second.checkpoint.id, "median"), 27.5)
+            self.assertNotIn("median", continued.keys(first.checkpoint.id))
+
     def test_prepare_transfer_edit_transfer_and_execute(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -53,9 +81,24 @@ print('PASS')
                 self.assertEqual(cli.main(["prepare", str(fixture), "--kernel", "demo", "--work-dir", str(original),
                                            "--fixture-env", "AOF_N=4080"]), 0)
                 cli.main(["pack", str(original), str(first), "--fixture-root", str(fixtures)])
+                # Version 1 kept the Triton bindings at the top level of its manifest.
+                legacy = root / "v1.aof"
+                with ZipFile(first) as current, ZipFile(legacy, "w") as old:
+                    manifest = json.loads(current.read("manifest.json"))
+                    self.assertEqual(manifest["runtime"], "triton")
+                    old_manifest = dict(format=manifest["format"], version=1,
+                                        checkpoint=manifest["checkpoint"], **manifest["bindings"])
+                    old.writestr("manifest.json", json.dumps(old_manifest))
+                    for member in current.infolist():
+                        if member.filename != "manifest.json":
+                            old.writestr(member, current.read(member))
+                records_only = root / "store.aof"
+                cli.main(["pack", str(original), str(records_only), "--store-only"])
+                with ZipFile(records_only) as contents:
+                    self.assertEqual(set(contents.namelist()), {"manifest.json", "checkpoints.sqlite3"})
                 shutil.rmtree(original)
                 shutil.rmtree(fixtures)
-                cli.main(["unpack", str(first), str(editor)])
+                cli.main(["unpack", str(legacy), str(editor)])
                 calls = [{"function": {"name": name, "arguments": json.dumps(args)}} for name, args in [
                     ("write_file", {"path": "candidate.mlir", "content": "@demo optimized"}),
                     ("finish", {"proposal": True})]]

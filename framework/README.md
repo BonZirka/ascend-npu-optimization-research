@@ -122,6 +122,52 @@ Operational notes:
   the edge-case section appended to `aof-work/mul-agent/report.md`. Non-div-16
   shapes are a different specialization and need their own cycle.
 
+## Experiment checkpoints
+
+Each completed `prepare`, `edit` and `evaluate` writes a numbered checkpoint
+to `W/checkpoints.sqlite3`. For example, after two edits the first edit's
+candidate, transcript and decision are still available by checkpoint ID.
+An edit that ends with a recorded provider failure or a clean `no_proposal`
+also commits its outcome. If a phase raises or the process dies, the last
+committed checkpoint stays readable. Working files and external compiler
+or NPU actions have their own lifetime.
+
+The internal API accepts any JSON value (object keys are strings) and named
+files. Callers choose the names and record shapes. A transaction inherits
+its parent's entries, can overwrite or delete individual names, and publishes
+all changes together on successful exit. `fresh=True` starts an empty snapshot
+and preserves earlier history. SQLite serializes writers to a work directory.
+Identical content shares a SHA-256 object across checkpoints.
+
+```python
+from pathlib import Path
+from aof.checkpoints import CheckpointStore
+
+store = CheckpointStore(Path("W/checkpoints.sqlite3"))
+with store.transaction("compare") as tx:
+    tx.put("measurement", {"unit": "cycles", "samples": [120, 119]})
+    tx.file("ir", Path("candidate.mlir"))
+
+revision = tx.checkpoint.id
+store.history()                         # IDs, parents and labels
+store.keys(revision)                    # names present at this checkpoint
+samples = store.read(revision, "measurement")["samples"]
+Path("recovered.mlir").write_bytes(store.read(revision, "ir"))
+```
+
+Preparation records the fixture source, captured IR, stock binary, compiler
+command and baseline logs. Editing records the input, submitted module and
+session evidence. Evaluation records the compiler input, stock and evaluated
+binaries, commands, validation results and report. Reads verify the stored
+content hash. Each individual artifact is read into memory.
+
+For sequential work on two hosts, transfer the database with the work
+directory after the command exits, and bring the updated database back with
+the editing results before continuing. Checkpoint IDs are local to that
+history. Independent copies can diverge and require separate histories.
+Recovering recorded bytes works offline. Re-executing a kernel still needs
+the fixture's dependencies and a compatible compiler and device environment.
+
 ## Implementation plan
 
 - [Implementation tasks](planning/backlog.md)

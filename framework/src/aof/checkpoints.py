@@ -1,0 +1,101 @@
+"""Versioned snapshots of named JSON records and binary artifacts."""
+
+import hashlib
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    id: int
+    parent: int | None
+    label: str
+
+
+class Transaction:
+    def __init__(self, db: sqlite3.Connection, checkpoint: Checkpoint):
+        self._db = db
+        self.checkpoint = checkpoint
+
+    def _put(self, name: str, kind: str, data: bytes):
+        digest = hashlib.sha256(data).hexdigest()
+        self._db.execute("INSERT OR IGNORE INTO objects VALUES (?, ?)", (digest, data))
+        self._db.execute("INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?)",
+                         (self.checkpoint.id, name, kind, digest))
+
+    def put(self, name: str, value):
+        """Store any JSON value, including a scalar or null."""
+        data = json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self._put(name, "json", data)
+
+    def file(self, name: str, source: Path):
+        self._put(name, "file", source.read_bytes())
+
+    def delete(self, name: str):
+        self._db.execute("DELETE FROM entries WHERE checkpoint = ? AND name = ?",
+                         (self.checkpoint.id, name))
+
+
+class CheckpointStore:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    @contextmanager
+    def transaction(self, label: str, *, fresh: bool = False):
+        """Publish all changes together on normal exit. A fresh snapshot starts empty."""
+        with closing(sqlite3.connect(self.path, isolation_level=None)) as db, db:
+            db.execute("PRAGMA foreign_keys = ON")
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                db.execute("CREATE TABLE commits (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES commits, label TEXT NOT NULL)")
+                db.execute("CREATE TABLE objects (digest TEXT PRIMARY KEY, data BLOB NOT NULL)")
+                db.execute("""CREATE TABLE entries (
+                    checkpoint INTEGER REFERENCES commits, name TEXT NOT NULL,
+                    kind TEXT NOT NULL, digest TEXT NOT NULL REFERENCES objects,
+                    PRIMARY KEY (checkpoint, name))""")
+                db.execute("PRAGMA user_version = 1")
+            elif version != 1:
+                raise ValueError(f"unsupported checkpoint store version {version}")
+            parent = db.execute("SELECT MAX(id) FROM commits").fetchone()[0]
+            revision = db.execute("INSERT INTO commits (parent, label) VALUES (?, ?)",
+                                  (parent, label)).lastrowid
+            if parent is not None and not fresh:
+                db.execute("""INSERT INTO entries SELECT ?, name, kind, digest
+                              FROM entries WHERE checkpoint = ?""", (revision, parent))
+            yield Transaction(db, Checkpoint(revision, parent, label))
+
+    @contextmanager
+    def _reader(self):
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+                raise ValueError("unsupported checkpoint store format")
+            yield db
+
+    def history(self) -> list[Checkpoint]:
+        with self._reader() as db:
+            return [Checkpoint(*row) for row in db.execute("SELECT id, parent, label FROM commits ORDER BY id")]
+
+    def keys(self, revision: int) -> list[str]:
+        with self._reader() as db:
+            if db.execute("SELECT 1 FROM commits WHERE id = ?", (revision,)).fetchone() is None:
+                raise KeyError(revision)
+            return [row[0] for row in db.execute(
+                "SELECT name FROM entries WHERE checkpoint = ? ORDER BY name", (revision,))]
+
+    def read(self, revision: int, name: str):
+        """Recover a JSON value or the original file bytes after checking its digest."""
+        with self._reader() as db:
+            row = db.execute("""SELECT kind, digest, data FROM entries JOIN objects USING (digest)
+                                WHERE checkpoint = ? AND name = ?""", (revision, name)).fetchone()
+        if row is None:
+            raise KeyError((revision, name))
+        kind, digest, data = row
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"checksum mismatch for {name!r} at checkpoint {revision}")
+        return json.loads(data) if kind == "json" else data

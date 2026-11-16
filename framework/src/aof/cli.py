@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from . import agent, roundtrip
+from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
 RUN_TIMEOUT_S = 1800
@@ -104,8 +105,7 @@ def toolchain_versions():
     return dict(zip(names, lines)) if lines else {}
 
 
-def do_prepare(args) -> Path:
-    work_dir = resolve_work_dir(args)
+def do_prepare(args, work_dir: Path, tx: Transaction):
     print(f"[aof] work dir: {work_dir}")
     print(f"[aof] kernel: {args.kernel}")
     print("[aof] phase 1/2: baseline run (captures TRITON_DEBUG output)")
@@ -154,7 +154,14 @@ def do_prepare(args) -> Path:
         },
     }
     (work_dir / "case.json").write_text(json.dumps(case_meta, indent=1))
-    return work_dir
+    tx.put("case", case_meta)
+    tx.put("prepare/command", capture_.compiler_cmd)
+    tx.put("prepare/exit", baseline.returncode)
+    tx.file("prepare/fixture.py", args.user_file)
+    tx.file("inputs/kernel.ttadapter.mlir", saved_temp)
+    tx.file("prepare/kernel.npubin", capture_.npubin)
+    for name in ("stdout.txt", "stderr.txt", "exit.txt"):
+        tx.file(f"run-baseline/{name}", work_dir / "run-baseline" / name)
 
 
 def agent_summary(work_dir: Path) -> dict | None:
@@ -164,7 +171,7 @@ def agent_summary(work_dir: Path) -> dict | None:
     return None
 
 
-def do_edit(args) -> int:
+def do_edit(args, tx: Transaction) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
     limits = agent.Limits(
@@ -187,10 +194,15 @@ def do_edit(args) -> int:
         print(f"[aof] INCONSISTENCIES: {record.inconsistencies}")
     if record.failure:
         print(f"[aof] FAILURE: {record.failure}")
+    tx.put("case", case_meta)
+    tx.file("inputs/kernel.ttadapter.mlir", work_dir / "inputs/kernel.ttadapter.mlir")
+    for name in ("agent-report.json", "candidate.mlir", "changes.diff", "transcript.jsonl",
+                 "references.md", "case.json"):
+        tx.file(f"agent/{name}", work_dir / "agent" / name)
     return 1 if record.failure or record.inconsistencies else 0
 
 
-def do_evaluate(args) -> int:
+def do_evaluate(args, tx: Transaction) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
     kernel_name = case_meta["kernel_name"]
@@ -281,6 +293,20 @@ def do_evaluate(args) -> int:
     )
     print(f"[aof] verdict: {validation.verdict}")
     print(f"[aof] report: {report_path}")
+    prefix = f"evaluate/{variant}"
+    tx.put("case", case_meta)
+    tx.put(f"{prefix}/result", {
+        "verdict": validation.verdict, "checks": validation.details, "toolchain": versions,
+        "input_sha256": ir_sha256, "command": patched, "capture_command": capture_.compiler_cmd,
+        "agent": summary,
+    })
+    tx.file(f"{prefix}/input.mlir", compile_input)
+    tx.file(f"{prefix}/kernel.o", binary)
+    tx.file(f"{prefix}/stock.npubin", injection.backup)
+    tx.file(f"{prefix}/report.md", report_path)
+    tx.put(f"{prefix}/validation", {
+        "stdout": validation_run.stdout, "stderr": validation_run.stderr, "exit": validation_run.returncode,
+    })
     return 0 if validation.verdict == "PASS" else 1
 
 
@@ -359,23 +385,25 @@ def write_report(
 
 def main(argv=None):
     args = parse_args(argv)
-    if args.command == "prepare":
-        do_prepare(args)
-        print("[aof] work dir prepared; run `aof edit` where the model API is reachable, "
-              "then `aof evaluate --candidate-from-agent` on the NPU host")
-        return 0
+    if args.command in ("prepare", "roundtrip"):
+        args.work_dir = resolve_work_dir(args)
+    store = CheckpointStore(args.work_dir / "checkpoints.sqlite3")
+    if args.command in ("prepare", "roundtrip"):
+        with store.transaction("prepare", fresh=True) as tx:
+            do_prepare(args, args.work_dir, tx)
+        print(f"[aof] prepare checkpoint: {tx.checkpoint.id}")
+        if args.command == "prepare":
+            return 0
+        args.candidate_from_agent = False
     if args.command == "edit":
-        return do_edit(args)
-    if args.command == "evaluate":
-        return do_evaluate(args)
-    if args.command == "roundtrip":
-        args.force = args.force
-        do_prepare(args)
-        args.work_dir = Path(args.work_dir) if args.work_dir else None
-        return do_evaluate(argparse.Namespace(
-            work_dir=args.work_dir, candidate_from_agent=False, force=True
-        ))
-    raise SystemExit(f"unknown command {args.command}")
+        with store.transaction("edit") as tx:
+            status = do_edit(args, tx)
+    else:
+        variant = "candidate" if args.candidate_from_agent else "baseline"
+        with store.transaction(f"evaluate/{variant}") as tx:
+            status = do_evaluate(args, tx)
+    print(f"[aof] {tx.checkpoint.label} checkpoint: {tx.checkpoint.id}")
+    return status
 
 
 if __name__ == "__main__":

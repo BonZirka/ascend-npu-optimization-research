@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from aof import agent, cli, roundtrip
+from aof.checkpoints import CheckpointStore
 
 
 class EvaluationReportsTest(unittest.TestCase):
@@ -68,6 +69,11 @@ class EvaluationReportsTest(unittest.TestCase):
         self.assertEqual(candidate_report.read_text(), report)
         self.assertEqual(compiled_candidate.read_bytes(), self.edited)
         self.assertEqual(Path(self.compile.call_args.args[0][1]).read_bytes(), self.original)
+        store = CheckpointStore(self.work / "checkpoints.sqlite3")
+        candidate, baseline_checkpoint = store.history()
+        self.assertEqual(candidate.id, baseline_checkpoint.parent)
+        self.assertEqual(store.read(candidate.id, "evaluate/candidate/input.mlir"), self.edited)
+        self.assertEqual(store.read(baseline_checkpoint.id, "evaluate/baseline/report.md").decode(), baseline)
 
     def test_rejects_changed_candidate_before_compile(self):
         self.candidate.write_bytes(self.original)

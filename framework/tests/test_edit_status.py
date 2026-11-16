@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aof import agent, cli
+from aof.checkpoints import CheckpointStore
 
 
 class EditStatusTest(unittest.TestCase):
@@ -37,6 +38,9 @@ class EditStatusTest(unittest.TestCase):
                         ]}, {})
                     self.assertEqual(cli.main(["edit", tmp, "--opencode-config", str(config), "--provider", "test"]), status)
                 report = json.loads((work / "agent/agent-report.json").read_text())
+                store = CheckpointStore(work / "checkpoints.sqlite3")
+                checkpoint, = store.history()
+                self.assertEqual(json.loads(store.read(checkpoint.id, "agent/agent-report.json")), report)
                 self.assertEqual(report["has_candidate"], candidate)
                 if diagnostic:
                     self.assertIn(diagnostic, report["failure"] or " ".join(report["inconsistencies"]))

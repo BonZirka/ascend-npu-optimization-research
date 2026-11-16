@@ -20,8 +20,10 @@ class RunResult:
     duration_s: float
 
 
-def run_user_file(user_file: Path, work_dir: Path, phase: str, timeout_s: int = 1800) -> RunResult:
+def run_user_file(user_file: Path, work_dir: Path, phase: str, timeout_s: int = 1800,
+                  *, fixture_env: dict[str, str] | None = None) -> RunResult:
     env = os.environ.copy()
+    env.update(fixture_env or {})
     env["TRITON_DEBUG"] = "1"
     env["TRITON_ALWAYS_COMPILE"] = "0"
     env["TRITON_CACHE_DIR"] = str(work_dir / "cache")
@@ -116,7 +118,7 @@ def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     raise RuntimeError(f"multiple cache entries for kernel {kernel_name!r}: {matches}")
 
 
-def capture(work_dir: Path, baseline_stdout: str, kernel_name: str) -> Capture:
+def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None) -> Capture:
     dump_root = work_dir / "dump"
     dump_dir = _kernel_dump_dir(dump_root, kernel_name)
     if dump_dir is None:
@@ -131,7 +133,8 @@ def capture(work_dir: Path, baseline_stdout: str, kernel_name: str) -> Capture:
     triton_binary = dump_dir / "kernel.o"
 
     cmds = _compiler_cmd_lines(baseline_stdout)
-    cmd = _cmd_for_dump(cmds, dump_dir)
+    recorded_dump = (recorded_root or work_dir) / dump_dir.relative_to(work_dir)
+    cmd = _cmd_for_dump(cmds, recorded_dump)
     if cmd is None:
         raise RuntimeError(
             f"no bishengir-compile/hivmc command captured for dump dir {dump_dir}; "

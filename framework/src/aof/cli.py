@@ -2,13 +2,14 @@ import argparse
 import hashlib
 import json
 import shlex
+import shutil
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
 
-from . import agent, roundtrip
+from . import agent, archive, roundtrip
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -35,6 +36,8 @@ def parse_args(argv=None):
         p.add_argument("--kernel", help="name of the triton kernel (prompted if omitted)")
         p.add_argument("--work-dir", type=Path, default=None)
         p.add_argument("--force", action="store_true")
+        p.add_argument("--fixture-env", metavar="NAME=VALUE", action="append", default=[],
+                       help="record a fixture parameter and use it on every run (repeatable)")
 
     common(sub.add_parser("roundtrip", help="prepare + evaluate without agent editing"))
     common(sub.add_parser("prepare", help="baseline run + capture only"))
@@ -54,8 +57,23 @@ def parse_args(argv=None):
     p_eval.add_argument("--candidate-from-agent", action="store_true")
     p_eval.add_argument("--force", action="store_true")
 
+    p_pack = sub.add_parser("pack", help="export a prepared experiment as a portable .aof ZIP")
+    p_pack.add_argument("work_dir", type=Path)
+    p_pack.add_argument("archive", type=Path)
+    p_pack.add_argument("--fixture-root", type=Path, help="include this fixture tree and its local dependencies")
+    p_unpack = sub.add_parser("unpack", help="restore an .aof experiment into a new or empty directory")
+    p_unpack.add_argument("archive", type=Path)
+    p_unpack.add_argument("work_dir", type=Path)
+
     args = parser.parse_args(argv)
     if args.command in ("roundtrip", "prepare"):
+        fixture_env = {}
+        for assignment in args.fixture_env:
+            name, sep, value = assignment.partition("=")
+            if not name or not sep:
+                parser.error("--fixture-env requires NAME=VALUE")
+            fixture_env[name] = value
+        args.fixture_env = fixture_env
         args.user_file = args.user_file.resolve()
         if not args.user_file.is_file():
             parser.error(f"no such file: {args.user_file}")
@@ -109,7 +127,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     print(f"[aof] work dir: {work_dir}")
     print(f"[aof] kernel: {args.kernel}")
     print("[aof] phase 1/2: baseline run (captures TRITON_DEBUG output)")
-    baseline = roundtrip.run_user_file(args.user_file, work_dir, "baseline")
+    baseline = roundtrip.run_user_file(args.user_file, work_dir, "baseline", fixture_env=args.fixture_env)
     print(f"[aof]   exit={baseline.returncode} duration={baseline.duration_s:.1f}s")
     print("[aof] phase 2/2: capture dump dir, compiler command, cache npubin")
     capture_ = roundtrip.capture(work_dir, baseline.stdout, args.kernel)
@@ -119,8 +137,6 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     inputs_dir = work_dir / "inputs"
     inputs_dir.mkdir(parents=True, exist_ok=True)
     saved_temp = inputs_dir / "kernel.ttadapter.mlir"
-    import shutil
-
     shutil.copy2(capture_.ttadapter, saved_temp)
     print(f"[aof]   saved temp: {saved_temp}")
 
@@ -142,6 +158,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     case_meta = {
         "kernel_name": args.kernel,
         "user_file": str(args.user_file),
+        "fixture_env": args.fixture_env,
         "capture_point": CAPTURE_POINT,
         "compiler_path": capture_.compiler_cmd[0],
         "compiler_version": compiler_version,
@@ -154,6 +171,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
         },
     }
     (work_dir / "case.json").write_text(json.dumps(case_meta, indent=1))
+    (work_dir / "continuation.json").unlink(missing_ok=True)
     tx.put("case", case_meta)
     tx.put("prepare/command", capture_.compiler_cmd)
     tx.put("prepare/exit", baseline.returncode)
@@ -208,7 +226,10 @@ def do_evaluate(args, tx: Transaction) -> int:
     kernel_name = case_meta["kernel_name"]
 
     baseline_stdout = (work_dir / "run-baseline" / "stdout.txt").read_text()
-    capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name)
+    binding_file = work_dir / "continuation.json"
+    binding = json.loads(binding_file.read_text()) if binding_file.exists() else {}
+    recorded_root = Path(binding.get("recorded_root", work_dir))
+    capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name, recorded_root=recorded_root)
 
     original = work_dir / "inputs" / "kernel.ttadapter.mlir"
     summary = None
@@ -244,8 +265,13 @@ def do_evaluate(args, tx: Transaction) -> int:
     artifacts_dir = Path(mkdtemp(prefix=f"{variant}-", dir=artifacts_root))
     compile_input = artifacts_dir / source.name
     compile_input.write_bytes(ir)
+    command = capture_.compiler_cmd
+    if binding:
+        command = archive.relocate_command(command, recorded_root, work_dir)
+        if not Path(command[0]).is_file():
+            command[0] = shutil.which(Path(command[0]).name) or command[0]
     patched = roundtrip.patch_compiler_cmd(
-        capture_.compiler_cmd, compile_input, artifacts_dir / "kernel.o", artifacts_dir / "save-temps"
+        command, compile_input, artifacts_dir / "kernel.o", artifacts_dir / "save-temps"
     )
     (artifacts_dir / "cmd.original.txt").write_text(shlex.join(capture_.compiler_cmd) + "\n")
     (artifacts_dir / "cmd.patched.txt").write_text(shlex.join(patched) + "\n")
@@ -269,7 +295,9 @@ def do_evaluate(args, tx: Transaction) -> int:
 
     print("[aof] validation run")
     validation_run = roundtrip.run_user_file(
-        Path(case_meta["user_file"]), work_dir, f"injected-{variant}", timeout_s=limits.run_timeout_s
+        work_dir / binding["fixture"] if binding else Path(case_meta["user_file"]),
+        work_dir, f"injected-{variant}", timeout_s=limits.run_timeout_s,
+        fixture_env=case_meta.get("fixture_env", {}),
     )
     baseline = roundtrip.RunResult(
         returncode=0, stdout="", stderr="", duration_s=0.0
@@ -385,6 +413,14 @@ def write_report(
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.command in ("pack", "unpack"):
+        if args.command == "pack":
+            archive.pack(args.work_dir, args.archive, args.fixture_root)
+            print(f"[aof] archive: {args.archive}")
+        else:
+            archive.unpack(args.archive, args.work_dir)
+            print(f"[aof] restored work directory: {args.work_dir}")
+        return 0
     if args.command in ("prepare", "roundtrip"):
         args.work_dir = resolve_work_dir(args)
     store = CheckpointStore(args.work_dir / "checkpoints.sqlite3")

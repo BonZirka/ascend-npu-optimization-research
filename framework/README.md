@@ -161,12 +161,49 @@ session evidence. Evaluation records the compiler input, stock and evaluated
 binaries, commands, validation results and report. Reads verify the stored
 content hash. Each individual artifact is read into memory.
 
-For sequential work on two hosts, transfer the database with the work
-directory after the command exits, and bring the updated database back with
-the editing results before continuing. Checkpoint IDs are local to that
-history. Independent copies can diverge and require separate histories.
-Recovering recorded bytes works offline. Re-executing a kernel still needs
-the fixture's dependencies and a compatible compiler and device environment.
+## Transfer an experiment as one file
+
+An `.aof` file is a versioned ZIP archive. For example, to edit a prepared
+experiment elsewhere and bring it back for evaluation, transfer the archive
+produced at the end of each host's commands:
+
+```sh
+# NPU host, after aof prepare
+aof pack W prepared.aof
+
+# Editing host
+aof unpack prepared.aof edit-work
+aof edit edit-work
+aof pack edit-work edited.aof
+
+# Compatible NPU host
+aof unpack edited.aof evaluation-work
+aof evaluate evaluation-work --candidate-from-agent
+```
+
+Pack takes a consistent database snapshot while holding the phase writer lock.
+Version 1 contains `manifest.json`, `checkpoints.sqlite3`, a fixture entry point
+under `fixture/`, and the Triton `cache/` and `dump/` trees. The cache starts
+with the stock binary from preparation. The submitted candidate and every
+earlier checkpoint travel in the database. Unpack reconstructs the working
+IR, agent submission, baseline logs and available reports in a new or empty
+directory. It records local path bindings so evaluation can use the original
+compiler recipe at a different location. Transfer archives sequentially
+to continue one history.
+
+For a fixture with sibling Python modules or data files, pass
+`--fixture-root path/to/fixture-directory` on the first pack. Its files
+are included relative to that root and carried forward by subsequent packs.
+The entry point comes from the prepare checkpoint. Supporting files come from
+the selected tree at pack time. A fixture that locates data relative to
+`__file__` can use the same layout after transfer.
+
+The destination supplies its AOF installation, model credentials for editing,
+and compatible Triton, compiler, libraries and device for evaluation. Record
+nonsecret fixture parameters during preparation, for example
+`aof prepare ... --fixture-env AOF_N=4080`, so evaluation reuses them.
+Unpack only restores files. Running evaluation executes the supplied Python
+fixture and compiler command.
 
 ## Implementation plan
 

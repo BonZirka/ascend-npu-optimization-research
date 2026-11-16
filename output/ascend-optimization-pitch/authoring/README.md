@@ -26,7 +26,7 @@ When publishing a revision, copy the finalized PPTX and its PDF together, update
 
 ## Title and slide numbering
 
-The cover uses native editable text on the deck's navy background. It is part of the main-deck count. Ordinary content-slide titles retain their existing typography and margins.
+The cover uses native editable text on the deck's navy background. It is part of the main-deck count, with no visible number on the cover. Ordinary content-slide titles retain their existing typography and margins.
 
 The visible denominator counts slides before the APPENDIX divider only. The divider has no visible counter. Appendix numerators keep their physical positions and may exceed the denominator. Current examples are 28 / 28 on the last main slide and 30 / 28 on the first appendix slide. The physical PPTX/PDF contains 33 pages; finalization and package metadata still use that physical count.
 

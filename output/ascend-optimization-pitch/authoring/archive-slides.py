@@ -68,6 +68,8 @@ def make_rels(entries):
 def update_counter(data, position, total):
     root = parse(data)
     counters = root.xpath('//p:sp[p:nvSpPr/p:cNvPr[@name="Slide number"]]', namespaces=NS)
+    if not counters and root.xpath('//p:cNvPr[@name="Project name"]', namespaces=NS):
+        return data  # The title remains included in the count, without a visible counter.
     if len(counters) != 1:
         raise ValueError(f'Expected one named slide counter, found {len(counters)}')
     texts = counters[0].xpath('.//a:t/text()', namespaces=NS)

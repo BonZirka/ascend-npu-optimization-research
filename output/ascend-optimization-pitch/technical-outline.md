@@ -46,7 +46,7 @@ The MVP is a bounded integration, not exhaustive pipeline enumeration or a gener
 | 26-28 | Present implementation stages, primary risks and feasibility-first evaluation. |
 | 29-33 | Appendix divider and four retained earlier slides. |
 
-**Numbering:** the denominator counts only the 28 slides before APPENDIX, including the title slide. The divider is unnumbered. Appendix slides keep physical position numerators, displaying 30 / 28 through 33 / 28.
+**Numbering:** the denominator counts only the 28 slides before APPENDIX, including the title slide. The title and divider have no visible counter. Appendix slides keep physical position numerators, displaying 30 / 28 through 33 / 28.
 
 The initial slice remains a bounded supplied-input investigation. Corpus and nightly discovery are intended applications; the ordering does not add them all to the MVP. A useful baseline experiment comes before comparative refinement studies.
 

@@ -80,25 +80,18 @@ print('PASS')
             with patch.dict(os.environ, env):
                 self.assertEqual(cli.main(["prepare", str(fixture), "--kernel", "demo", "--work-dir", str(original),
                                            "--fixture-env", "AOF_N=4080"]), 0)
+                moved = root / "elsewhere" / original.name
+                moved.parent.mkdir()
+                shutil.move(str(original), str(moved))
+                original = moved
                 cli.main(["pack", str(original), str(first), "--fixture-root", str(fixtures)])
-                # Version 1 kept the Triton bindings at the top level of its manifest.
-                legacy = root / "v1.aof"
-                with ZipFile(first) as current, ZipFile(legacy, "w") as old:
-                    manifest = json.loads(current.read("manifest.json"))
-                    self.assertEqual(manifest["runtime"], "triton")
-                    old_manifest = dict(format=manifest["format"], version=1,
-                                        checkpoint=manifest["checkpoint"], **manifest["bindings"])
-                    old.writestr("manifest.json", json.dumps(old_manifest))
-                    for member in current.infolist():
-                        if member.filename != "manifest.json":
-                            old.writestr(member, current.read(member))
                 records_only = root / "store.aof"
                 cli.main(["pack", str(original), str(records_only), "--store-only"])
                 with ZipFile(records_only) as contents:
                     self.assertEqual(set(contents.namelist()), {"manifest.json", "checkpoints.sqlite3"})
                 shutil.rmtree(original)
                 shutil.rmtree(fixtures)
-                cli.main(["unpack", str(legacy), str(editor)])
+                cli.main(["unpack", str(first), str(editor)])
                 calls = [{"function": {"name": name, "arguments": json.dumps(args)}} for name, args in [
                     ("write_file", {"path": "candidate.mlir", "content": "@demo optimized"}),
                     ("finish", {"proposal": True})]]

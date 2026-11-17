@@ -51,6 +51,12 @@ def parse_args(argv=None):
     p_edit.add_argument("--per-call-timeout-s", type=int, default=300)
     p_edit.add_argument("--session-budget-s", type=int, default=1800)
     p_edit.add_argument("--max-output-tokens", type=int, default=8192)
+    p_edit.add_argument("--smoke-compiler", type=Path, default=None,
+                        help="bishengir-compile/hivmc on this host; enables compile feedback rounds")
+    p_edit.add_argument("--smoke-libdevice", type=Path, default=None,
+                        help="libdevice .bc used by the smoke compile (path substituted into --append-bisheng-options)")
+    p_edit.add_argument("--smoke-host", default=None,
+                        help="run the smoke compile on this ssh host with the verbatim captured command")
 
     p_eval = sub.add_parser("evaluate", help="compile chosen candidate, inject, run and validate")
     p_eval.add_argument("work_dir", type=Path)
@@ -160,6 +166,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     case_meta = {
         "kernel_name": args.kernel,
         "user_file": str(args.user_file),
+        "work_root": str(work_dir),
         "fixture_env": args.fixture_env,
         "capture_point": CAPTURE_POINT,
         "compiler_path": capture_.compiler_cmd[0],
@@ -175,6 +182,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     (work_dir / "case.json").write_text(json.dumps(case_meta, indent=1))
     (work_dir / "continuation.json").unlink(missing_ok=True)
     tx.put("case", case_meta)
+    tx.put("prepare/work_root", str(work_dir))
     tx.put("prepare/command", capture_.compiler_cmd)
     tx.put("prepare/exit", baseline.returncode)
     tx.file("prepare/fixture.py", args.user_file)
@@ -191,6 +199,84 @@ def agent_summary(work_dir: Path) -> dict | None:
     return None
 
 
+def make_smoke_check(args, limits) -> object | None:
+    if not args.smoke_compiler and not args.smoke_host:
+        return None
+    work_dir = args.work_dir.resolve()
+    store = CheckpointStore(work_dir / "checkpoints.sqlite3")
+    captured_cmd = list(store.read(store.history()[0].id, "prepare/command"))
+
+    if args.smoke_host:
+        remote_home = subprocess.run(["ssh", args.smoke_host, "echo $HOME"],
+                                     stdout=subprocess.PIPE, text=True, timeout=60).stdout.strip()
+        stage = f"{remote_home}/aof-smoke/{work_dir.name}"
+
+        def compile_check(candidate_path: Path) -> tuple[bool, str]:
+            remote_cmd = list(captured_cmd)
+            remote_cmd[1] = f"{stage}/candidate.mlir"
+            for i, arg in enumerate(remote_cmd):
+                if arg.startswith("--save-temps="):
+                    remote_cmd[i] = f"--save-temps={stage}/save-temps"
+            if "-o" in remote_cmd:
+                remote_cmd[remote_cmd.index("-o") + 1] = f"{stage}/kernel.o"
+            subprocess.run(["ssh", args.smoke_host, f"mkdir -p {stage}/save-temps"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            push = subprocess.run(["rsync", "-a", str(candidate_path),
+                                   f"{args.smoke_host}:{stage}/candidate.mlir"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                  text=True, timeout=120)
+            if push.returncode != 0:
+                return False, f"candidate transfer failed: {push.stderr}"
+            proc = subprocess.run(
+                ["ssh", args.smoke_host,
+                 "bash -ic " + shlex.quote(shlex.join(remote_cmd) + " 2>&1")],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=limits.compile_timeout_s,
+            )
+            exists = subprocess.run(
+                ["ssh", args.smoke_host, f"test -f {stage}/kernel.o && echo yes"],
+                stdout=subprocess.PIPE, text=True, timeout=60,
+            )
+            ok = proc.returncode == 0 and exists.stdout.strip() == "yes"
+            return ok, proc.stdout or proc.stderr
+
+        return compile_check
+
+    smoke_dir = work_dir / "agent" / "smoke"
+    smoke_dir.mkdir(parents=True, exist_ok=True)
+
+    def compile_check(candidate_path: Path) -> tuple[bool, str]:
+        store = CheckpointStore(work_dir / "checkpoints.sqlite3")
+        cmd = list(store.read(store.history()[0].id, "prepare/command"))
+        cmd[0] = str(args.smoke_compiler)
+        out = []
+        i = 0
+        while i < len(cmd):
+            arg = cmd[i]
+            if arg.startswith("--append-bisheng-options=") and args.smoke_libdevice:
+                value = arg.split("=", 1)[1].split(" ", 1)
+                if len(value) == 2:
+                    out.append(f"--append-bisheng-options={value[0]} {args.smoke_libdevice}")
+                else:
+                    out.append(arg)
+            elif i == 1:
+                out.append(str(candidate_path))
+            elif arg == "-o":
+                out.extend(["-o", str(smoke_dir / "kernel.o")])
+                i += 1
+            elif arg.startswith("--save-temps="):
+                out.append(f"--save-temps={smoke_dir / 'save-temps'}")
+            else:
+                out.append(arg)
+            i += 1
+        proc = subprocess.run(out, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, timeout=limits.compile_timeout_s)
+        ok = proc.returncode == 0 and (smoke_dir / "kernel.o").is_file()
+        return ok, proc.stderr or proc.stdout
+
+    return compile_check
+
+
 def do_edit(args, tx: Transaction) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
@@ -204,9 +290,12 @@ def do_edit(args, tx: Transaction) -> int:
     )
     cfg = agent.load_provider_config(args.opencode_config, args.provider)
     client = agent.ChatClient(cfg["base_url"], cfg["api_key"], args.model, limits)
+    compile_check = make_smoke_check(args, limits)
+    if compile_check is not None:
+        print(f"[aof] compile feedback enabled via {args.smoke_compiler}")
     print(f"[aof] agent model: {args.model} (provider {args.provider})")
     print(f"[aof] limits: {json.dumps(limits.as_dict())}")
-    record = agent.run_edit_session(work_dir, client, limits, case_meta)
+    record = agent.run_edit_session(work_dir, client, limits, case_meta, compile_check)
     print(f"[aof] turns={record.turns_used} tool_calls={record.tool_calls} "
           f"tokens(in/out)={record.input_tokens}/{record.output_tokens} wall={record.wall_s:.1f}s")
     print(f"[aof] proposal={record.proposal} file_changed={record.file_changed}")
@@ -230,7 +319,7 @@ def do_evaluate(args, tx: Transaction) -> int:
     baseline_stdout = (work_dir / "run-baseline" / "stdout.txt").read_text()
     binding_file = work_dir / "continuation.json"
     binding = json.loads(binding_file.read_text()) if binding_file.exists() else {}
-    recorded_root = Path(binding.get("recorded_root", work_dir))
+    recorded_root = Path(binding.get("recorded_root") or case_meta.get("work_root") or work_dir)
     capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name, recorded_root=recorded_root)
 
     original = work_dir / "inputs" / "kernel.ttadapter.mlir"
@@ -284,16 +373,53 @@ def do_evaluate(args, tx: Transaction) -> int:
     (artifacts_dir / "compile.stdout.txt").write_text(proc.stdout)
     (artifacts_dir / "compile.stderr.txt").write_text(proc.stderr)
     compile_duration = time.monotonic() - started
+    prefix = f"evaluate/{variant}"
     if proc.returncode != 0:
-        raise SystemExit(
-            f"compiler failed with exit {proc.returncode}; see {artifacts_dir / 'compile.stderr.txt'}"
-        )
+        stderr_path = artifacts_dir / "compile.stderr.txt"
+        tx.put(f"{prefix}/result", {
+            "verdict": "COMPILE_FAIL",
+            "input_sha256": ir_sha256,
+            "command": patched,
+            "capture_command": capture_.compiler_cmd,
+            "agent": summary,
+        })
+        tx.file(f"{prefix}/input.mlir", compile_input)
+        tx.file(f"{prefix}/compile.stderr.txt", stderr_path)
+        tx.file(f"{prefix}/compile.stdout.txt", artifacts_dir / "compile.stdout.txt")
+        failure_report = [
+            f"# Round-trip report ({variant})",
+            "",
+            f"- kernel: `{kernel_name}`",
+            f"- generated: {datetime.now().isoformat(timespec='seconds')}",
+            f"- compile input: `{compile_input}`",
+            f"- IR SHA-256: `{ir_sha256}`",
+            "",
+            f"## Compilation failed (exit {proc.returncode})",
+            "",
+            "```",
+            proc.stderr[-2000:],
+            "```",
+        ]
+        if diff:
+            failure_report += ["", "## Evaluated IR diff", "", "```diff", diff.rstrip("\n"), "```"]
+        (work_dir / f"report-{variant}.md").write_text("\n".join(failure_report) + "\n")
+        print(f"[aof] verdict: COMPILE_FAIL")
+        print(f"[aof] report: {work_dir / f'report-{variant}.md'}")
+        return 1
     binary = artifacts_dir / "kernel.o"
     print(f"[aof] compiled {compile_input.name} -> {binary} ({binary.stat().st_size} bytes, "
           f"duration={compile_duration:.1f}s)")
 
-    injection = roundtrip.inject(capture_.npubin, binary)
-    print(f"[aof] injected sha256 {injection.injected_sha256[:16]}… (backup: {injection.backup})")
+    roundtrip.restore_stock(capture_.npubin)
+    print("[aof] stock run (establishes the current environment's cache entry)")
+    stock_run = roundtrip.run_user_file(
+        work_dir / binding["fixture"] if binding else Path(case_meta["user_file"]),
+        work_dir, f"stock-{variant}", timeout_s=limits.run_timeout_s,
+        fixture_env=case_meta.get("fixture_env", {}),
+    )
+    npubin = roundtrip.npubin_for_run(work_dir, stock_run.stdout, kernel_name) or capture_.npubin
+    injection = roundtrip.inject(npubin, binary)
+    print(f"[aof] injected sha256 {injection.injected_sha256[:16]}… into {npubin}")
 
     print("[aof] validation run")
     validation_run = roundtrip.run_user_file(
@@ -301,39 +427,31 @@ def do_evaluate(args, tx: Transaction) -> int:
         work_dir, f"injected-{variant}", timeout_s=limits.run_timeout_s,
         fixture_env=case_meta.get("fixture_env", {}),
     )
-    baseline = roundtrip.RunResult(
-        returncode=0, stdout="", stderr="", duration_s=0.0
-    ) if not (work_dir / "run-baseline").exists() else None
-    if baseline is None:
-        baseline_stdout_text = (work_dir / "run-baseline" / "stdout.txt").read_text()
-        baseline = roundtrip.RunResult(
-            returncode=int((work_dir / "run-baseline" / "exit.txt").read_text().strip()),
-            stdout=baseline_stdout_text,
-            stderr=(work_dir / "run-baseline" / "stderr.txt").read_text(),
-            duration_s=0.0,
-        )
     validation = roundtrip.validate(
-        baseline, validation_run, capture_.npubin, injection.injected_sha256
+        stock_run, validation_run, npubin, injection.injected_sha256
     )
     versions = toolchain_versions()
     report_path = work_dir / f"report-{variant}.md"
     write_report(
         report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
-        compile_duration, injection, validation, validation_run, summary, diff, capture_.compiler_cmd,
+        compile_duration, injection, validation, stock_run, validation_run, summary, diff, capture_.compiler_cmd,
     )
     print(f"[aof] verdict: {validation.verdict}")
     print(f"[aof] report: {report_path}")
-    prefix = f"evaluate/{variant}"
     tx.put("case", case_meta)
     tx.put(f"{prefix}/result", {
         "verdict": validation.verdict, "checks": validation.details, "toolchain": versions,
         "input_sha256": ir_sha256, "command": patched, "capture_command": capture_.compiler_cmd,
-        "agent": summary,
+        "npubin_path": str(npubin), "agent": summary,
     })
     tx.file(f"{prefix}/input.mlir", compile_input)
     tx.file(f"{prefix}/kernel.o", binary)
     tx.file(f"{prefix}/stock.npubin", injection.backup)
     tx.file(f"{prefix}/report.md", report_path)
+    tx.put(f"{prefix}/stock-run", {
+        "stdout": stock_run.stdout, "stderr": stock_run.stderr, "exit": stock_run.returncode,
+        "duration_s": stock_run.duration_s,
+    })
     tx.put(f"{prefix}/validation", {
         "stdout": validation_run.stdout, "stderr": validation_run.stderr, "exit": validation_run.returncode,
     })
@@ -342,7 +460,7 @@ def do_evaluate(args, tx: Transaction) -> int:
 
 def write_report(
     report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
-    compile_duration, injection, validation, validation_run, agent_summary_, diff, compiler_cmd,
+    compile_duration, injection, validation, stock_run, validation_run, agent_summary_, diff, compiler_cmd,
 ):
     kernel_name = case_meta["kernel_name"]
     lines = [
@@ -372,11 +490,11 @@ def write_report(
         f"- baseline sha256: `{injection.baseline_sha256[:16]}…`",
         f"- injected sha256: `{injection.injected_sha256[:16]}…`",
         "",
-        "## Validation run",
+        "## Evaluation runs",
         "",
+        f"- stock run: exit {stock_run.returncode}, duration {stock_run.duration_s:.1f}s",
+        f"- injected run: exit {validation_run.returncode}, duration {validation_run.duration_s:.1f}s",
         f"- verdict: **{validation.verdict}**",
-        f"- exit code: {validation_run.returncode}",
-        f"- duration: {validation_run.duration_s:.1f}s",
     ]
     for key, value in validation.details.items():
         lines.append(f"- {key}: {value}")

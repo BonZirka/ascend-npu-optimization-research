@@ -81,7 +81,7 @@ class EvaluationReportsTest(unittest.TestCase):
             self.evaluate("--candidate-from-agent")
         self.compile.assert_not_called()
 
-    def test_legacy_submission_allows_baseline_evaluation(self):
+    def test_rejects_report_without_submitted_ir_hash(self):
         path = self.work / "agent" / "agent-report.json"
         summary = json.loads(path.read_text())
         del summary["candidate_sha256"]
@@ -89,4 +89,16 @@ class EvaluationReportsTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "lacks the submitted IR hash"):
             self.evaluate("--candidate-from-agent")
         self.compile.assert_not_called()
-        self.assertEqual(self.evaluate(), 0)
+
+    def test_records_compile_failure_instead_of_rolling_back(self):
+        def failing_compile(cmd, **kwargs):
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(Path(cmd[1]).read_bytes())
+            return SimpleNamespace(returncode=1, stdout="", stderr="error: boom")
+        self.compile.side_effect = failing_compile
+        self.assertEqual(self.evaluate("--candidate-from-agent"), 1)
+        store = CheckpointStore(self.work / "checkpoints.sqlite3")
+        revision = store.history()[-1].id
+        self.assertEqual(store.read(revision, "evaluate/candidate/result")["verdict"], "COMPILE_FAIL")
+        self.assertIn("boom", store.read(revision, "evaluate/candidate/compile.stderr.txt").decode())
+        report = (self.work / "report-candidate.md").read_text()
+        self.assertIn("Compilation failed", report)

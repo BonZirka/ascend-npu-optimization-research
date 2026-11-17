@@ -76,13 +76,9 @@ def unpack(source, dest, *, runtimes: tuple[ArchiveRuntime, ...] = ()):
         if not {"manifest.json", DATABASE}.issubset(archive.namelist()):
             raise ValueError("missing archive manifest or checkpoint database")
         manifest = json.loads(archive.read("manifest.json"))
-        if manifest.get("format") != FORMAT or manifest.get("version") not in (1, 2):
+        if manifest.get("format") != FORMAT or manifest.get("version") != 2:
             raise ValueError("unsupported AOF archive format or version")
-        if manifest["version"] == 1:
-            # The first published format always carried Triton bindings at top level.
-            name, bindings = "triton", manifest
-        else:
-            name, bindings = manifest["runtime"], manifest.get("bindings", {})
+        name, bindings = manifest["runtime"], manifest.get("bindings", {})
         runtime = next((r for r in runtimes if r.name == name), None)
         if name is not None and runtime is None:
             raise ValueError(f"unsupported archive runtime: {name!r}")

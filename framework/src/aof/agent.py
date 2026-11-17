@@ -31,6 +31,7 @@ class Limits:
     max_output_tokens: int = 8192
     temperature: float = 0.0
     retries_per_call: int = 2
+    max_compile_rounds: int = 3
     compile_timeout_s: int = 600
     run_timeout_s: int = 1800
 
@@ -169,6 +170,7 @@ class SessionRecord:
     finish_args: dict = field(default_factory=dict)
     file_changed: bool = False
     inconsistencies: list = field(default_factory=list)
+    compile_attempts: list = field(default_factory=list)
     failure: str | None = None
 
     def as_dict(self):
@@ -236,6 +238,7 @@ def run_edit_session(
     client: ChatClient,
     limits: Limits,
     capture_meta: dict,
+    compile_check=None,
 ) -> SessionRecord:
     agent_dir = prepare_agent_dir(work_dir, capture_meta)
     agent = AgentDir(agent_dir)
@@ -270,6 +273,7 @@ def run_edit_session(
 
     started = time.monotonic()
     finish_args = None
+    compile_rounds = 0
     try:
         for turn in range(1, limits.max_turns + 1):
             if time.monotonic() - started > limits.session_budget_s:
@@ -316,7 +320,28 @@ def run_edit_session(
                 if finish_args is not None:
                     break
             if finish_args is not None:
-                break
+                if not finish_args.get("proposal") or compile_check is None:
+                    break
+                if compile_rounds >= limits.max_compile_rounds:
+                    record.failure = f"compile rounds budget {limits.max_compile_rounds} exhausted"
+                    break
+                compile_rounds += 1
+                ok, error = compile_check(agent_dir / "candidate.mlir")
+                record.compile_attempts.append({"ok": ok, "error": (error or "")[-2000:]})
+                log({"type": "compile_feedback", "turn": turn, "ok": ok, "error": (error or "")[-2000:]})
+                if ok:
+                    break
+                finish_args = None
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "The submitted candidate failed to compile with the captured "
+                        "compiler command:\n\n```\n" + (error or "")[-2000:] + "\n```\n"
+                        "Revise `candidate.mlir` to fix the problem and call `finish` again "
+                        "with `proposal: true`, or call `finish` with `proposal: false` if "
+                        "you cannot produce a compiling candidate."
+                    ),
+                })
         else:
             record.failure = f"turn budget {limits.max_turns} exhausted without finish"
     except Exception as e:
@@ -338,7 +363,10 @@ def run_edit_session(
         record.failure = "session ended without finish"
 
     (agent_dir / "changes.diff").write_text(ir_diff(original_bytes, candidate_bytes))
-    has_candidate = bool(record.proposal and record.file_changed and not record.failure)
+    has_candidate = bool(
+        record.proposal and record.file_changed and not record.failure
+        and (not record.compile_attempts or record.compile_attempts[-1]["ok"])
+    )
 
     summary = {
         "model": record.model,
@@ -348,6 +376,7 @@ def run_edit_session(
         "input_tokens": record.input_tokens,
         "output_tokens": record.output_tokens,
         "wall_s": round(record.wall_s, 1),
+        "compile_attempts": record.compile_attempts,
         "proposal": record.proposal,
         "file_changed": record.file_changed,
         "inconsistencies": record.inconsistencies,

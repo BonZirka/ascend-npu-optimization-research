@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aof import agent, cli
 from aof.checkpoints import CheckpointStore
@@ -44,3 +44,60 @@ class EditStatusTest(unittest.TestCase):
                 self.assertEqual(report["has_candidate"], candidate)
                 if diagnostic:
                     self.assertIn(diagnostic, report["failure"] or " ".join(report["inconsistencies"]))
+
+    def test_compile_feedback_repairs_candidate(self):
+        import json as jsonlib
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            case = dict(kernel_name="demo", user_file="fixture.py", capture_point="test", compiler_version="test")
+            (work / "case.json").write_text(jsonlib.dumps(case))
+            inputs = work / "inputs"
+            inputs.mkdir()
+            (inputs / "kernel.ttadapter.mlir").write_text("module { original }")
+            calls = iter([
+                [{"function": {"name": "write_file", "arguments": jsonlib.dumps(
+                    {"path": "candidate.mlir", "content": "module { broken })"})}},
+                 {"function": {"name": "finish", "arguments": jsonlib.dumps({"proposal": True})}}],
+                [{"function": {"name": "write_file", "arguments": jsonlib.dumps(
+                    {"path": "candidate.mlir", "content": "module { fixed }"})}},
+                 {"function": {"name": "finish", "arguments": jsonlib.dumps(
+                    {"proposal": True, "changed_operations": "repaired"})}}],
+            ])
+            checks = iter([(False, "error: expected '{'"), (True, "")])
+            client = Mock(model="test")
+            client.chat.side_effect = [
+                ({"tool_calls": next(calls)}, {"prompt_tokens": 1, "completion_tokens": 2}),
+                ({"tool_calls": next(calls)}, {"prompt_tokens": 3, "completion_tokens": 4}),
+            ]
+            record = agent.run_edit_session(
+                work, client, agent.Limits(max_turns=4), case,
+                compile_check=lambda path: next(checks),
+            )
+            self.assertEqual(record.compile_attempts, [{"ok": False, "error": "error: expected '{'"},
+                                                       {"ok": True, "error": ""}])
+            self.assertEqual(record.turns_used, 2)
+            self.assertTrue((work / "agent" / "candidate.mlir").read_text() == "module { fixed }")
+            summary = jsonlib.loads((work / "agent" / "agent-report.json").read_text())
+            self.assertTrue(summary["has_candidate"])
+            self.assertIn("compile_feedback", (work / "agent" / "transcript.jsonl").read_text())
+
+    def test_failed_compile_round_exhaustion_marks_failure(self):
+        import json as jsonlib
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            case = dict(kernel_name="demo", user_file="fixture.py", capture_point="test", compiler_version="test")
+            (work / "case.json").write_text(jsonlib.dumps(case))
+            inputs = work / "inputs"
+            inputs.mkdir()
+            (inputs / "kernel.ttadapter.mlir").write_text("module { original }")
+            call = [{"function": {"name": "finish", "arguments": jsonlib.dumps({"proposal": True})}}]
+            client = Mock(model="test")
+            client.chat.side_effect = [({"tool_calls": call}, {})] * 3
+            record = agent.run_edit_session(
+                work, client, agent.Limits(max_turns=4, max_compile_rounds=2), case,
+                compile_check=lambda path: (False, "boom"),
+            )
+            self.assertEqual(len(record.compile_attempts), 2)
+            self.assertIn("compile rounds budget", record.failure)
+            summary = jsonlib.loads((work / "agent" / "agent-report.json").read_text())
+            self.assertFalse(summary["has_candidate"])

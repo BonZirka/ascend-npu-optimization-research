@@ -31,17 +31,23 @@ def relocate_command(command, recorded_root, work):
     return relocated
 
 
-def relocate_groups(cache, old_cache, new_cache):
-    # Triton versions using absolute paths in __grp__ metadata need local children.
-    for path in cache.rglob("__grp__*.json"):
-        group = json.loads(path.read_text())
+def relocate_groups(cache, new_cache):
+    # Triton records absolute sibling paths in __grp__ metadata; rebind them to
+    # the restored tree using the group file's own location, so any origin path works.
+    for group_path in cache.rglob("__grp__*.json"):
+        group = json.loads(group_path.read_text())
         children = group.get("child_paths")
-        if isinstance(children, dict):
-            for name, child in children.items():
-                p = Path(child)
-                if p.is_absolute():
-                    children[name] = str(new_cache / p.relative_to(old_cache))
-            path.write_text(json.dumps(group))
+        if not isinstance(children, dict):
+            continue
+        relative_dir = group_path.parent.relative_to(cache)
+        changed = False
+        for name, child in children.items():
+            p = Path(child)
+            if p.is_absolute():
+                children[name] = (new_cache / relative_dir / p.name).as_posix()
+                changed = True
+        if changed:
+            group_path.write_text(json.dumps(group))
 
 
 class TritonRuntime:
@@ -77,7 +83,9 @@ class TritonRuntime:
         case = store.read(revision, "case")
         binding = work / "continuation.json"
         prior = json.loads(binding.read_text()) if binding.exists() else {}
-        recorded_root = Path(prior.get("recorded_root", work))
+        recorded_root = Path(
+            prior.get("recorded_root") or case.get("work_root") or work
+        )
         stock_log = store.read(revision, "run-baseline/stdout.txt").decode()
         captured = capture(work, stock_log, case["kernel_name"], recorded_root=recorded_root)
         fixture = Path(case["user_file"])
@@ -119,5 +127,5 @@ class TritonRuntime:
         if captured.npubin.read_bytes() != store.read(rev, "prepare/kernel.npubin"):
             raise ValueError("cache binary differs from the prepare checkpoint")
         captured.npubin.with_suffix(".npubin.baseline").unlink(missing_ok=True)
-        relocate_groups(stage / "cache", Path(manifest["packed_root"]) / "cache", dest / "cache")
+        relocate_groups(stage / "cache", dest / "cache")
         (stage / "continuation.json").write_text(json.dumps(manifest))

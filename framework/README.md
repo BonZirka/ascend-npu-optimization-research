@@ -67,8 +67,8 @@ aof evaluate W --candidate-from-agent                                     # NPU 
 checks the candidate against the SHA-256 saved at submission and writes
 `report-candidate.md` with the agent's explanation and the evaluated IR diff.
 Either order works. Each compiler invocation retains its input and binary under
-`W/artifacts/`. For a candidate submitted by an older version, run `aof edit`
-again to create a submission with a recorded hash.
+`W/artifacts/`. An agent report without the submitted-IR hash is a malformed
+record; run `aof edit` again.
 
 `aof roundtrip` remains the no-agent pipeline (prepare + evaluate on the
 unedited copy). The session transcript (`agent/transcript.jsonl`), the exact

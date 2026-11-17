@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shlex
@@ -20,8 +21,14 @@ class RunResult:
     duration_s: float
 
 
+INFRA_ERROR_RE = re.compile(
+    r"TsdOpen failed|device retain error|E39999|ERR99999|EZ9999|internal error", re.IGNORECASE
+)
+
+
 def run_user_file(user_file: Path, work_dir: Path, phase: str, timeout_s: int = 1800,
-                  *, fixture_env: dict[str, str] | None = None) -> RunResult:
+                  *, fixture_env: dict[str, str] | None = None,
+                  infra_retries: int = 2, retry_delay_s: float = 20.0) -> RunResult:
     env = os.environ.copy()
     env.update(fixture_env or {})
     env["TRITON_DEBUG"] = "1"
@@ -32,21 +39,32 @@ def run_user_file(user_file: Path, work_dir: Path, phase: str, timeout_s: int = 
     phase_dir.mkdir(parents=True, exist_ok=True)
     import time
 
-    started = time.monotonic()
-    proc = subprocess.run(
-        [sys.executable, str(user_file)],
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=str(work_dir),
-        timeout=timeout_s,
-    )
-    duration = time.monotonic() - started
-    (phase_dir / "stdout.txt").write_text(proc.stdout)
-    (phase_dir / "stderr.txt").write_text(proc.stderr)
-    (phase_dir / "exit.txt").write_text(f"{proc.returncode}\n")
-    return RunResult(proc.returncode, proc.stdout, proc.stderr, duration)
+    attempts = []
+    result = None
+    for attempt in range(1 + infra_retries):
+        started = time.monotonic()
+        proc = subprocess.run(
+            [sys.executable, str(user_file)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(work_dir),
+            timeout=timeout_s,
+        )
+        duration = time.monotonic() - started
+        result = RunResult(proc.returncode, proc.stdout, proc.stderr, duration)
+        attempts.append({"exit": proc.returncode, "duration_s": duration,
+                         "infra_error": bool(INFRA_ERROR_RE.search(proc.stderr))})
+        if proc.returncode == 0 or not INFRA_ERROR_RE.search(proc.stderr):
+            break
+        time.sleep(retry_delay_s)
+    (phase_dir / "stdout.txt").write_text(result.stdout)
+    (phase_dir / "stderr.txt").write_text(result.stderr)
+    (phase_dir / "exit.txt").write_text(f"{result.returncode}\n")
+    if len(attempts) > 1:
+        (phase_dir / "attempts.json").write_text(json.dumps(attempts, indent=1))
+    return result
 
 
 @dataclass
@@ -103,6 +121,14 @@ def _cmd_for_dump(cmds: list[list[str]], dump_dir: Path) -> list[str] | None:
     return None
 
 
+def npubin_for_run(work_dir: Path, stdout: str, kernel_name: str) -> Path | None:
+    for entry in reversed(_dump_dirs(stdout)):
+        candidate = work_dir / "cache" / entry.name / f"{kernel_name}.npubin"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     if not cache_root.is_dir():
         return None
@@ -141,7 +167,10 @@ def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_
             f"captured {len(cmds)} compiler commands"
         )
 
-    npubin = find_npubin(work_dir / "cache", kernel_name)
+    npubin = (
+        npubin_for_run(work_dir, baseline_stdout, kernel_name)
+        or find_npubin(work_dir / "cache", kernel_name)
+    )
     if npubin is None:
         raise RuntimeError(f"no {kernel_name}.npubin found under {work_dir / 'cache'}")
 
@@ -243,6 +272,14 @@ def inject(npubin: Path, compiled_obj: Path) -> InjectionResult:
     shutil.copy2(compiled_obj, npubin)
     injected_sha = sha256_of(npubin)
     return InjectionResult(npubin, backup, baseline_sha, injected_sha)
+
+
+def restore_stock(npubin: Path) -> bool:
+    backup = npubin.with_suffix(npubin.suffix + ".baseline")
+    if backup.is_file():
+        shutil.copy2(backup, npubin)
+        return True
+    return False
 
 
 @dataclass

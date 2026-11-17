@@ -41,9 +41,18 @@ class EvaluationReportsTest(unittest.TestCase):
         cache.write_bytes(self.original)
         capture = SimpleNamespace(compiler_cmd=["compiler", "input", "-o", "output"], npubin=cache)
         self.enterContext(patch.object(roundtrip, "capture", return_value=capture))
-        self.enterContext(patch.object(roundtrip, "run_user_file", return_value=roundtrip.RunResult(0, "PASS", "", 0)))
+        self.run_fixture = self.enterContext(
+            patch.object(roundtrip, "run_user_file", side_effect=self.populate_cache)
+        )
         self.enterContext(patch.object(cli, "toolchain_versions", return_value={}))
         self.compile = self.enterContext(patch.object(cli.subprocess, "run", side_effect=self.copy_ir))
+
+    def populate_cache(self, fixture, work_dir, phase, *, runtime_dir, **kwargs):
+        if phase.startswith("stock-"):
+            binary = runtime_dir / "cache/key/demo.npubin"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(self.original)
+        return roundtrip.RunResult(0, "PASS", "", 0)
 
     @staticmethod
     def copy_ir(cmd, **kwargs):
@@ -81,6 +90,17 @@ class EvaluationReportsTest(unittest.TestCase):
             self.evaluate("--candidate-from-agent")
         self.compile.assert_not_called()
 
+    def test_refuses_injection_when_stock_run_creates_no_target_cache_slot(self):
+        self.run_fixture.side_effect = None
+        self.run_fixture.return_value = roundtrip.RunResult(0, "PASS", "", 0)
+        self.assertEqual(self.evaluate("--candidate-from-agent"), 1)
+        self.run_fixture.assert_called_once()
+        self.assertEqual((self.work / "demo.npubin").read_bytes(), self.original)
+        store = CheckpointStore(self.work / "checkpoints.sqlite3")
+        result = store.read(1, "evaluate/candidate/result")
+        self.assertIsNone(result["npubin_path"])
+        self.assertIn("no cache entry", result["checks"]["reason"])
+
     def test_rejects_report_without_submitted_ir_hash(self):
         path = self.work / "agent" / "agent-report.json"
         summary = json.loads(path.read_text())
@@ -102,3 +122,13 @@ class EvaluationReportsTest(unittest.TestCase):
         self.assertIn("boom", store.read(revision, "evaluate/candidate/compile.stderr.txt").decode())
         report = (self.work / "report-candidate.md").read_text()
         self.assertIn("Compilation failed", report)
+
+    def test_exit_zero_without_binary_is_compile_failure(self):
+        self.compile.side_effect = None
+        self.compile.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
+        self.assertEqual(self.evaluate("--candidate-from-agent"), 1)
+        self.run_fixture.assert_not_called()
+        store = CheckpointStore(self.work / "checkpoints.sqlite3")
+        result = store.read(1, "evaluate/candidate/result")
+        self.assertEqual(result["verdict"], "COMPILE_FAIL")
+        self.assertIn("no usable output", result["error"])

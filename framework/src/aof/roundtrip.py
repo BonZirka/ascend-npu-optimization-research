@@ -5,8 +5,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import mkdtemp
 
 CMD_LINE_RE = re.compile(r"^\[DEBUG\] cmd[_ ]list: (.+)$")
 DUMP_LINE_RE = re.compile(r"^Dumping intermediate results to (\S+)")
@@ -28,17 +30,17 @@ INFRA_ERROR_RE = re.compile(
 
 def run_user_file(user_file: Path, work_dir: Path, phase: str, timeout_s: int = 1800,
                   *, fixture_env: dict[str, str] | None = None,
+                  runtime_dir: Path | None = None,
                   infra_retries: int = 2, retry_delay_s: float = 20.0) -> RunResult:
     env = os.environ.copy()
     env.update(fixture_env or {})
     env["TRITON_DEBUG"] = "1"
     env["TRITON_ALWAYS_COMPILE"] = "0"
-    env["TRITON_CACHE_DIR"] = str(work_dir / "cache")
-    env["TRITON_DUMP_DIR"] = str(work_dir / "dump")
+    runtime_dir = runtime_dir or work_dir
+    env["TRITON_CACHE_DIR"] = str(runtime_dir / "cache")
+    env["TRITON_DUMP_DIR"] = str(runtime_dir / "dump")
     phase_dir = work_dir / f"run-{phase}"
     phase_dir.mkdir(parents=True, exist_ok=True)
-    import time
-
     attempts = []
     result = None
     for attempt in range(1 + infra_retries):
@@ -96,31 +98,6 @@ def _dump_dirs(stdout: str) -> list[Path]:
     return [Path(m.group(1)) for m in (DUMP_LINE_RE.match(l.strip()) for l in stdout.splitlines()) if m]
 
 
-def _kernel_dump_dir(dump_root: Path, kernel_name: str) -> Path | None:
-    if not dump_root.is_dir():
-        return None
-    candidates = []
-    for entry in sorted(dump_root.iterdir()):
-        if not entry.is_dir():
-            continue
-        for probe in ("kernel.ttadapter.mlir", "kernel.ttir.mlir"):
-            text_file = entry / probe
-            if text_file.is_file() and kernel_name in text_file.read_text(errors="replace"):
-                candidates.append(entry)
-                break
-    if not candidates:
-        return None
-    return candidates[-1]
-
-
-def _cmd_for_dump(cmds: list[list[str]], dump_dir: Path) -> list[str] | None:
-    prefix = str(dump_dir)
-    for argv in cmds:
-        if len(argv) > 1 and argv[1].startswith(prefix):
-            return argv
-    return None
-
-
 def npubin_for_run(work_dir: Path, stdout: str, kernel_name: str) -> Path | None:
     for entry in reversed(_dump_dirs(stdout)):
         candidate = work_dir / "cache" / entry.name / f"{kernel_name}.npubin"
@@ -145,32 +122,32 @@ def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
 
 
 def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None) -> Capture:
-    dump_root = work_dir / "dump"
-    dump_dir = _kernel_dump_dir(dump_root, kernel_name)
-    if dump_dir is None:
-        found = _dump_dirs(baseline_stdout)
+    cmds = _compiler_cmd_lines(baseline_stdout)
+    recorded_dump_root = (recorded_root or work_dir) / "dump"
+    for cmd in reversed(cmds):
+        if len(cmd) < 2:
+            continue
+        original_dump = Path(cmd[1]).parent
+        if original_dump == recorded_dump_root or not original_dump.is_relative_to(recorded_dump_root):
+            continue
+        dump_dir = work_dir / "dump" / original_dump.relative_to(recorded_dump_root)
+        ttadapter = dump_dir / "kernel.ttadapter.mlir"
+        ttir = ttadapter.with_name("kernel.ttir.mlir")
+        if ttadapter.is_file() and any(
+            probe.is_file() and kernel_name in probe.read_text(errors="replace") for probe in (ttadapter, ttir)
+        ):
+            break
+    else:
         raise RuntimeError(
-            f"no dump directory for kernel {kernel_name!r} under {dump_root}; "
-            f"stdout mentions {len(found)} dump dirs"
+            f"no prepared dump for kernel {kernel_name!r} matches the {len(cmds)} "
+            "captured compiler commands"
         )
-    ttadapter = dump_dir / "kernel.ttadapter.mlir"
-    if not ttadapter.is_file():
-        raise RuntimeError(f"missing {ttadapter}")
     triton_binary = dump_dir / "kernel.o"
 
-    cmds = _compiler_cmd_lines(baseline_stdout)
-    recorded_dump = (recorded_root or work_dir) / dump_dir.relative_to(work_dir)
-    cmd = _cmd_for_dump(cmds, recorded_dump)
-    if cmd is None:
-        raise RuntimeError(
-            f"no bishengir-compile/hivmc command captured for dump dir {dump_dir}; "
-            f"captured {len(cmds)} compiler commands"
-        )
-
-    npubin = (
-        npubin_for_run(work_dir, baseline_stdout, kernel_name)
-        or find_npubin(work_dir / "cache", kernel_name)
-    )
+    npubin = work_dir / "cache" / dump_dir.name / f"{kernel_name}.npubin"
+    if not npubin.is_file():
+        npubin = (npubin_for_run(work_dir, baseline_stdout, kernel_name)
+                  or find_npubin(work_dir / "cache", kernel_name))
     if npubin is None:
         raise RuntimeError(f"no {kernel_name}.npubin found under {work_dir / 'cache'}")
 
@@ -188,11 +165,13 @@ def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_
 @dataclass
 class RecompileResult:
     patched_cmd: list[str]
-    binary: Path
+    binary: Path | None
     stdout: str
     stderr: str
-    returncode: int
+    returncode: int | None
     duration_s: float
+    input_mlir: Path
+    error: str | None
 
 
 def patch_compiler_cmd(cmd: list[str], input_mlir: Path, output_obj: Path, save_temps: Path) -> list[str]:
@@ -209,41 +188,61 @@ def patch_compiler_cmd(cmd: list[str], input_mlir: Path, output_obj: Path, save_
     return patched
 
 
-def recompile(capture_: Capture, work_dir: Path, timeout_s: int = 1800) -> RecompileResult:
-    import time
-
-    inputs_dir = work_dir / "inputs"
-    artifacts_dir = work_dir / "artifacts"
-    inputs_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-
-    input_mlir = inputs_dir / "kernel.ttadapter.mlir"
-    shutil.copy2(capture_.ttadapter, input_mlir)
+def compile_ir(
+    command: list[str],
+    ir: bytes,
+    artifacts_root: Path,
+    *,
+    input_name: str = "kernel.ttadapter.mlir",
+    timeout_s: int = 1800,
+    prefix: str = "compile-",
+    captured_command: list[str] | None = None,
+) -> RecompileResult:
+    """Compile an IR snapshot and retain the command and logs for this attempt."""
+    artifacts_root.mkdir(parents=True, exist_ok=True)
+    artifacts_dir = Path(mkdtemp(prefix=prefix, dir=artifacts_root))
+    input_mlir = artifacts_dir / Path(input_name).name
+    input_mlir.write_bytes(ir)
     output_obj = artifacts_dir / "kernel.o"
-    save_temps = artifacts_dir / "save-temps"
 
-    patched = patch_compiler_cmd(capture_.compiler_cmd, input_mlir, output_obj, save_temps)
-    (artifacts_dir / "cmd.original.txt").write_text(shlex.join(capture_.compiler_cmd) + "\n")
+    patched = patch_compiler_cmd(command, input_mlir, output_obj, artifacts_dir / "save-temps")
+    (artifacts_dir / "cmd.original.txt").write_text(shlex.join(captured_command or command) + "\n")
     (artifacts_dir / "cmd.patched.txt").write_text(shlex.join(patched) + "\n")
 
+    error = None
+    returncode = None
     started = time.monotonic()
-    proc = subprocess.run(
-        patched,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=timeout_s,
-    )
+    try:
+        proc = subprocess.run(patched, capture_output=True, text=True, timeout=timeout_s)
+        stdout, stderr, returncode = proc.stdout, proc.stderr, proc.returncode
+        if returncode != 0:
+            error = f"compiler failed with exit {returncode}"
+        elif not output_obj.is_file() or output_obj.stat().st_size == 0:
+            error = f"compiler produced no usable output at {output_obj}"
+    except subprocess.TimeoutExpired as timeout:
+        stdout = (timeout.stdout or b"").decode(errors="replace")
+        stderr = (timeout.stderr or b"").decode(errors="replace")
+        error = f"compiler timed out after {timeout_s}s"
+    except OSError as exc:
+        stdout, stderr = "", ""
+        error = f"could not execute compiler: {exc}"
     duration = time.monotonic() - started
-    (artifacts_dir / "compile.stdout.txt").write_text(proc.stdout)
-    (artifacts_dir / "compile.stderr.txt").write_text(proc.stderr)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"compiler failed with exit {proc.returncode}; see {artifacts_dir / 'compile.stderr.txt'}"
-        )
-    if not output_obj.is_file():
-        raise RuntimeError(f"compiler produced no output at {output_obj}")
-    return RecompileResult(patched, output_obj, proc.stdout, proc.stderr, proc.returncode, duration)
+    (artifacts_dir / "compile.stdout.txt").write_text(stdout)
+    (artifacts_dir / "compile.stderr.txt").write_text(stderr)
+    return RecompileResult(patched, output_obj if error is None else None, stdout, stderr,
+                           returncode, duration, input_mlir, error)
+
+
+def recompile(capture_: Capture, work_dir: Path, timeout_s: int = 1800) -> RecompileResult:
+    inputs_dir = work_dir / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    input_mlir = inputs_dir / "kernel.ttadapter.mlir"
+    shutil.copy2(capture_.ttadapter, input_mlir)
+    result = compile_ir(capture_.compiler_cmd, input_mlir.read_bytes(), work_dir / "artifacts",
+                        timeout_s=timeout_s)
+    if result.error:
+        raise RuntimeError(f"{result.error}; see {result.input_mlir.parent / 'compile.stderr.txt'}")
+    return result
 
 
 def sha256_of(path: Path) -> str:
@@ -272,14 +271,6 @@ def inject(npubin: Path, compiled_obj: Path) -> InjectionResult:
     shutil.copy2(compiled_obj, npubin)
     injected_sha = sha256_of(npubin)
     return InjectionResult(npubin, backup, baseline_sha, injected_sha)
-
-
-def restore_stock(npubin: Path) -> bool:
-    backup = npubin.with_suffix(npubin.suffix + ".baseline")
-    if backup.is_file():
-        shutil.copy2(backup, npubin)
-        return True
-    return False
 
 
 @dataclass

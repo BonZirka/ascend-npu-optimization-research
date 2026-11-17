@@ -6,8 +6,11 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
+from aof import cli
 from aof.checkpoints import CheckpointStore
 
 
@@ -64,6 +67,42 @@ with CheckpointStore(sys.argv[1]).transaction('killed') as tx:
         with self.store.transaction("retry") as retry:
             retry.put("continued", True)
         self.assertEqual(self.store.read(retry.checkpoint.id, "value"), "committed")
+
+    def test_inspect_reports_snapshot_changes_against_parent(self):
+        store = CheckpointStore(self.root / "checkpoints.sqlite3")
+        same_bytes = self.root / "object"
+        same_bytes.write_bytes(b"true")
+        with store.transaction("first") as first:
+            first.put("status", "PASS")
+            first.file("object", same_bytes)
+            first.put("inherited", 1)
+            first.put("metadata", True)
+        with store.transaction("failed") as failed:
+            failed.put("status", "COMPILE_FAIL")
+            failed.delete("object")
+            failed.file("metadata", same_bytes)
+            failed.put("diagnostic", "compile failed")
+
+        self.assertEqual(store.diff(first.checkpoint.id), {
+            "added": ["inherited", "metadata", "object", "status"], "changed": [], "removed": [],
+        })
+        self.assertEqual(store.diff(failed.checkpoint.id), {
+            "added": ["diagnostic"], "changed": ["metadata", "status"], "removed": ["object"],
+        })
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(cli.main(["inspect", str(self.root)]), 0)
+        self.assertIn("Checkpoint history\n  1  'first'\n  2  'failed'", output.getvalue())
+        self.assertIn("Parent: 1\nAdded (1)\n  'diagnostic'\nChanged (2)", output.getvalue())
+        self.assertIn("Removed (1)\n  'object'", output.getvalue())
+        self.assertNotIn("inherited", output.getvalue())
+
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(cli.main(["inspect", str(self.root), "--checkpoint", "1"]), 0)
+        self.assertIn("Checkpoint 1  'first'\nParent: none\nAdded (4)", output.getvalue())
+        with self.assertRaisesRegex(SystemExit, "checkpoint 3 does not exist"):
+            cli.main(["inspect", str(self.root), "--checkpoint", "3"])
 
     def test_concurrent_writers_inherit_last_committed_state(self):
         def write(value):

@@ -116,6 +116,10 @@ class TritonRuntime:
             if key in self.working_files:
                 output = stage / key
             elif key in ("evaluate/baseline/report.md", "evaluate/candidate/report.md"):
+                result = store.read(rev, key.removesuffix("report.md") + "result")
+                if result.get("verdict") == "COMPILE_FAIL" and result.get("report") != key:
+                    # Older failures could inherit a report from the preceding run.
+                    continue
                 output = stage / f"report-{key.split('/')[1]}.md"
             else:
                 continue

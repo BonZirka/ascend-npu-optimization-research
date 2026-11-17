@@ -2,13 +2,49 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from aof import agent, cli
+from aof import agent, cli, smoke
 from aof.checkpoints import CheckpointStore
 
 
 class EditStatusTest(unittest.TestCase):
+    def test_local_smoke_compile_does_not_reuse_previous_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            store = CheckpointStore(work / "checkpoints.sqlite3")
+            captured = ["compiler", "old.mlir", "--save-temps=old", "-o", "old.o"]
+            with store.transaction("prepare") as tx:
+                tx.put("prepare/command", captured)
+            candidate = work / "candidate.mlir"
+            candidate.write_text("first candidate")
+            check = smoke.make_smoke_check(
+                work, compiler=Path("local-compiler"), libdevice=None, host=None,
+                timeout_s=agent.Limits().compile_timeout_s,
+            )
+            success = SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            def write_output(cmd, **kwargs):
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"object")
+                return success
+
+            with patch.object(smoke.subprocess, "run", side_effect=write_output) as run:
+                self.assertEqual(check(candidate), (True, ""))
+                first = run.call_args.args[0]
+                run.side_effect = None
+                run.return_value = success
+                candidate.write_text("second candidate")
+                ok, diagnostics = check(candidate)
+                second = run.call_args.args[0]
+            self.assertFalse(ok)
+            self.assertIn("no usable output", diagnostics)
+            self.assertEqual(Path(first[1]).read_text(), "first candidate")
+            self.assertEqual(Path(second[1]).read_text(), "second candidate")
+            self.assertNotEqual(first[-1], second[-1])
+            self.assertTrue(Path(first[-1]).is_file())
+            self.assertFalse(Path(second[-1]).exists())
+
     def test_cli_exit_and_saved_outcome(self):
         write = ("write_file", {"path": "candidate.mlir", "content": "edited module"})
         submit = ("finish", {"proposal": True})

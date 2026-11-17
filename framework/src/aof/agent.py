@@ -148,7 +148,7 @@ def tool_specs() -> list:
 
 class AgentDir:
     def __init__(self, agent_dir: Path):
-        self.dir = agent_dir
+        self.dir = agent_dir.resolve()
 
     def resolve(self, raw: str) -> Path | None:
         path = (self.dir / raw).resolve()

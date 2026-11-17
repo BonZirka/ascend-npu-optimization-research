@@ -88,6 +88,26 @@ class CheckpointStore:
             return [row[0] for row in db.execute(
                 "SELECT name FROM entries WHERE checkpoint = ? ORDER BY name", (revision,))]
 
+    def diff(self, revision: int) -> dict[str, list[str]]:
+        """List changed entry names relative to the parent, using metadata only."""
+        with self._reader() as db:
+            row = db.execute("SELECT parent FROM commits WHERE id = ?", (revision,)).fetchone()
+            if row is None:
+                raise KeyError(revision)
+            parent = row[0]
+            entries = {revision: {}, parent: {}}
+            for checkpoint, name, kind, digest in db.execute(
+                "SELECT checkpoint, name, kind, digest FROM entries WHERE checkpoint IN (?, ?)",
+                (revision, parent),
+            ):
+                entries[checkpoint][name] = (kind, digest)
+        current, previous = entries[revision], entries[parent]
+        return {
+            "added": sorted(current.keys() - previous.keys()),
+            "changed": sorted(name for name in current.keys() & previous.keys() if current[name] != previous[name]),
+            "removed": sorted(previous.keys() - current.keys()),
+        }
+
     def read(self, revision: int, name: str):
         """Recover a JSON value or the original file bytes after checking its digest."""
         with self._reader() as db:

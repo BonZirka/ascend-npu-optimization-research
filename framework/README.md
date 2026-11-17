@@ -40,6 +40,11 @@ The command writes `report-baseline.md` with the evaluated IR's SHA-256,
 compiler input path, binary hashes and validation verdict.
 `examples/vecadd.py` checks the kernel result against a reference.
 
+Evaluation and local smoke checks use the same compiler runner. Each attempt
+keeps its IR snapshot, original and executed commands, stdout and stderr in
+a fresh directory under `W/artifacts/` or `W/agent/smoke/`. A successful
+compile requires a zero exit and a nonempty object file from that attempt.
+
 ## Editing-agent phase (per the editing-agent brief)
 
 `aof` follows `planning/hivm-optimization-agent.md`: one editing session per
@@ -67,7 +72,11 @@ aof evaluate W --candidate-from-agent                                     # NPU 
 checks the candidate against the SHA-256 saved at submission and writes
 `report-candidate.md` with the agent's explanation and the evaluated IR diff.
 Either order works. Each compiler invocation retains its input and binary under
-`W/artifacts/`. An agent report without the submitted-IR hash is a malformed
+`W/artifacts/`. Each evaluation runs the stock fixture in a fresh Triton cache
+and injects into the matching cache entry from that run. The injected run shares
+that cache. Evaluation stops if the stock run fails or produces anything other
+than one cache entry for the requested kernel.
+An agent report without the submitted-IR hash is a malformed
 record; run `aof edit` again.
 
 `aof roundtrip` remains the no-agent pipeline (prepare + evaluate on the
@@ -139,6 +148,11 @@ all changes together on successful exit. `fresh=True` starts an empty snapshot
 and preserves earlier history. SQLite serializes writers to a work directory.
 Identical content shares a SHA-256 object across checkpoints.
 
+Run `aof inspect W` to list the checkpoint history and see what the latest
+checkpoint added, changed, or removed relative to its parent.
+`aof inspect W --checkpoint N` shows the same comparison for checkpoint N.
+The comparison uses entry types and hashes without reading the artifact bytes.
+
 ```python
 from pathlib import Path
 from aof.checkpoints import CheckpointStore
@@ -176,8 +190,7 @@ history uses `"runtime": null`. The Python module `aof.checkpoint_archive`
 also exposes `pack(work, output)` and `unpack(source, dest)` for this case.
 For prepared Triton work directories the CLI automatically includes the extra
 working files needed to resume execution. Use `--store-only` to export just
-the committed history from such a directory. Version 1 Triton archives can
-still be unpacked and continued.
+the committed history from such a directory. Unpack accepts format version 2.
 
 To edit a prepared Triton experiment elsewhere and return it for evaluation:
 

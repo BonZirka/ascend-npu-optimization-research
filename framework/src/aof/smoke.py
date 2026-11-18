@@ -1,5 +1,6 @@
 """Local and SSH smoke compiles for agent feedback."""
 
+import json
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -7,6 +8,13 @@ from pathlib import Path
 
 from . import roundtrip
 from .checkpoints import CheckpointStore
+
+
+def _active_stage(work_dir: Path) -> str:
+    case_path = work_dir / "case.json"
+    case = json.loads(case_path.read_text()) if case_path.is_file() else {}
+    stage = case.get("stage") or (case.get("stages") or ["ttadapter"])[-1]
+    return stage
 
 
 def make_smoke_check(
@@ -21,7 +29,15 @@ def make_smoke_check(
         return None
     work_dir = work_dir.resolve()
     store = CheckpointStore(work_dir / "checkpoints.sqlite3")
-    captured_cmd = store.read(store.history()[-1].id, "prepare/command")
+    stage = _active_stage(work_dir)
+    if stage == "hivm":
+        if compiler is not None and host is None:
+            raise SystemExit(
+                "stage hivm requires --smoke-host: there is no local hivmc/bisheng on this host"
+            )
+        captured_cmd = store.read_any("prepare/hivmc-command")
+    else:
+        captured_cmd = store.read_any("prepare/command")
     if host:
         return _remote_check(work_dir, captured_cmd, host, timeout_s)
     return _local_check(work_dir, captured_cmd, compiler, libdevice, timeout_s)
@@ -32,6 +48,7 @@ def _remote_check(work_dir, captured_cmd, host, timeout_s):
         ["ssh", host, "echo $HOME"], stdout=subprocess.PIPE, text=True, timeout=60,
     ).stdout.strip()
     stage = f"{remote_home}/aof-smoke/{work_dir.name}"
+    prepend = str(Path(captured_cmd[0]).parent)
 
     def compile_check(candidate_path: Path) -> tuple[bool, str]:
         remote_cmd = list(captured_cmd)
@@ -49,9 +66,9 @@ def _remote_check(work_dir, captured_cmd, host, timeout_s):
                               text=True, timeout=120)
         if push.returncode != 0:
             return False, f"candidate transfer failed: {push.stderr}"
+        shell = f"export PATH={shlex.quote(prepend)}:$PATH; {shlex.join(remote_cmd)} 2>&1"
         proc = subprocess.run(
-            ["ssh", host,
-             "bash -ic " + shlex.quote(shlex.join(remote_cmd) + " 2>&1")],
+            ["ssh", host, "bash -ic " + shlex.quote(shell)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, timeout=timeout_s,
         )

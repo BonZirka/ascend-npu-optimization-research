@@ -37,9 +37,15 @@ def parse_args(argv=None):
         p.add_argument("--force", action="store_true")
         p.add_argument("--fixture-env", metavar="NAME=VALUE", action="append", default=[],
                        help="record a fixture parameter and use it on every run (repeatable)")
+        p.add_argument("--stages", default="ttadapter", metavar="STAGES",
+                       help="comma-separated editing-stage pipeline, in order: "
+                            "ttadapter, hivm (default: ttadapter)")
 
     common(sub.add_parser("roundtrip", help="prepare + evaluate without agent editing"))
-    common(sub.add_parser("prepare", help="baseline run + capture only"))
+    p_prepare = sub.add_parser("prepare", help="baseline run + capture only")
+    common(p_prepare)
+    p_prepare.add_argument("--allow-hivm-mismatch", action="store_true",
+                           help="record a hivmc byte-identity mismatch instead of aborting prepare")
 
     p_edit = sub.add_parser("edit", help="run the editing-agent session on a prepared work dir")
     p_edit.add_argument("work_dir", type=Path)
@@ -78,8 +84,21 @@ def parse_args(argv=None):
     p_inspect.add_argument("work_dir", type=Path)
     p_inspect.add_argument("--checkpoint", type=int, help="inspect a specific checkpoint (default: latest)")
 
+    p_stage = sub.add_parser("stage", help="show or advance the editing-stage pipeline")
+    p_stage.add_argument("work_dir", type=Path)
+    p_stage.add_argument("--finish", action="store_true",
+                         help="finish the active stage and advance to the next declared stage")
+
     args = parser.parse_args(argv)
     if args.command in ("roundtrip", "prepare"):
+        stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+        if not stages or set(stages) - {"ttadapter", "hivm"}:
+            parser.error("--stages accepts a comma list over: ttadapter, hivm")
+        if len(stages) != len(set(stages)):
+            parser.error("--stages must not repeat a stage")
+        if set(stages) == {"ttadapter", "hivm"}:
+            stages = ["ttadapter", "hivm"]  # toolchain order is fixed
+        args.stages = stages
         fixture_env = {}
         for assignment in args.fixture_env:
             name, sep, value = assignment.partition("=")
@@ -136,9 +155,10 @@ def toolchain_versions():
     return dict(zip(names, lines)) if lines else {}
 
 
-def do_prepare(args, work_dir: Path, tx: Transaction):
+def do_prepare(args, work_dir: Path, tx: Transaction) -> int:
     print(f"[aof] work dir: {work_dir}")
     print(f"[aof] kernel: {args.kernel}")
+    print(f"[aof] stages: {args.stages}")
     print("[aof] phase 1/2: baseline run (captures TRITON_DEBUG output)")
     baseline = roundtrip.run_user_file(args.user_file, work_dir, "baseline", fixture_env=args.fixture_env)
     print(f"[aof]   exit={baseline.returncode} duration={baseline.duration_s:.1f}s")
@@ -152,6 +172,17 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     saved_temp = inputs_dir / "kernel.ttadapter.mlir"
     shutil.copy2(capture_.ttadapter, saved_temp)
     print(f"[aof]   saved temp: {saved_temp}")
+
+    def hivm_failure(reason: str, log: str | None = None) -> int:
+        entry = {"reason": reason}
+        if log:
+            entry["log"] = log[-4000:]
+        tx.put("prepare/hivm-capture-failed", entry)
+        case_meta["prepare_failed"] = reason
+        tx.put("case", case_meta)
+        (work_dir / "case.json").write_text(json.dumps(case_meta, indent=1))
+        print(f"[aof] hivm capture FAILED: {reason}")
+        return 1
 
     target = next(
         (a[len("--target="):] for a in capture_.compiler_cmd if a.startswith("--target=")), "unknown"
@@ -173,6 +204,9 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
         "user_file": str(args.user_file),
         "work_root": str(work_dir),
         "fixture_env": args.fixture_env,
+        "stages": args.stages,
+        "stage": args.stages[0],
+        "stage_done": [],
         "capture_point": CAPTURE_POINT,
         "compiler_path": capture_.compiler_cmd[0],
         "compiler_version": compiler_version,
@@ -195,9 +229,57 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     tx.file("prepare/kernel.npubin", capture_.npubin)
     for name in ("stdout.txt", "stderr.txt", "exit.txt"):
         tx.file(f"run-baseline/{name}", work_dir / "run-baseline" / name)
-    hivm_modules = sorted((work_dir / "dump").glob("*/bishengir-*/module.hivm.opt.mlir"))
-    if hivm_modules:
-        tx.file("prepare/module.hivm.opt.mlir", hivm_modules[-1])
+
+    if "hivm" not in args.stages:
+        hivm_modules = sorted((work_dir / "dump").glob("*/bishengir-*/module.hivm.opt.mlir"))
+        if hivm_modules:
+            tx.file("prepare/module.hivm.opt.mlir", hivm_modules[-1])
+        return 0
+
+    print("[aof] phase 3/3: HIVM handoff capture")
+    modules = roundtrip.find_hivm_modules(work_dir / "dump")
+    if len(modules) != 1:
+        listed = "".join(f"\n  - {m} (mtime {datetime.fromtimestamp(m.stat().st_mtime):%Y-%m-%d %H:%M:%S})"
+                         for m in modules)
+        return hivm_failure(
+            f"expected exactly one save-temps handoff module, found {len(modules)}:{listed or ' none'}")
+    module = modules[0]
+    module_text = module.read_text(errors="replace")
+    problem = roundtrip.hivm_module_problem(module_text)
+    if problem:
+        return hivm_failure(problem)
+    hivm_input = inputs_dir / roundtrip.HIVM_MODULE_NAME
+    shutil.copy2(module, hivm_input)
+    print(f"[aof]   handoff module: {hivm_input}")
+    tx.file("prepare/module.hivm.opt.mlir", module)
+    tx.file("inputs/module.hivm.opt.mlir", hivm_input)
+
+    if capture_.npubin is None:
+        return hivm_failure("stock npubin was not captured; cannot run the hivmc identity gate")
+    hivmc_cmd = roundtrip.build_hivmc_command(
+        capture_.compiler_cmd, hivm_input, work_dir / "artifacts" / "hivm-identity" / "identity.o")
+    tx.put("prepare/hivmc-command", hivmc_cmd)
+    print("[aof]   hivmc identity gate (hivmc on the unedited handoff module vs stock npubin)")
+    gate_status, error, log = roundtrip.hivmc_identity_check(
+        hivmc_cmd, module.read_bytes(), roundtrip.sha256_of(capture_.npubin),
+        work_dir / "artifacts" / "hivm-identity", timeout_s=COMPILE_TIMEOUT_S,
+    )
+    if gate_status == "failed":
+        return hivm_failure(f"hivmc identity gate failed: {error}", log=log)
+    identity = {
+        "status": gate_status,
+        "sha256": roundtrip.sha256_of(capture_.npubin),
+        "command": hivmc_cmd,
+    }
+    if gate_status == "mismatch":
+        identity["log"] = log[-4000:]
+        if not args.allow_hivm_mismatch:
+            return hivm_failure(
+                f"hivmc output differs from the stock npubin ({error}); "
+                "use --allow-hivm-mismatch to record and continue", log=log)
+    tx.put("prepare/hivmc-identity", identity)
+    print(f"[aof]   hivm-identity: {identity['status']} {identity['sha256'][:16]}…")
+    return 0
 
 
 def agent_summary(work_dir: Path) -> dict | None:
@@ -210,6 +292,16 @@ def agent_summary(work_dir: Path) -> dict | None:
 def do_edit(args, tx: Transaction) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); this work dir must not be edited")
+    stage = case_meta["stage"] if "stage" in case_meta else "ttadapter"
+    if stage is None:
+        raise SystemExit("the stage pipeline is finished; no further editing")
+    input_name = agent.STAGE_INPUTS.get(stage)
+    if input_name is None:
+        raise SystemExit(f"unknown stage {stage!r}")
+    if not (work_dir / "inputs" / input_name).is_file():
+        raise SystemExit(f"missing inputs/{input_name} for stage {stage!r}")
     limits = agent.Limits(
         max_turns=args.max_turns,
         per_call_timeout_s=args.per_call_timeout_s,
@@ -231,7 +323,8 @@ def do_edit(args, tx: Transaction) -> int:
         print(f"[aof] compile feedback enabled via {args.smoke_host or args.smoke_compiler}")
     print(f"[aof] agent model: {args.model} (provider {args.provider})")
     print(f"[aof] limits: {json.dumps(limits.as_dict())}")
-    record = agent.run_edit_session(work_dir, client, limits, case_meta, compile_check)
+    record = agent.run_edit_session(work_dir, client, limits, case_meta, compile_check, stage=stage)
+    print(f"[aof] stage: {stage}")
     print(f"[aof] turns={record.turns_used} tool_calls={record.tool_calls} "
           f"tokens(in/out)={record.input_tokens}/{record.output_tokens} wall={record.wall_s:.1f}s")
     print(f"[aof] proposal={record.proposal} file_changed={record.file_changed}")
@@ -240,7 +333,7 @@ def do_edit(args, tx: Transaction) -> int:
     if record.failure:
         print(f"[aof] FAILURE: {record.failure}")
     tx.put("case", case_meta)
-    tx.file("inputs/kernel.ttadapter.mlir", work_dir / "inputs/kernel.ttadapter.mlir")
+    tx.file(f"inputs/{input_name}", work_dir / "inputs" / input_name)
     for name in ("agent-report.json", "candidate.mlir", "changes.diff", "transcript.jsonl",
                  "references.md", "case.json"):
         tx.file(f"agent/{name}", work_dir / "agent" / name)
@@ -264,6 +357,7 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
 
     original = work_dir / "inputs" / "kernel.ttadapter.mlir"
     summary = None
+    stage = case_meta.get("stage") or (case_meta.get("stages") or ["ttadapter"])[-1]
     variant = "candidate" if args.candidate_from_agent else "baseline"
     if args.candidate_from_agent:
         summary = agent_summary(work_dir)
@@ -277,25 +371,40 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             )
         if not summary.get("candidate_sha256"):
             raise SystemExit("agent report lacks the submitted IR hash; run `aof edit` again")
+        stage = summary.get("stage") or stage
+        input_name = agent.STAGE_INPUTS[stage]
+        original = work_dir / "inputs" / input_name
         source = work_dir / "agent" / "candidate.mlir"
     else:
+        # the baseline binary always comes from the captured bishengir-compile route
         source = original
 
     ir = source.read_bytes()
     ir_sha256 = hashlib.sha256(ir).hexdigest()
     if summary is not None and ir_sha256 != summary["candidate_sha256"]:
         raise SystemExit("candidate.mlir differs from the submitted IR hash; restore the submitted file or run `aof edit` again")
-    diff = agent.ir_diff(original.read_bytes(), ir) if summary is not None else ""
+    diff = agent.ir_diff(original.read_bytes(), ir, input_name=original.name) if summary is not None else ""
 
     limits = default_limits()
-    command = capture_.compiler_cmd
+    hivm_route = args.candidate_from_agent and stage == "hivm"
+    if hivm_route:
+        command = store.read_any("prepare/hivmc-command")
+        input_name = roundtrip.HIVM_MODULE_NAME
+        extra_path = Path(command[0]).parent
+        captured_command = command
+    else:
+        command = capture_.compiler_cmd
+        input_name = source.name
+        extra_path = None
+        captured_command = capture_.compiler_cmd
     if binding:
         command = triton_archive.relocate_command(command, recorded_root, work_dir)
         if not Path(command[0]).is_file():
             command[0] = shutil.which(Path(command[0]).name) or command[0]
     compilation = roundtrip.compile_ir(
-        command, ir, work_dir / "artifacts", input_name=source.name,
-        timeout_s=limits.compile_timeout_s, prefix=f"{variant}-", captured_command=capture_.compiler_cmd,
+        command, ir, work_dir / "artifacts", input_name=input_name,
+        timeout_s=limits.compile_timeout_s, prefix=f"{variant}-",
+        captured_command=captured_command, extra_path=extra_path,
     )
     compile_input = compilation.input_mlir
     artifacts_dir = compile_input.parent
@@ -304,6 +413,13 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     binary = compilation.binary
     prefix = f"evaluate/{variant}"
     report_path = work_dir / f"report-{variant}.md"
+    stage_info = None
+    if hivm_route:
+        try:
+            identity = store.read_any("prepare/hivmc-identity")
+        except KeyError:
+            identity = None
+        stage_info = {"stage": "hivm", "command": captured_command, "identity": identity}
     tx.file(f"{prefix}/input.mlir", compile_input)
     for log in ("compile.stderr.txt", "compile.stdout.txt"):
         tx.file(f"{prefix}/{log}", artifacts_dir / log)
@@ -314,7 +430,7 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             "report": f"{prefix}/report.md",
             "input_sha256": ir_sha256,
             "command": patched,
-            "capture_command": capture_.compiler_cmd,
+            "capture_command": captured_command,
             "agent": summary,
         })
         for artifact in ("kernel.o", "stock.npubin", "stock-run", "validation"):
@@ -379,14 +495,15 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     versions = toolchain_versions()
     write_report(
         report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
-        compile_duration, injection, validation, stock_run, validation_run, summary, diff, capture_.compiler_cmd,
+        compile_duration, injection, validation, stock_run, validation_run, summary, diff, captured_command,
+        stage_info=stage_info,
     )
     print(f"[aof] verdict: {validation.verdict}")
     print(f"[aof] report: {report_path}")
     tx.put("case", case_meta)
     tx.put(f"{prefix}/result", {
         "verdict": validation.verdict, "checks": validation.details, "toolchain": versions,
-        "input_sha256": ir_sha256, "command": patched, "capture_command": capture_.compiler_cmd,
+        "input_sha256": ir_sha256, "command": patched, "capture_command": captured_command,
         "npubin_path": str(injection.npubin) if injection else None, "agent": summary,
     })
     tx.file(f"{prefix}/kernel.o", binary)
@@ -406,9 +523,91 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     return 0 if validation.verdict == "PASS" else 1
 
 
+def do_stage(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    case_path = work_dir / "case.json"
+    case_meta = json.loads(case_path.read_text())
+    stages = case_meta.get("stages") or ["ttadapter"]
+    stage = case_meta["stage"] if "stage" in case_meta else "ttadapter"
+    if not args.finish:
+        print(f"[aof] declared stages: {' -> '.join(stages)}")
+        print(f"[aof] active stage: {stage or 'pipeline finished'}")
+        print(f"[aof] finished stages: {case_meta.get('stage_done') or []}")
+        return 0
+    if stage is None:
+        raise SystemExit("the stage pipeline is already finished")
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); stage pipeline unavailable")
+    index = stages.index(stage)
+    nxt = stages[index + 1] if index + 1 < len(stages) else None
+    captured_command = store.read_any("prepare/command")
+    with store.transaction(f"stage/{nxt or 'done'}", carry=CARRY_EDIT) as tx:
+        if stage == "ttadapter" and nxt == "hivm":
+            _refresh_hivm_module(work_dir, store, tx, captured_command)
+        case_meta["stage_done"] = case_meta.get("stage_done", []) + [stage]
+        case_meta["stage"] = nxt
+        tx.put("case", case_meta)
+        case_path.write_text(json.dumps(case_meta, indent=1))
+    print(f"[aof] stage/{nxt or 'done'} checkpoint: {tx.checkpoint.id}")
+    if nxt:
+        print(f"[aof] stage {stage!r} finished; active stage is now {nxt!r} "
+              f"(editing {agent.STAGE_INPUTS[nxt]} only)")
+    else:
+        print(f"[aof] stage {stage!r} finished; the pipeline is complete (editing closed)")
+    cleanup_work_dir(work_dir)
+    return 0
+
+
+def _refresh_hivm_module(work_dir: Path, store: CheckpointStore, tx: Transaction,
+                         captured_command: list[str]):
+    """Lower the finished ttadapter-stage IR to the HIVM handoff module."""
+    summary = agent_summary(work_dir)
+    if summary is not None and summary.get("has_candidate"):
+        source = work_dir / "agent" / "candidate.mlir"
+        provenance = f"agent candidate {summary['candidate_sha256'][:16]}…"
+    else:
+        source = work_dir / "inputs" / "kernel.ttadapter.mlir"
+        provenance = "unedited ttadapter input"
+    command = list(captured_command)
+    if (work_dir / "continuation.json").is_file():
+        binding = json.loads((work_dir / "continuation.json").read_text())
+        command = triton_archive.relocate_command(command, Path(binding["recorded_root"]), work_dir)
+        if not Path(command[0]).is_file():
+            command[0] = shutil.which(Path(command[0]).name) or command[0]
+    print(f"[aof]   lowering {provenance} to the HIVM handoff module")
+    result = roundtrip.compile_ir(
+        command, source.read_bytes(), work_dir / "artifacts",
+        input_name="kernel.ttadapter.mlir", prefix="hivm-refresh-",
+        timeout_s=COMPILE_TIMEOUT_S, captured_command=captured_command,
+    )
+    if result.error:
+        raise SystemExit(f"hivm refresh compile failed: {result.error}; "
+                         f"see {result.input_mlir.parent / 'compile.stderr.txt'}")
+    # the captured --save-temps value is the bishengir-<rand> dir itself, so the
+    # refreshed module may sit directly in the patched save-temps dir or a subdir
+    modules = list((result.input_mlir.parent / "save-temps").rglob(roundtrip.HIVM_MODULE_NAME))
+    if len(modules) != 1:
+        raise SystemExit(f"refresh produced {len(modules)} handoff modules; expected exactly one")
+    problem = roundtrip.hivm_module_problem(modules[0].read_text(errors="replace"))
+    if problem:
+        raise SystemExit(f"refreshed handoff module rejected: {problem}")
+    hivm_input = work_dir / "inputs" / roundtrip.HIVM_MODULE_NAME
+    shutil.copy2(modules[0], hivm_input)
+    module_sha = hashlib.sha256(hivm_input.read_bytes()).hexdigest()
+    tx.file("inputs/module.hivm.opt.mlir", hivm_input)
+    tx.put("stage/hivm-refresh", {
+        "provenance": provenance,
+        "module_sha256": module_sha,
+        "command": result.patched_cmd,
+        "captured_command": captured_command,
+    })
+    print(f"[aof]   handoff module: {hivm_input} (sha {module_sha[:16]}…)")
+
+
 def write_report(
     report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
     compile_duration, injection, validation, stock_run, validation_run, agent_summary_, diff, compiler_cmd,
+    stage_info=None,
 ):
     kernel_name = case_meta["kernel_name"]
     lines = [
@@ -416,6 +615,7 @@ def write_report(
         "",
         f"- user file: `{case_meta['user_file']}`",
         f"- kernel: `{kernel_name}`",
+        f"- stage: {stage_info['stage'] if stage_info else 'ttadapter'}",
         f"- generated: {datetime.now().isoformat(timespec='seconds')}",
         f"- triton: `{versions.get('triton', 'unknown')}` "
         f"torch: `{versions.get('torch', 'unknown')}` "
@@ -429,12 +629,11 @@ def write_report(
         shlex.join(compiler_cmd),
         "```",
         "",
-        f"- compiled binary: `{binary}` ({binary.stat().st_size} bytes, "
-        f"sha256 `{roundtrip.sha256_of(binary)[:16]}…`, duration {compile_duration:.1f}s)",
-        "",
-        "## Injection",
-        "",
     ]
+    if stage_info and stage_info.get("identity"):
+        identity = stage_info["identity"]
+        lines.append(f"- hivm-identity: {identity.get('status', 'unknown')} `{identity.get('sha256', '')}`")
+        lines.append("")
     if injection:
         lines += [
             f"- cache npubin: `{injection.npubin}`",
@@ -530,10 +729,14 @@ def main(argv=None):
     store = CheckpointStore(args.work_dir / "checkpoints.sqlite3")
     if args.command == "inspect":
         return do_inspect(store, args.checkpoint)
+    if args.command == "stage":
+        return do_stage(args, store)
     if args.command in ("prepare", "roundtrip"):
         with store.transaction("prepare", fresh=True) as tx:
-            do_prepare(args, args.work_dir, tx)
+            status = do_prepare(args, args.work_dir, tx)
         print(f"[aof] prepare checkpoint: {tx.checkpoint.id}")
+        if status != 0:
+            return status  # keep partial artifacts inspectable; no cleanup
         if args.command == "prepare":
             cleanup_work_dir(args.work_dir)
             return 0

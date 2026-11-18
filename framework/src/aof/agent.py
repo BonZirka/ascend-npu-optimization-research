@@ -11,11 +11,25 @@ from datetime import datetime
 from difflib import unified_diff
 from pathlib import Path
 
+from .roundtrip import HIVM_CAPTURE_POINT, HIVM_MODULE_NAME
+
 STARTER_PROMPT = """Inspect `candidate.mlir` and find one change you expect would reduce the work required to execute this kernel on the supplied target. Choose the region and the transformation yourself. Any kind of rewrite is eligible if you can explain its benefit and preserve the kernel's behavior for the stated contract.
 
 Apply the change directly to `candidate.mlir`. Preserve the entry interface, observable memory effects and synchronization semantics. In your response, identify the changed function or operations, the work you expect to save, and what facts make the rewrite valid. If those facts depend on an assumption, point to its source in the IR, the case contract or the dialect reference.
 
 If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
+
+HIVM_STARTER_PROMPT = """Inspect `candidate.mlir` and find one change you expect would reduce the work required to execute this kernel on the supplied target. Choose the region and the transformation yourself. Any kind of rewrite is eligible if you can explain its benefit and preserve the kernel's behavior for the stated contract.
+
+This module is post-optimization HIVM IR captured at the handoff point between the Triton/Ascend optimizer and the binary generator. Dialect lowering to LLVM and bisheng codegen are the only steps after it, so whatever you write here is compiled verbatim.
+
+Preserve the module contract: module attributes (hacc.target, the dlti target-system spec, hivm.module_core_type, hivm.mix_aiv_bitcode / hivm.mix_aic_bitcode), function signatures, hivm.address_space memref types, hivm.vector_function / no_inline / hivm.func_core_type function attributes, hivm.vf_mode and hir scope operations. Hard rules: no scf.* operation may appear after your edit (illegal in the lowering); never change memref shapes or strides (buffer placement and offsets are already assigned); never remove or reorder synchronization operations (barrier/fence pairing must be kept).
+
+Classes of legal edits, described by their legality rather than as hints: operations with no users, duplicated computations, redundant copies or fills of already-initialized buffers, constants that can fold. hivmc errors you receive are legalization or link errors; a clean run produces kernel.o. In your response, identify the changed function or operations, the work you expect to save, and what facts make the rewrite valid. If those facts depend on an assumption, point to its source in the IR, the case contract or the dialect reference.
+
+If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
+
+STAGE_INPUTS = {"ttadapter": "kernel.ttadapter.mlir", "hivm": HIVM_MODULE_NAME}
 
 SYSTEM_PROMPT = """You are an MLIR editing agent working on one captured kernel module for an Ascend NPU target. Your writable directory contains `candidate.mlir`, an exact copy of the captured module. The original captured module is kept outside your writable directory and must not be assumed modifiable. Use the supplied tools to inspect and edit the working copy. You may inspect the module and revise your working copy several times before submitting one candidate. You must end the session by calling the `finish` tool exactly once: with `proposal: true` after applying an edit you can justify, or with `proposal: false` (no_proposal) leaving the file as supplied."""
 
@@ -197,22 +211,24 @@ def _constrained_write(agent: AgentDir, args: dict) -> str:
     return "OK: candidate.mlir updated"
 
 
-def prepare_agent_dir(work_dir: Path, capture_meta: dict) -> Path:
+def prepare_agent_dir(work_dir: Path, capture_meta: dict, *, stage: str = "ttadapter") -> Path:
     agent_dir = work_dir / "agent"
     agent_dir.mkdir(exist_ok=True)
     (agent_dir / "agent-report.json").unlink(missing_ok=True)
-    shutil.copy2(work_dir / "inputs" / "kernel.ttadapter.mlir", agent_dir / "candidate.mlir")
+    shutil.copy2(work_dir / "inputs" / STAGE_INPUTS[stage], agent_dir / "candidate.mlir")
 
     module_text = (agent_dir / "candidate.mlir").read_text()
     ops = sorted(set(OP_RE.findall(module_text)))
     by_dialect: dict[str, list[str]] = {}
     for op in ops:
         by_dialect.setdefault(op.split(".", 1)[0], []).append(op)
+    capture_point = HIVM_CAPTURE_POINT if stage == "hivm" else capture_meta["capture_point"]
     lines = [
         "# Dialect references for this case",
         "",
         f"- compiler build: `{capture_meta['compiler_version']}`",
-        f"- capture point: {capture_meta['capture_point']}",
+        f"- stage: {stage}",
+        f"- capture point: {capture_point}",
         "- operations present in this module, grouped by dialect:",
     ]
     for dialect, names in sorted(by_dialect.items()):
@@ -239,10 +255,13 @@ def run_edit_session(
     limits: Limits,
     capture_meta: dict,
     compile_check=None,
+    *,
+    stage: str = "ttadapter",
 ) -> SessionRecord:
-    agent_dir = prepare_agent_dir(work_dir, capture_meta)
+    agent_dir = prepare_agent_dir(work_dir, capture_meta, stage=stage)
     agent = AgentDir(agent_dir)
     record = SessionRecord(model=client.model, limits=limits.as_dict())
+    input_name = STAGE_INPUTS[stage]
 
     original_bytes = (agent_dir / "candidate.mlir").read_bytes()
     transcript_path = agent_dir / "transcript.jsonl"
@@ -253,6 +272,7 @@ def run_edit_session(
         transcript.write(json.dumps(entry) + "\n")
         transcript.flush()
 
+    starter = HIVM_STARTER_PROMPT if stage == "hivm" else STARTER_PROMPT
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
@@ -265,7 +285,7 @@ def run_edit_session(
                 "this kernel compares its outputs against a reference implementation and "
                 "exits nonzero on any mismatch; your edit must preserve the entry "
                 "interface, observable memory effects and synchronization semantics.\n\n"
-                + STARTER_PROMPT
+                + starter
             ),
         },
     ]
@@ -362,7 +382,7 @@ def run_edit_session(
     elif record.failure is None:
         record.failure = "session ended without finish"
 
-    (agent_dir / "changes.diff").write_text(ir_diff(original_bytes, candidate_bytes))
+    (agent_dir / "changes.diff").write_text(ir_diff(original_bytes, candidate_bytes, input_name=input_name))
     has_candidate = bool(
         record.proposal and record.file_changed and not record.failure
         and (not record.compile_attempts or record.compile_attempts[-1]["ok"])
@@ -370,6 +390,7 @@ def run_edit_session(
 
     summary = {
         "model": record.model,
+        "stage": stage,
         "provider_limits": record.limits,
         "turns_used": record.turns_used,
         "tool_calls": record.tool_calls,
@@ -392,11 +413,11 @@ def run_edit_session(
     return record
 
 
-def ir_diff(original: bytes, candidate: bytes) -> str:
+def ir_diff(original: bytes, candidate: bytes, *, input_name: str = "kernel.ttadapter.mlir") -> str:
     lines = unified_diff(
         original.decode(errors="replace").splitlines(),
         candidate.decode(errors="replace").splitlines(),
-        fromfile="original/kernel.ttadapter.mlir",
+        fromfile=f"original/{input_name}",
         tofile="agent/candidate.mlir",
         lineterm="",
     )

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,22 @@ from tempfile import mkdtemp
 CMD_LINE_RE = re.compile(r"^\[DEBUG\] cmd[_ ]list: (.+)$")
 DUMP_LINE_RE = re.compile(r"^Dumping intermediate results to (\S+)")
 COMPILER_NAMES = ("bishengir-compile", "hivmc")
+HIVM_MODULE_NAME = "module.hivm.opt.mlir"
+HIVM_CAPTURE_POINT = (
+    "complete compilation input of the recorded hivmc invocation (module.hivm.opt.mlir, "
+    "the post-optimization HIVM handoff module; the only steps after it are dialect "
+    "lowering to LLVM and bisheng codegen, so edits are compiled verbatim)"
+)
+
+HIVMC_PASSTHROUGH = (
+    "--target=",
+    "--enable-triton-kernel-compile=",
+    "--append-bisheng-options=",
+    "--link-aicore-bitcode=",
+    "--enable-sanitizer",
+    "--enable-debug-info",
+    "--enable-debug-variables",
+)
 
 
 @dataclass
@@ -200,6 +217,7 @@ def compile_ir(
     timeout_s: int = 1800,
     prefix: str = "compile-",
     captured_command: list[str] | None = None,
+    extra_path: Path | None = None,
 ) -> RecompileResult:
     """Compile an IR snapshot and retain the command and logs for this attempt."""
     artifacts_root.mkdir(parents=True, exist_ok=True)
@@ -212,11 +230,16 @@ def compile_ir(
     (artifacts_dir / "cmd.original.txt").write_text(shlex.join(captured_command or command) + "\n")
     (artifacts_dir / "cmd.patched.txt").write_text(shlex.join(patched) + "\n")
 
+    env = None
+    if extra_path is not None:
+        env = os.environ.copy()
+        env["PATH"] = str(extra_path) + os.pathsep + env["PATH"]
+
     error = None
     returncode = None
     started = time.monotonic()
     try:
-        proc = subprocess.run(patched, capture_output=True, text=True, timeout=timeout_s)
+        proc = subprocess.run(patched, capture_output=True, text=True, timeout=timeout_s, env=env)
         stdout, stderr, returncode = proc.stdout, proc.stderr, proc.returncode
         if returncode != 0:
             error = f"compiler failed with exit {returncode}"
@@ -234,6 +257,69 @@ def compile_ir(
     (artifacts_dir / "compile.stderr.txt").write_text(stderr)
     return RecompileResult(patched, output_obj if error is None else None, stdout, stderr,
                            returncode, duration, input_mlir, error)
+
+
+def find_hivm_modules(dump_root: Path) -> list[Path]:
+    """Locate save-temps handoff modules: <dump>/<hash>/bishengir-<rand>/module.hivm.opt.mlir."""
+    return sorted(dump_root.glob(f"*/bishengir-*/{HIVM_MODULE_NAME}"))
+
+
+def hivm_module_problem(text: str) -> str | None:
+    """Reject handoff modules that indicate the save-temps layout changed upstream."""
+    if "hivm.module_core_type" not in text:
+        return "handoff module lacks the hivm.module_core_type attribute"
+    if re.search(r"^\s*scf\.", text, re.MULTILINE):
+        return "handoff module contains scf operations (pre-optimization capture?)"
+    return None
+
+
+def build_hivmc_command(captured_cmd: list[str], module_path: Path, output_path: Path) -> list[str]:
+    """Derive the hivmc argv from the captured bishengir-compile command.
+
+    hivmc has its own option registry; unknown bishengir-compile flags are a hard
+    CLI error, so only the allowlisted subset survives (see HIVMC_PASSTHROUGH).
+    The hivmc binary shares bishengir/bin/ with the captured compiler.
+    """
+    argv = [str(Path(captured_cmd[0]).parent / "hivmc"), str(module_path)]
+    for arg in captured_cmd[2:]:
+        if any(arg.startswith(prefix) for prefix in HIVMC_PASSTHROUGH):
+            argv.append(arg)
+    argv += ["-o", str(output_path)]
+    return argv
+
+
+def hivmc_identity_check(
+    hivmc_cmd: list[str], module_bytes: bytes, stock_sha256: str,
+    artifacts_dir: Path, timeout_s: int = 600,
+) -> tuple[str, str | None, str]:
+    """Compile the unedited handoff module and compare the sha with the stock npubin.
+
+    Returns (status, error, log) with status in {"ok", "mismatch", "failed"};
+    error is None only for "ok".
+    """
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    module = artifacts_dir / HIVM_MODULE_NAME
+    module.write_bytes(module_bytes)
+    output = artifacts_dir / "identity-check.o"
+    cmd = list(hivmc_cmd)
+    cmd[1] = str(module)
+    cmd[cmd.index("-o") + 1] = str(output)
+    env = os.environ.copy()
+    env["PATH"] = str(Path(cmd[0]).parent) + os.pathsep + env["PATH"]
+    try:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        return "failed", f"hivmc identity compile timed out after {timeout_s}s", ""
+    except OSError as exc:
+        return "failed", f"could not execute hivmc: {exc}", ""
+    log = ((proc.stderr or "") + (proc.stdout or ""))[-4000:]
+    if proc.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+        return "failed", f"hivmc identity compile failed (exit {proc.returncode})", log
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    output.unlink(missing_ok=True)
+    if digest != stock_sha256:
+        return "mismatch", f"hivmc output sha256 {digest} != stock npubin {stock_sha256}", log
+    return "ok", None, log
 
 
 def recompile(capture_: Capture, work_dir: Path, timeout_s: int = 1800) -> RecompileResult:

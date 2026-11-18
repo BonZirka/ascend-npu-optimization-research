@@ -87,10 +87,6 @@ print('ran:', slot.read_bytes().decode())
                 shutil.move(str(original), str(moved))
                 original = moved
                 cli.main(["pack", str(original), str(first), "--fixture-root", str(fixtures)])
-                records_only = root / "store.aof"
-                cli.main(["pack", str(original), str(records_only), "--store-only"])
-                with ZipFile(records_only) as contents:
-                    self.assertEqual(set(contents.namelist()), {"manifest.json", "checkpoints.sqlite3"})
                 shutil.rmtree(original)
                 shutil.rmtree(fixtures)
                 cli.main(["unpack", str(first), str(editor)])
@@ -106,7 +102,14 @@ print('ran:', slot.read_bytes().decode())
                 cli.main(["unpack", str(second), str(npu)])
                 self.assertEqual(cli.main(["evaluate", str(npu), "--candidate-from-agent"]), 0)
                 store = CheckpointStore(npu / "checkpoints.sqlite3")
-                self.assertEqual([c.label for c in store.history()], ["prepare", "edit", "evaluate/candidate"])
+                self.assertEqual([c.label for c in store.history()],
+                                 ["prepare", "edit", "evaluate/candidate"])
+                self.assertIsNone(store.history()[0].parent)
+                self.assertEqual(store.history()[1].parent, 1)
+                self.assertEqual(store.read(1, "prepare/kernel.npubin"), b"@demo")
+                self.assertNotIn("run-baseline/stdout.txt", store.keys(2))
+                self.assertNotIn("agent/transcript.jsonl", store.keys(1))
+                self.assertIn("run-baseline/stdout.txt", store.keys(3))
                 self.assertEqual(store.read(3, "evaluate/candidate/kernel.o"), b"@demo optimized")
                 self.assertEqual(store.read(3, "evaluate/candidate/result")["verdict"], "PASS")
                 candidate_key = "evaluate/candidate"
@@ -121,7 +124,7 @@ print('ran:', slot.read_bytes().decode())
                 self.assertEqual(candidate_slot.parent.name, "aaa-local")
                 self.assertEqual(baseline_slot.parent.name, "aaa-local")
                 self.assertNotEqual(candidate_slot, baseline_slot)
-                self.assertEqual((npu / "cache/key/demo.npubin").read_bytes(), b"@demo")
+                self.assertFalse((npu / "cache").exists())
 
                 compiler.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit('compile rejected')\n")
                 self.assertEqual(cli.main(["evaluate", str(npu), "--candidate-from-agent"]), 1)
@@ -150,6 +153,88 @@ print('ran:', slot.read_bytes().decode())
                 cli.main(["pack", str(npu), str(legacy_archive)])
                 cli.main(["unpack", str(legacy_archive), str(legacy_restore)])
                 self.assertFalse((legacy_restore / "report-candidate.md").exists())
+
+    def _fake_toolchain(self, root: Path) -> Path:
+        tools = root / "tools"
+        tools.mkdir()
+        compiler = tools / "bishengir-compile"
+        compiler.write_text("""#!/usr/bin/env python3
+import pathlib, sys
+if sys.argv[1] == '--version': print('stand-in compiler')
+else: pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes())
+""")
+        compiler.chmod(0o755)
+        return tools
+
+    _MINIMAL_FIXTURE = """import os, json, shutil
+from pathlib import Path
+key = 'aaa-local' if Path('continuation.json').is_file() else 'key'
+slot = Path(os.environ['TRITON_CACHE_DIR']) / key / 'demo.npubin'
+group = slot.with_name('__grp__demo.json')
+if not slot.is_file():
+    ir = Path(os.environ['TRITON_DUMP_DIR']) / key / 'kernel.ttadapter.mlir'
+    ir.parent.mkdir(parents=True)
+    ir.write_bytes(b'@demo')
+    slot.parent.mkdir(parents=True)
+    slot.write_bytes(b'@demo')
+    group.write_text(json.dumps({'child_paths': {'demo': str(slot)}}))
+    print('[DEBUG] cmd_list:', shutil.which('bishengir-compile'), ir, '-o', ir.with_suffix('.o'))
+assert Path(json.loads(group.read_text())['child_paths']['demo']) == slot
+assert b'@demo' in slot.read_bytes()
+print('ran:', slot.read_bytes().decode())
+"""
+
+    def _prepare_minimal(self, root: Path) -> Path:
+        tools = self._fake_toolchain(root)
+        fixture = root / "launch.py"
+        fixture.write_text(self._MINIMAL_FIXTURE)
+        work = root / "work"
+        with patch.dict(os.environ, {"PATH": str(tools) + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual(cli.main(["prepare", str(fixture), "--kernel", "demo",
+                                       "--work-dir", str(work)]), 0)
+        return work
+
+    def test_unpack_selects_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare_minimal(root)
+            store = CheckpointStore(work / "checkpoints.sqlite3")
+            with store.transaction("analyze", carry=("case",)) as extra:
+                extra.put("median", 27.5)
+            archive = root / "work.aof"
+            cli.main(["pack", str(work), str(archive)])
+
+            first = root / "only-prepare"
+            cli.main(["unpack", str(archive), str(first), "--checkpoint", "1"])
+            self.assertTrue((first / "inputs/kernel.ttadapter.mlir").is_file())
+            self.assertFalse((first / "median.json").exists())
+            self.assertFalse((first / "cache").exists())
+
+            latest = root / "latest"
+            cli.main(["unpack", str(archive), str(latest)])
+            self.assertEqual(CheckpointStore(latest / "checkpoints.sqlite3").read(2, "median"), 27.5)
+            self.assertFalse((latest / "inputs").exists())
+
+    def test_unpack_every_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare_minimal(root)
+            store = CheckpointStore(work / "checkpoints.sqlite3")
+            with store.transaction("analyze", carry=("case",)) as extra:
+                extra.put("median", 27.5)
+            archive = root / "work.aof"
+            cli.main(["pack", str(work), str(archive)])
+
+            everything = root / "all"
+            cli.main(["unpack", str(archive), str(everything), "--all"])
+            self.assertEqual(sorted(p.name for p in (everything / "checkpoints").iterdir()),
+                             ["0001-prepare", "0002-analyze"])
+            prepare = everything / "checkpoints/0001-prepare"
+            self.assertTrue((prepare / "inputs/kernel.ttadapter.mlir").is_file())
+            self.assertFalse((prepare / "median.json").exists())
+            analyze = everything / "checkpoints/0002-analyze"
+            self.assertTrue((analyze / "case.json").is_file())
+            self.assertTrue((everything / "checkpoints.sqlite3").is_file())
 
     def test_invalid_archive_leaves_destination_unpublished(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,4 +1,4 @@
-"""Portable checkpoint histories with optional runtime-specific working files."""
+"""Portable experiment snapshots: full checkpoint history plus runtime bindings."""
 import json
 import shutil
 import sqlite3
@@ -16,10 +16,9 @@ FORMAT = "ascend-optimization-finder"
 
 class ArchiveRuntime(Protocol):
     name: str
-    directories: tuple[str, ...]
 
-    def applies(self, work: Path, store: CheckpointStore, revision: int) -> bool: ...
-    def pack(self, archive: ZipFile, work: Path, output: Path, store: CheckpointStore, revision: int) -> dict: ...
+    def applies(self, store: CheckpointStore, revision: int) -> bool: ...
+    def pack(self, archive: ZipFile, work: Path, store: CheckpointStore, revision: int) -> dict: ...
     def restore(self, stage: Path, dest: Path, store: CheckpointStore, revision: int, bindings: dict) -> None: ...
 
 
@@ -31,7 +30,26 @@ def safe_name(name):
     return path
 
 
-def pack(work, output, *, runtime: ArchiveRuntime | None = None):
+def materialize(store: CheckpointStore, revision: int, dest: Path):
+    """Write a checkpoint's file entries and case.json (when present) into dest."""
+    dest.mkdir(parents=True, exist_ok=True)
+    if "case" in store.keys(revision):
+        (dest / "case.json").write_text(json.dumps(store.read(revision, "case"), indent=1))
+    for key in store.keys(revision):
+        value = store.read(revision, key)
+        if isinstance(value, bytes):
+            out = dest / safe_name(key)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(value)
+
+
+def _snapshot(db_path: Path, dest: Path):
+    """Consistent copy of the whole checkpoint database."""
+    with closing(sqlite3.connect(db_path)) as src, closing(sqlite3.connect(dest)) as dst:
+        src.backup(dst)
+
+
+def pack(work, output, fixture_root=None, *, runtimes: tuple = ()):
     work, output = work.resolve(), output.resolve()
     if output.suffix != ".aof":
         raise ValueError("use the .aof extension for the archive")
@@ -39,28 +57,34 @@ def pack(work, output, *, runtime: ArchiveRuntime | None = None):
     if not database.is_file():
         raise ValueError("work directory has no checkpoints.sqlite3")
     with TemporaryDirectory(dir=output.parent) as tmp, closing(sqlite3.connect(database)) as lock:
-        # Phase writers acquire this lock before changing loose runtime files.
         lock.execute("BEGIN IMMEDIATE")
         snapshot = Path(tmp) / DATABASE
-        with closing(sqlite3.connect(database)) as src, closing(sqlite3.connect(snapshot)) as dst:
-            src.backup(dst)
+        _snapshot(database, snapshot)
         store = CheckpointStore(snapshot)
         history = store.history()
         if not history:
             raise ValueError("archive requires at least one committed checkpoint")
         revision = history[-1].id
-        manifest = dict(format=FORMAT, version=2, checkpoint=revision, runtime=None)
+        runtime = None
+        for runtime_cls in runtimes:
+            candidate = runtime_cls(fixture_root=fixture_root)
+            if candidate.applies(store, revision):
+                runtime = candidate
+                break
+        manifest = dict(format=FORMAT, version=3, checkpoint=revision,
+                        runtime=runtime.name if runtime else None)
         result = Path(tmp) / "transfer.zip"
         with ZipFile(result, "w", compression=ZIP_DEFLATED) as archive:
             archive.write(snapshot, DATABASE)
-            if runtime is not None and runtime.applies(work, store, revision):
-                manifest["runtime"] = runtime.name
-                manifest["bindings"] = runtime.pack(archive, work, output, store, revision)
+            if runtime is not None:
+                manifest["bindings"] = runtime.pack(archive, work, store, revision)
             archive.writestr("manifest.json", json.dumps(manifest, indent=2))
         result.replace(output)
 
 
-def unpack(source, dest, *, runtimes: tuple[ArchiveRuntime, ...] = ()):
+def unpack(source, dest, *, checkpoint=None, everything=False, runtimes: tuple = ()):
+    if everything and checkpoint is not None:
+        raise ValueError("--all and --checkpoint are mutually exclusive")
     dest = dest.parent.resolve() / dest.name
     if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
         raise ValueError(f"destination must be new or empty: {dest}")
@@ -76,9 +100,9 @@ def unpack(source, dest, *, runtimes: tuple[ArchiveRuntime, ...] = ()):
         if not {"manifest.json", DATABASE}.issubset(archive.namelist()):
             raise ValueError("missing archive manifest or checkpoint database")
         manifest = json.loads(archive.read("manifest.json"))
-        if manifest.get("format") != FORMAT or manifest.get("version") != 2:
+        if manifest.get("format") != FORMAT or manifest.get("version") != 3:
             raise ValueError("unsupported AOF archive format or version")
-        name, bindings = manifest["runtime"], manifest.get("bindings", {})
+        name = manifest["runtime"]
         runtime = next((r for r in runtimes if r.name == name), None)
         if name is not None and runtime is None:
             raise ValueError(f"unsupported archive runtime: {name!r}")
@@ -95,10 +119,20 @@ def unpack(source, dest, *, runtimes: tuple[ArchiveRuntime, ...] = ()):
             if info.external_attr >> 16 & 0o111:
                 out.chmod(out.stat().st_mode | 0o100)
         store = CheckpointStore(stage / DATABASE)
-        revision = manifest["checkpoint"]
         history = store.history()
-        if not history or history[-1].id != revision:
-            raise ValueError("manifest checkpoint disagrees with database")
+        if not history:
+            raise ValueError("archive contains no checkpoints")
+        if everything:
+            for entry in history:
+                label = entry.label.replace("/", "-")
+                materialize(store, entry.id, stage / "checkpoints" / f"{entry.id:04d}-{label}")
+            stage.replace(dest)
+            return
+        revision = checkpoint if checkpoint is not None else manifest["checkpoint"]
+        if revision not in {entry.id for entry in history}:
+            raise ValueError(f"checkpoint {revision} is not in the archive")
         if runtime is not None:
-            runtime.restore(stage, dest, store, revision, bindings)
+            runtime().restore(stage, dest, store, revision, manifest.get("bindings", {}))
+        else:
+            materialize(store, revision, stage)
         stage.replace(dest)

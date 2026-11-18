@@ -62,15 +62,17 @@ def parse_args(argv=None):
     p_eval.add_argument("--candidate-from-agent", action="store_true")
     p_eval.add_argument("--force", action="store_true")
 
-    p_pack = sub.add_parser("pack", help="export a checkpoint history as a portable .aof ZIP")
+    p_pack = sub.add_parser("pack", help="export the latest checkpoint as a portable .aof ZIP")
     p_pack.add_argument("work_dir", type=Path)
     p_pack.add_argument("archive", type=Path)
-    content = p_pack.add_mutually_exclusive_group()
-    content.add_argument("--fixture-root", type=Path, help="include this fixture tree and its local dependencies")
-    content.add_argument("--store-only", action="store_true", help="transfer only the committed records and artifacts")
+    p_pack.add_argument("--fixture-root", type=Path, help="include this fixture tree and its local dependencies")
     p_unpack = sub.add_parser("unpack", help="restore an .aof experiment into a new or empty directory")
     p_unpack.add_argument("archive", type=Path)
     p_unpack.add_argument("work_dir", type=Path)
+    p_unpack.add_argument("--checkpoint", type=int, default=None,
+                          help="materialize this checkpoint instead of the latest")
+    p_unpack.add_argument("--all", action="store_true",
+                          help="materialize every checkpoint into checkpoints/<id>-<label>/")
 
     p_inspect = sub.add_parser("inspect", help="show checkpoint history and changes against a parent")
     p_inspect.add_argument("work_dir", type=Path)
@@ -193,6 +195,9 @@ def do_prepare(args, work_dir: Path, tx: Transaction):
     tx.file("prepare/kernel.npubin", capture_.npubin)
     for name in ("stdout.txt", "stderr.txt", "exit.txt"):
         tx.file(f"run-baseline/{name}", work_dir / "run-baseline" / name)
+    hivm_modules = sorted((work_dir / "dump").glob("*/bishengir-*/module.hivm.opt.mlir"))
+    if hivm_modules:
+        tx.file("prepare/module.hivm.opt.mlir", hivm_modules[-1])
 
 
 def agent_summary(work_dir: Path) -> dict | None:
@@ -242,12 +247,16 @@ def do_edit(args, tx: Transaction) -> int:
     return 1 if record.failure or record.inconsistencies else 0
 
 
-def do_evaluate(args, tx: Transaction) -> int:
+def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
     kernel_name = case_meta["kernel_name"]
 
-    baseline_stdout = (work_dir / "run-baseline" / "stdout.txt").read_text()
+    baseline_path = work_dir / "run-baseline" / "stdout.txt"
+    if baseline_path.is_file():
+        baseline_stdout = baseline_path.read_text()
+    else:
+        baseline_stdout = store.read_any("run-baseline/stdout.txt").decode()
     binding_file = work_dir / "continuation.json"
     binding = json.loads(binding_file.read_text()) if binding_file.exists() else {}
     recorded_root = Path(binding.get("recorded_root") or case_meta.get("work_root") or work_dir)
@@ -355,6 +364,7 @@ def do_evaluate(args, tx: Transaction) -> int:
         if npubin is None:
             raise RuntimeError(f"stock fixture produced no cache entry for kernel {kernel_name!r}")
     except RuntimeError as error:
+        print(f"[aof] {error}")
         validation = roundtrip.Validation("FAIL", {"reason": str(error)})
     else:
         injection = roundtrip.inject(npubin, binary)
@@ -508,10 +518,11 @@ def main(argv=None):
     args = parse_args(argv)
     if args.command in ("pack", "unpack"):
         if args.command == "pack":
-            archive.pack(args.work_dir, args.archive, args.fixture_root, store_only=args.store_only)
+            archive.pack(args.work_dir, args.archive, args.fixture_root)
             print(f"[aof] archive: {args.archive}")
         else:
-            archive.unpack(args.archive, args.work_dir)
+            archive.unpack(args.archive, args.work_dir,
+                           checkpoint=args.checkpoint, everything=args.all)
             print(f"[aof] restored work directory: {args.work_dir}")
         return 0
     if args.command in ("prepare", "roundtrip"):
@@ -524,17 +535,48 @@ def main(argv=None):
             do_prepare(args, args.work_dir, tx)
         print(f"[aof] prepare checkpoint: {tx.checkpoint.id}")
         if args.command == "prepare":
+            cleanup_work_dir(args.work_dir)
             return 0
         args.candidate_from_agent = False
     if args.command == "edit":
-        with store.transaction("edit") as tx:
+        with store.transaction("edit", carry=CARRY_EDIT) as tx:
             status = do_edit(args, tx)
     else:
         variant = "candidate" if args.candidate_from_agent else "baseline"
-        with store.transaction(f"evaluate/{variant}") as tx:
-            status = do_evaluate(args, tx)
+        with store.transaction(f"evaluate/{variant}", carry=CARRY_EVAL) as tx:
+            status = do_evaluate(args, tx, store)
     print(f"[aof] {tx.checkpoint.label} checkpoint: {tx.checkpoint.id}")
+    cleanup_work_dir(args.work_dir)
     return status
+
+
+CARRY_EDIT = ("case", "inputs/", "agent/", "prepare/")
+CARRY_EVAL = CARRY_EDIT + ("run-baseline/", "evaluate/")
+
+KEEP_AFTER_PHASE = (
+    "checkpoints.sqlite3", "case.json", "continuation.json",
+    "inputs", "run-baseline", "agent", "fixture",
+)
+
+
+def cleanup_work_dir(work_dir: Path):
+    """Remove temp trees; the committed checkpoint carries everything durable."""
+    work_dir = Path(work_dir).resolve()
+    if not work_dir.is_dir():
+        return
+    for entry in work_dir.iterdir():
+        if entry.name in KEEP_AFTER_PHASE or entry.name.startswith("report-") and entry.suffix == ".md":
+            if entry.name == "agent":
+                smoke = entry / "smoke"
+                if smoke.is_dir():
+                    shutil.rmtree(smoke)
+                for stale in entry.glob("smoke-*"):
+                    shutil.rmtree(stale, ignore_errors=True)
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

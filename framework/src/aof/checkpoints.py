@@ -45,8 +45,13 @@ class CheckpointStore:
         self.path = Path(path)
 
     @contextmanager
-    def transaction(self, label: str, *, fresh: bool = False):
-        """Publish all changes together on normal exit. A fresh snapshot starts empty."""
+    def transaction(self, label: str, *, fresh: bool = False, carry: tuple[str, ...] = ()):
+        """Publish all changes together on normal exit.
+
+        A fresh transaction starts empty; otherwise the parent's entries are
+        carried over: all of them, or — when carry names are given — only the
+        exact keys and ``prefix/`` name prefixes listed there.
+        """
         with closing(sqlite3.connect(self.path, isolation_level=None)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("BEGIN IMMEDIATE")
@@ -65,8 +70,33 @@ class CheckpointStore:
             revision = db.execute("INSERT INTO commits (parent, label) VALUES (?, ?)",
                                   (parent, label)).lastrowid
             if parent is not None and not fresh:
-                db.execute("""INSERT INTO entries SELECT ?, name, kind, digest
-                              FROM entries WHERE checkpoint = ?""", (revision, parent))
+                if carry:
+                    conds, params = [], []
+                    for item in carry:
+                        if item.endswith("/"):
+                            conds.append("substr(name, 1, ?) = ?")
+                            params += [len(item), item]
+                        else:
+                            conds.append("name = ?")
+                            params.append(item)
+                    where = " AND (" + " OR ".join(conds) + ")"
+                    chain, cursor = [], parent
+                    while cursor is not None:
+                        chain.append(cursor)
+                        row = db.execute("SELECT parent FROM commits WHERE id = ?", (cursor,)).fetchone()
+                        cursor = row[0] if row else None
+                    seen = set()
+                    for ancestor in chain:
+                        for name, kind, digest in db.execute(
+                                "SELECT name, kind, digest FROM entries "
+                                "WHERE checkpoint = ?" + where, (ancestor, *params)):
+                            if name not in seen:
+                                db.execute("INSERT INTO entries VALUES (?, ?, ?, ?)",
+                                           (revision, name, kind, digest))
+                                seen.add(name)
+                else:
+                    db.execute("""INSERT INTO entries SELECT ?, name, kind, digest
+                                  FROM entries WHERE checkpoint = ?""", (revision, parent))
             yield Transaction(db, Checkpoint(revision, parent, label))
 
     @contextmanager
@@ -107,6 +137,13 @@ class CheckpointStore:
             "changed": sorted(name for name in current.keys() & previous.keys() if current[name] != previous[name]),
             "removed": sorted(previous.keys() - current.keys()),
         }
+
+    def read_any(self, name: str):
+        """Read an entry from the newest checkpoint that carries it."""
+        for checkpoint in reversed(self.history()):
+            if name in self.keys(checkpoint.id):
+                return self.read(checkpoint.id, name)
+        raise KeyError(name)
 
     def read(self, revision: int, name: str):
         """Recover a JSON value or the original file bytes after checking its digest."""

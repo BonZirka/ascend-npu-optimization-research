@@ -37,9 +37,7 @@ class EvaluationReportsTest(unittest.TestCase):
         ]}, {})
         agent.run_edit_session(self.work, client, agent.Limits(), case)
         self.candidate = self.work / "agent" / "candidate.mlir"
-        cache = self.work / "demo.npubin"
-        cache.write_bytes(self.original)
-        capture = SimpleNamespace(compiler_cmd=["compiler", "input", "-o", "output"], npubin=cache)
+        capture = SimpleNamespace(compiler_cmd=["compiler", "input", "-o", "output"])
         self.enterContext(patch.object(roundtrip, "capture", return_value=capture))
         self.run_fixture = self.enterContext(
             patch.object(roundtrip, "run_user_file", side_effect=self.populate_cache)
@@ -66,7 +64,6 @@ class EvaluationReportsTest(unittest.TestCase):
         self.assertEqual(self.evaluate("--candidate-from-agent"), 0)
         candidate_report = self.work / "report-candidate.md"
         report = candidate_report.read_text()
-        compiled_candidate = Path(self.compile.call_args.args[0][1])
         self.assertIn(hashlib.sha256(self.edited).hexdigest(), report)
         self.assertIn("test rewrite", report)
         self.assertIn("+module { /* edited */ }", report)
@@ -76,12 +73,12 @@ class EvaluationReportsTest(unittest.TestCase):
         self.assertNotIn("test rewrite", baseline)
         self.assertNotIn("```diff", baseline)
         self.assertEqual(candidate_report.read_text(), report)
-        self.assertEqual(compiled_candidate.read_bytes(), self.edited)
-        self.assertEqual(Path(self.compile.call_args.args[0][1]).read_bytes(), self.original)
         store = CheckpointStore(self.work / "checkpoints.sqlite3")
         candidate, baseline_checkpoint = store.history()
         self.assertEqual(candidate.id, baseline_checkpoint.parent)
         self.assertEqual(store.read(candidate.id, "evaluate/candidate/input.mlir"), self.edited)
+        self.assertEqual(store.read(candidate.id, "evaluate/candidate/kernel.o"), self.edited)
+        self.assertEqual(store.read(baseline_checkpoint.id, "evaluate/baseline/input.mlir"), self.original)
         self.assertEqual(store.read(baseline_checkpoint.id, "evaluate/baseline/report.md").decode(), baseline)
 
     def test_rejects_changed_candidate_before_compile(self):
@@ -95,7 +92,6 @@ class EvaluationReportsTest(unittest.TestCase):
         self.run_fixture.return_value = roundtrip.RunResult(0, "PASS", "", 0)
         self.assertEqual(self.evaluate("--candidate-from-agent"), 1)
         self.run_fixture.assert_called_once()
-        self.assertEqual((self.work / "demo.npubin").read_bytes(), self.original)
         store = CheckpointStore(self.work / "checkpoints.sqlite3")
         result = store.read(1, "evaluate/candidate/result")
         self.assertIsNone(result["npubin_path"])

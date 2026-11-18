@@ -1,14 +1,14 @@
-"""Pack and unpack AOF work directories, including their runtime bindings."""
+"""Pack and unpack AOF experiment snapshots."""
 from . import checkpoint_archive
 from .triton_archive import TritonRuntime
 
-
-def pack(work, output, fixture_root=None, *, store_only=False):
-    if store_only and fixture_root is not None:
-        raise ValueError("--fixture-root requires a Triton runtime archive")
-    runtime = None if store_only else TritonRuntime(fixture_root)
-    checkpoint_archive.pack(work, output, runtime=runtime)
+RUNTIMES = (TritonRuntime,)
 
 
-def unpack(source, dest):
-    checkpoint_archive.unpack(source, dest, runtimes=(TritonRuntime(),))
+def pack(work, output, fixture_root=None):
+    checkpoint_archive.pack(work, output, fixture_root, runtimes=RUNTIMES)
+
+
+def unpack(source, dest, checkpoint=None, everything=False):
+    checkpoint_archive.unpack(source, dest, checkpoint=checkpoint,
+                              everything=everything, runtimes=RUNTIMES)

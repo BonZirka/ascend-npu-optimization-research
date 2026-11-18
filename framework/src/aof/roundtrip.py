@@ -124,38 +124,41 @@ def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
 def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None) -> Capture:
     cmds = _compiler_cmd_lines(baseline_stdout)
     recorded_dump_root = (recorded_root or work_dir) / "dump"
+    saved_temp = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    dump_dir = None
+    ttadapter = None
     for cmd in reversed(cmds):
         if len(cmd) < 2:
             continue
         original_dump = Path(cmd[1]).parent
         if original_dump == recorded_dump_root or not original_dump.is_relative_to(recorded_dump_root):
             continue
-        dump_dir = work_dir / "dump" / original_dump.relative_to(recorded_dump_root)
-        ttadapter = dump_dir / "kernel.ttadapter.mlir"
-        ttir = ttadapter.with_name("kernel.ttir.mlir")
-        if ttadapter.is_file() and any(
-            probe.is_file() and kernel_name in probe.read_text(errors="replace") for probe in (ttadapter, ttir)
-        ):
+        candidate_dir = work_dir / "dump" / original_dump.relative_to(recorded_dump_root)
+        candidate = candidate_dir / "kernel.ttadapter.mlir"
+        if candidate.is_file() and kernel_name in candidate.read_text(errors="replace"):
+            dump_dir, ttadapter = candidate_dir, candidate
             break
-    else:
-        raise RuntimeError(
-            f"no prepared dump for kernel {kernel_name!r} matches the {len(cmds)} "
-            "captured compiler commands"
-        )
-    triton_binary = dump_dir / "kernel.o"
+    if dump_dir is None:
+        if not saved_temp.is_file() or kernel_name not in saved_temp.read_text(errors="replace"):
+            raise RuntimeError(
+                f"no prepared dump for kernel {kernel_name!r} matches the {len(cmds)} "
+                "captured compiler commands and no saved temp matches either"
+            )
+        dump_dir = work_dir / "dump"
+    triton_binary = dump_dir / "kernel.o" if dump_dir is not None else None
 
-    npubin = work_dir / "cache" / dump_dir.name / f"{kernel_name}.npubin"
-    if not npubin.is_file():
-        npubin = (npubin_for_run(work_dir, baseline_stdout, kernel_name)
-                  or find_npubin(work_dir / "cache", kernel_name))
-    if npubin is None:
-        raise RuntimeError(f"no {kernel_name}.npubin found under {work_dir / 'cache'}")
+    npubin = None
+    if dump_dir is not None:
+        npubin = work_dir / "cache" / dump_dir.name / f"{kernel_name}.npubin"
+        if not npubin.is_file():
+            npubin = (npubin_for_run(work_dir, baseline_stdout, kernel_name)
+                      or find_npubin(work_dir / "cache", kernel_name))
 
     return Capture(
         kernel_name=kernel_name,
         dump_dir=dump_dir,
-        ttadapter=ttadapter,
-        triton_binary=triton_binary if triton_binary.is_file() else None,
+        ttadapter=ttadapter if ttadapter is not None else saved_temp,
+        triton_binary=triton_binary if triton_binary is not None and triton_binary.is_file() else None,
         compiler_cmd=cmd,
         npubin=npubin,
         all_dump_dirs=_dump_dirs(baseline_stdout),

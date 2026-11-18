@@ -66,6 +66,9 @@ def parse_args(argv=None):
     p_eval = sub.add_parser("evaluate", help="compile chosen candidate, inject, run and validate")
     p_eval.add_argument("work_dir", type=Path)
     p_eval.add_argument("--candidate-from-agent", action="store_true")
+    p_eval.add_argument("--no-run", action="store_true",
+                        help="compile-only: record the candidate binary but never launch the "
+                             "fixture (device runs are restricted to verbatim binaries)")
     p_eval.add_argument("--force", action="store_true")
 
     p_pack = sub.add_parser("pack", help="export the latest checkpoint as a portable .aof ZIP")
@@ -463,6 +466,38 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     print(f"[aof] compiled {compile_input.name} -> {binary} ({binary.stat().st_size} bytes, "
           f"duration={compile_duration:.1f}s)")
 
+    if args.no_run:
+        binary_sha = roundtrip.sha256_of(binary)
+        try:
+            stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+        except KeyError:
+            stock_sha = None
+        details = {
+            "executed": False,
+            "policy": "device runs are restricted to verbatim binaries; candidate not launched",
+            "binary_sha256": binary_sha,
+            "stock_npubin_sha256": stock_sha,
+            "binary_matches_stock": binary_sha == stock_sha if stock_sha else None,
+        }
+        validation = roundtrip.Validation("COMPILED", details)
+        versions = toolchain_versions()
+        write_report(
+            report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
+            compile_duration, None, validation, None, None, summary, diff, captured_command,
+            stage_info=stage_info,
+        )
+        print("[aof] verdict: COMPILED (not executed; verbatim-only device policy)")
+        print(f"[aof] report: {report_path}")
+        tx.put("case", case_meta)
+        tx.put(f"{prefix}/result", {
+            "verdict": "COMPILED", "checks": details, "toolchain": versions,
+            "input_sha256": ir_sha256, "command": patched, "capture_command": captured_command,
+            "npubin_path": None, "agent": summary,
+        })
+        tx.file(f"{prefix}/kernel.o", binary)
+        tx.file(f"{prefix}/report.md", report_path)
+        return 0
+
     runtime_dir = artifacts_dir / "triton"
     fixture = work_dir / binding["fixture"] if binding else Path(case_meta["user_file"])
     fixture_env = case_meta.get("fixture_env", {})
@@ -646,8 +681,11 @@ def write_report(
         "",
         "## Evaluation runs",
         "",
-        f"- stock run: exit {stock_run.returncode}, duration {stock_run.duration_s:.1f}s",
     ]
+    if stock_run is None:
+        lines.append("- device runs skipped: compile-only evaluation (verbatim-only device policy)")
+    else:
+        lines.append(f"- stock run: exit {stock_run.returncode}, duration {stock_run.duration_s:.1f}s")
     if validation_run:
         lines.append(f"- injected run: exit {validation_run.returncode}, duration {validation_run.duration_s:.1f}s")
     lines.append(f"- verdict: **{validation.verdict}**")

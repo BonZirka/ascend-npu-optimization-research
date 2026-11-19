@@ -29,6 +29,7 @@ reading_status: reviewed-not-reproduced
 - Publication: [versioned arXiv record](https://arxiv.org/abs/2608.12629v1); [DOI](https://doi.org/10.48550/arXiv.2608.12629).
 - Code / supplementary material: generated kernels in FlashInfer PRs [KDA prefill #4262](https://github.com/flashinfer-ai/flashinfer/pull/4262), [KDA decode #4279](https://github.com/flashinfer-ai/flashinfer/pull/4279), [TinyGEMM #4274](https://github.com/flashinfer-ai/flashinfer/pull/4274), and [Alpha-MoE #4287](https://github.com/flashinfer-ai/flashinfer/pull/4287), all cited in §5.1. The [CAKE kernel tracker](https://github.com/flashinfer-ai/flashinfer/issues/4254) links subsequent work.
 - Review scope, **2026-11-19**: all 21 PDF pages, including appendices; visual inspection of Figures 1, 4 and 5 and Table 2; arXiv metadata and selected upstream PR descriptions. #4262 and #4274 were confirmed merged. The other two PR pages could not be retrieved during this review; their links are recorded from the paper. No implementation or experiment was executed.
+- Related discussion: [[research/CAKE transcript - IR views and feedback]], covering the supplied transcript and open questions about IR views, pass feedback and provenance.
 - The reviewed paper does not provide a repository URL for its complete compiler, verifier, cost model and agent harness. A reusable release and the detailed experiment artifact remain to be located. Public generated kernels do not establish availability of those components.
 
 ## Problem addressed

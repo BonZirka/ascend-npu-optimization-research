@@ -13,3 +13,10 @@ Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analys
 ## Related software
 
 - [[research/TileFoundry - Scope and optimization heuristics|TileFoundry]]: input/output boundaries, implementation-optimization scope, and analyses/heuristics worth studying for Ascend. Source review pinned to commit `178e470`, 2026-11-19; not executed.
+
+- [[research/TileLang - Compiler tools and scheduling|TileLang]]: kernel language, compiler inspection tools, scheduling examples and upstream Ascend 950 backend. Documentation snapshot reviewed on 2026-11-19; not executed.
+- [[research/TileLang-Ascend - Routes and framework relevance|TileLang-Ascend]]: separate AscendC/PTO and MLIR/AscendNPU-IR routes, possible fixture sources and unresolved compatibility requirements. Documentation snapshots reviewed on 2026-11-19; not executed.
+
+## Related discussion
+
+- [[research/CAKE transcript - IR views and feedback]]: supplied AI discussion read on 2026-11-19; proposals and unsupported claims distinguished from paper evidence and approved design.

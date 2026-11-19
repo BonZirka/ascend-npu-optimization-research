@@ -76,7 +76,7 @@ candidate accepted, then a second agent session):
 | poc-duplicate-mul-r2 | `no_proposal` — nothing further the agent could justify |
 | poc-three-op-r2 | `no_proposal` |
 | poc-twin-store-r2 | `no_proposal` |
-| poc-scale-shift-r2 | **proposal**: algebraic strength reduction (fill + 3 muls + add → fill + 1 mul + add, ~40% fewer vector lane-ops claimed); COMPILED via the captured toolchain, binary differs from stock, not executed (verbatim-only policy) |
+| poc-scale-shift-r2 | **proposal, device-validated**: algebraic strength reduction (fill + 3 muls + add → fill + 1 mul + add, ~40% fewer vector lane-ops claimed); compiled through the captured toolchain, binary differs from stock, and **executed on the A5 NPU with verdict PASS** (outputs equal to the reference, no recompile, cache intact) — the first device-validated round-2 agent optimization |
 
 The three honest `no_proposal` rounds are part of the evidence: after the
 guarded-fill redundancy is removed, the agents do not fabricate further

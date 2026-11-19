@@ -62,7 +62,7 @@ Candidate directions connected to this paper, all unselected:
 - [[directions/D02 - Systematic investigation of applicability]] — our proposed extension of the generalization question.
 - [[directions/D03 - Tracking opportunities across compiler revisions]] — our proposed extension of maintaining a finding corpus.
 
-Related: [[PRAGMA]]; [[questions/H03 - What is new in our approach]]; [[questions/H08 - How will we check success]].
+Related: [[PRAGMA]]; [[papers/CAKE]] (agent-facing IR and compiler feedback); [[questions/H03 - What is new in our approach]]; [[questions/H08 - How will we check success]].
 
 ## Open questions
 

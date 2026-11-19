@@ -9,3 +9,7 @@ Each paper has a note following [[templates/Paper]] and a versioned PDF stored i
 | [[papers/CAKE]] | Agent-facing IR, localized compiler feedback, static screening and compiler-harness evolution. | Full paper and appendices reviewed; selected upstream PR descriptions checked on 2026-11-19. |
 
 Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analysis]]. Candidate applications and unresolved questions are recorded in each paper note; inclusion here does not select an implementation approach.
+
+## Related software
+
+- [[research/TileFoundry - Scope and optimization heuristics|TileFoundry]]: input/output boundaries, implementation-optimization scope, and analyses/heuristics worth studying for Ascend. Source review pinned to commit `178e470`, 2026-11-19; not executed.

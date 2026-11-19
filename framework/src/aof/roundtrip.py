@@ -138,10 +138,11 @@ def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     raise RuntimeError(f"multiple cache entries for kernel {kernel_name!r}: {matches}")
 
 
-def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None) -> Capture:
+def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None,
+            saved_temp: Path | None = None) -> Capture:
     cmds = _compiler_cmd_lines(baseline_stdout)
     recorded_dump_root = (recorded_root or work_dir) / "dump"
-    saved_temp = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    saved_temp = saved_temp or work_dir / "inputs" / "kernel.ttadapter.mlir"
     dump_dir = None
     ttadapter = None
     for cmd in reversed(cmds):

@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, roundtrip, smoke, triton_archive
+from . import agent, archive, checkpoint_archive, roundtrip, smoke, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -92,6 +92,17 @@ def parse_args(argv=None):
     p_stage.add_argument("--finish", action="store_true",
                          help="finish the active stage and advance to the next declared stage")
 
+    p_accept = sub.add_parser("accept", help="promote the agent candidate to the working base for the next round")
+    p_accept.add_argument("work_dir", type=Path)
+
+    p_fork = sub.add_parser("fork", help="branch a work dir or archive at a checkpoint into a new .aof")
+    p_fork.add_argument("source", type=Path, help="work directory or .aof archive")
+    p_fork.add_argument("dest", type=Path, help="the trimmed .aof archive to create")
+    p_fork.add_argument("--checkpoint", type=int, default=None, help="checkpoint id to fork at")
+    p_fork.add_argument("--at", default=None, help="fork at the last checkpoint with this label")
+    p_fork.add_argument("--fixture-root", type=Path,
+                        help="fixture tree for packing a work-dir source (not needed for restored dirs)")
+
     args = parser.parse_args(argv)
     if args.command in ("roundtrip", "prepare"):
         stages = [s.strip() for s in args.stages.split(",") if s.strip()]
@@ -172,8 +183,11 @@ def do_prepare(args, work_dir: Path, tx: Transaction) -> int:
 
     inputs_dir = work_dir / "inputs"
     inputs_dir.mkdir(parents=True, exist_ok=True)
+    prepare_dir = work_dir / "prepare"
+    prepare_dir.mkdir(parents=True, exist_ok=True)
     saved_temp = inputs_dir / "kernel.ttadapter.mlir"
     shutil.copy2(capture_.ttadapter, saved_temp)
+    shutil.copy2(saved_temp, prepare_dir / "kernel.ttadapter.mlir")
     print(f"[aof]   saved temp: {saved_temp}")
 
     def hivm_failure(reason: str, log: str | None = None) -> int:
@@ -229,6 +243,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction) -> int:
     tx.put("prepare/exit", baseline.returncode)
     tx.file("prepare/fixture.py", args.user_file)
     tx.file("inputs/kernel.ttadapter.mlir", saved_temp)
+    tx.file("prepare/kernel.ttadapter.mlir", saved_temp)
     tx.file("prepare/kernel.npubin", capture_.npubin)
     for name in ("stdout.txt", "stderr.txt", "exit.txt"):
         tx.file(f"run-baseline/{name}", work_dir / "run-baseline" / name)
@@ -253,6 +268,7 @@ def do_prepare(args, work_dir: Path, tx: Transaction) -> int:
         return hivm_failure(problem)
     hivm_input = inputs_dir / roundtrip.HIVM_MODULE_NAME
     shutil.copy2(module, hivm_input)
+    shutil.copy2(module, prepare_dir / roundtrip.HIVM_MODULE_NAME)
     print(f"[aof]   handoff module: {hivm_input}")
     tx.file("prepare/module.hivm.opt.mlir", module)
     tx.file("inputs/module.hivm.opt.mlir", hivm_input)
@@ -356,11 +372,11 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     binding_file = work_dir / "continuation.json"
     binding = json.loads(binding_file.read_text()) if binding_file.exists() else {}
     recorded_root = Path(binding.get("recorded_root") or case_meta.get("work_root") or work_dir)
-    capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name, recorded_root=recorded_root)
+    capture_ = roundtrip.capture(work_dir, baseline_stdout, kernel_name, recorded_root=recorded_root,
+                                 saved_temp=true_original(work_dir, "ttadapter"))
 
-    original = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    stage = case_meta["stage"] if "stage" in case_meta else "ttadapter"
     summary = None
-    stage = case_meta.get("stage") or (case_meta.get("stages") or ["ttadapter"])[-1]
     variant = "candidate" if args.candidate_from_agent else "baseline"
     if args.candidate_from_agent:
         summary = agent_summary(work_dir)
@@ -376,10 +392,12 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             raise SystemExit("agent report lacks the submitted IR hash; run `aof edit` again")
         stage = summary.get("stage") or stage
         input_name = agent.STAGE_INPUTS[stage]
-        original = work_dir / "inputs" / input_name
+        original = true_original(work_dir, stage)
         source = work_dir / "agent" / "candidate.mlir"
     else:
         # the baseline binary always comes from the captured bishengir-compile route
+        # on the true original IR, never on an accepted/promoted working base
+        original = true_original(work_dir, "ttadapter")
         source = original
 
     ir = source.read_bytes()
@@ -639,6 +657,76 @@ def _refresh_hivm_module(work_dir: Path, store: CheckpointStore, tx: Transaction
     print(f"[aof]   handoff module: {hivm_input} (sha {module_sha[:16]}…)")
 
 
+def true_original(work_dir: Path, stage: str) -> Path:
+    """The unedited IR of a stage: promoted candidates never overwrite it."""
+    name = "module.hivm.opt.mlir" if stage == "hivm" else "kernel.ttadapter.mlir"
+    protected = work_dir / "prepare" / name
+    if protected.is_file():
+        return protected
+    return work_dir / "inputs" / name
+
+
+def do_accept(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    case_path = work_dir / "case.json"
+    case_meta = json.loads(case_path.read_text())
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); nothing to accept")
+    stage = case_meta["stage"] if "stage" in case_meta else "ttadapter"
+    if stage is None:
+        raise SystemExit("the stage pipeline is finished; nothing to accept")
+    summary = agent_summary(work_dir)
+    if summary is None or not summary.get("has_candidate"):
+        raise SystemExit("no accepted candidate in this work dir; run `aof edit` first")
+    input_name = agent.STAGE_INPUTS[stage]
+    candidate = work_dir / "agent" / "candidate.mlir"
+    if not candidate.is_file():
+        raise SystemExit(f"missing {candidate}; restore it from the checkpoint history")
+    candidate_sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    if candidate_sha != summary["candidate_sha256"]:
+        raise SystemExit("candidate.mlir differs from the submitted IR hash; restore it or re-run `aof edit`")
+    rounds = 1 + sum(1 for c in store.history() if c.label == "accept")
+    with store.transaction("accept", carry=CARRY_EVAL) as tx:
+        promoted = work_dir / "inputs" / input_name
+        shutil.copy2(candidate, promoted)
+        tx.file(f"inputs/{input_name}", promoted)
+        tx.put("accept/info", {
+            "stage": stage,
+            "round": rounds,
+            "candidate_sha256": candidate_sha,
+            "input": f"inputs/{input_name}",
+        })
+    print(f"[aof] accept checkpoint: {tx.checkpoint.id}")
+    print(f"[aof] round {rounds} ({stage}) accepted as the working base: inputs/{input_name}")
+    print(f"[aof] the next `aof edit` starts from this IR; the original stays at prepare/")
+    cleanup_work_dir(work_dir)
+    return 0
+
+
+def do_fork(args) -> int:
+    if (args.checkpoint is None) == (args.at is None):
+        raise SystemExit("fork requires exactly one of --checkpoint or --at")
+    source = args.source
+    packed_here = None
+    if source.is_dir():
+        args.dest.resolve().parent.mkdir(parents=True, exist_ok=True)
+        packed_here = args.dest.resolve().parent / f".{args.dest.name}.pack.aof"
+        archive.pack(source.resolve(), packed_here, args.fixture_root)
+        source = packed_here
+    elif not (source.is_file() and source.suffix == ".aof"):
+        raise SystemExit(f"source must be a work directory or an .aof archive: {source}")
+    try:
+        revision = checkpoint_archive.fork(source, args.dest, checkpoint=args.checkpoint,
+                                           at_label=args.at)
+    except ValueError as error:
+        raise SystemExit(str(error))
+    finally:
+        if packed_here is not None:
+            packed_here.unlink(missing_ok=True)
+    print(f"[aof] fork archive: {args.dest} (truncated at checkpoint {revision})")
+    return 0
+
+
 def write_report(
     report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
     compile_duration, injection, validation, stock_run, validation_run, agent_summary_, diff, compiler_cmd,
@@ -762,6 +850,10 @@ def main(argv=None):
                            checkpoint=args.checkpoint, everything=args.all)
             print(f"[aof] restored work directory: {args.work_dir}")
         return 0
+    if args.command == "fork":
+        return do_fork(args)
+    if args.command == "accept":
+        return do_accept(args, CheckpointStore(args.work_dir.resolve() / "checkpoints.sqlite3"))
     if args.command in ("prepare", "roundtrip"):
         args.work_dir = resolve_work_dir(args)
     store = CheckpointStore(args.work_dir / "checkpoints.sqlite3")
@@ -796,7 +888,7 @@ CARRY_EVAL = CARRY_EDIT + ("run-baseline/", "evaluate/")
 
 KEEP_AFTER_PHASE = (
     "checkpoints.sqlite3", "case.json", "continuation.json",
-    "inputs", "run-baseline", "agent", "fixture",
+    "inputs", "prepare", "run-baseline", "agent", "fixture",
 )
 
 

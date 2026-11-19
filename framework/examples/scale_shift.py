@@ -20,7 +20,7 @@ def scale_shift_kernel(x_ptr, out_ptr, n, scale, BLOCK: tl.constexpr):
 
 
 def main():
-    n = int(os.environ.get("AOF_N", "4096"))
+    n = int(os.environ.get("AOF_BENCH_N", os.environ.get("AOF_N", "4096")))
     out_path = os.environ.get("AOF_OUT")
     torch.manual_seed(3)
     dev = torch.device("npu:0")
@@ -29,6 +29,17 @@ def main():
     out = torch.empty_like(x)
     scale = 1.5
     grid = (triton.cdiv(n, 1024),)
+    if os.environ.get("AOF_BENCH"):
+        import time
+        for _ in range(5):
+            scale_shift_kernel[grid](x, out, n, scale, BLOCK=1024)
+        torch.npu.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(30):
+            scale_shift_kernel[grid](x, out, n, scale, BLOCK=1024)
+        torch.npu.synchronize()
+        print(f"AOF_BENCH: {(time.perf_counter() - t0) / 30 * 1000:.4f} ms/iter")
+        return 0
     scale_shift_kernel[grid](x, out, n, scale, BLOCK=1024)
     ref = x * (scale ** 3) + x
     ok = torch.allclose(out.cpu(), ref.cpu())

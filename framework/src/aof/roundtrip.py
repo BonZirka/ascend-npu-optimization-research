@@ -123,6 +123,15 @@ def npubin_for_run(work_dir: Path, stdout: str, kernel_name: str) -> Path | None
     return None
 
 
+BENCH_RE = re.compile(r"^AOF_BENCH: ([0-9.]+) ms/iter")
+
+
+def parse_bench_ms(stdout: str) -> float | None:
+    values = [float(m.group(1)) for line in stdout.splitlines()
+              if (m := BENCH_RE.match(line.strip()))]
+    return values[-1] if values else None
+
+
 def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     if not cache_root.is_dir():
         return None

@@ -69,6 +69,9 @@ def parse_args(argv=None):
     p_eval.add_argument("--no-run", action="store_true",
                         help="compile-only: record the candidate binary but never launch the "
                              "fixture (device runs are restricted to verbatim binaries)")
+    p_eval.add_argument("--bench-n", type=int, default=None,
+                        help="after a PASS validation, also benchmark stock vs candidate at this "
+                             "element count (a large-N regime; the recorded-size bench always runs)")
     p_eval.add_argument("--force", action="store_true")
 
     p_pack = sub.add_parser("pack", help="export the latest checkpoint as a portable .aof ZIP")
@@ -545,11 +548,64 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             fixture_env=fixture_env, runtime_dir=runtime_dir,
         )
         validation = roundtrip.validate(stock_run, validation_run, npubin, injection.injected_sha256)
+        # the comparison baseline must be the genuine stock: the binary the stock
+        # run produced has to equal the prepare-time npubin byte for byte
+        prepare_path = work_dir / "prepare" / "kernel.npubin"
+        try:
+            prepare_bytes = (prepare_path.read_bytes() if prepare_path.is_file()
+                             else store.read_any("prepare/kernel.npubin"))
+            prepare_sha = hashlib.sha256(prepare_bytes).hexdigest()
+            validation.details["stock_matches_prepare"] = injection.baseline_sha256 == prepare_sha
+            if injection.baseline_sha256 != prepare_sha:
+                validation = roundtrip.Validation("FAIL", {
+                    **validation.details,
+                    "reason": "stock-run binary differs from the prepare-time stock; "
+                              "the evaluation baseline is not genuine stock",
+                })
+        except (KeyError, ValueError):
+            pass  # legacy work dirs without the protected prepare entry
+
+    bench = None
+    if injection is not None and validation.verdict == "PASS" and args.candidate_from_agent:
+        bench = []
+        for label, bench_n in [("recorded", None)] + ([("large", args.bench_n)] if args.bench_n else []):
+            env_extra = dict(fixture_env)
+            env_extra["AOF_BENCH"] = "1"
+            if bench_n:
+                env_extra["AOF_BENCH_N"] = str(bench_n)
+            shutil.copy2(injection.backup, injection.npubin)  # restore the stock binary
+            stock_b = roundtrip.run_user_file(
+                fixture, work_dir, f"bench-stock-{label}", timeout_s=limits.run_timeout_s,
+                fixture_env=env_extra, runtime_dir=runtime_dir,
+            )
+            stock_ms = roundtrip.parse_bench_ms(stock_b.stdout)
+            roundtrip.inject(npubin, binary)  # candidate back in place
+            cand_b = roundtrip.run_user_file(
+                fixture, work_dir, f"bench-candidate-{label}", timeout_s=limits.run_timeout_s,
+                fixture_env=env_extra, runtime_dir=runtime_dir,
+            )
+            cand_ms = roundtrip.parse_bench_ms(cand_b.stdout)
+            speedup = round(stock_ms / cand_ms, 4) if stock_ms and cand_ms else None
+            bench.append({
+                "label": label, "n": bench_n,
+                "stock_ms": stock_ms, "candidate_ms": cand_ms, "speedup": speedup,
+                "stock_exit": stock_b.returncode, "candidate_exit": cand_b.returncode,
+            })
+            for phase_name, tag in ((f"bench-stock-{label}", "stock"),
+                                    (f"bench-candidate-{label}", "candidate")):
+                stdout_path = work_dir / f"run-{phase_name}" / "stdout.txt"
+                if stdout_path.is_file():
+                    tx.file(f"{prefix}/bench-{label}-{tag}.txt", stdout_path)
+            if speedup is not None:
+                print(f"[aof] bench[{label}]: stock {stock_ms} ms vs candidate {cand_ms} ms "
+                      f"(x{speedup})")
+            else:
+                print(f"[aof] bench[{label}]: no AOF_BENCH timing captured")
     versions = toolchain_versions()
     write_report(
         report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
         compile_duration, injection, validation, stock_run, validation_run, summary, diff, captured_command,
-        stage_info=stage_info,
+        stage_info=stage_info, bench=bench,
     )
     print(f"[aof] verdict: {validation.verdict}")
     print(f"[aof] report: {report_path}")
@@ -558,6 +614,7 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
         "verdict": validation.verdict, "checks": validation.details, "toolchain": versions,
         "input_sha256": ir_sha256, "command": patched, "capture_command": captured_command,
         "npubin_path": str(injection.npubin) if injection else None, "agent": summary,
+        "bench": bench,
     })
     tx.file(f"{prefix}/kernel.o", binary)
     tx.file(f"{prefix}/report.md", report_path)
@@ -730,7 +787,7 @@ def do_fork(args) -> int:
 def write_report(
     report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
     compile_duration, injection, validation, stock_run, validation_run, agent_summary_, diff, compiler_cmd,
-    stage_info=None,
+    stage_info=None, bench=None,
 ):
     kernel_name = case_meta["kernel_name"]
     lines = [
@@ -779,6 +836,20 @@ def write_report(
     lines.append(f"- verdict: **{validation.verdict}**")
     for key, value in validation.details.items():
         lines.append(f"- {key}: {value}")
+    if bench:
+        lines += [
+            "",
+            "## Kernel benchmark (AOF_BENCH, warmup 5 + 30 timed iterations)",
+            "",
+        ]
+        for entry in bench:
+            if entry["speedup"] is not None:
+                lines.append(
+                    f"- {entry['label']}" + (f" (n={entry['n']})" if entry["n"] else "") +
+                    f": stock {entry['stock_ms']} ms/iter vs candidate {entry['candidate_ms']} ms/iter "
+                    f"→ **x{entry['speedup']}**")
+            else:
+                lines.append(f"- {entry['label']}: no AOF_BENCH timing captured")
     if agent_summary_ is not None:
         s = agent_summary_
         lines += [

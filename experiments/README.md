@@ -76,7 +76,23 @@ candidate accepted, then a second agent session):
 | poc-duplicate-mul-r2 | `no_proposal` — nothing further the agent could justify |
 | poc-three-op-r2 | `no_proposal` |
 | poc-twin-store-r2 | `no_proposal` |
-| poc-scale-shift-r2 | **proposal, device-validated**: algebraic strength reduction (fill + 3 muls + add → fill + 1 mul + add, ~40% fewer vector lane-ops claimed); compiled through the captured toolchain, binary differs from stock, and **executed on the A5 NPU with verdict PASS** (outputs equal to the reference, no recompile, cache intact) — the first device-validated round-2 agent optimization |
+| poc-scale-shift-r2 | **proposal, device-validated**: algebraic strength reduction (fill + 3 muls + add → fill + 1 mul + add); compiled through the captured toolchain, executed on the A5 NPU with verdict PASS (outputs equal, no recompile, stock verified byte-identical to the prepare-time npubin) — the first device-validated round-2 agent optimization. **Measured speed: parity** (x1.03 at n=4096, x0.9996 at n=32M) — the kernel is memory-bound; the eliminated vector multiplies were already hidden under memory traffic, so the claimed ~40% fewer lane-ops does not translate into wall time |
+
+## Speed measurement
+
+`evaluate --candidate-from-agent [--bench-n N]` benchmarks the genuine stock
+binary against the candidate on device (warmup 5 + 30 timed iterations, per
+fixture `AOF_BENCH` support): the stock slot is restored from the injection
+backup, timed, the candidate re-injected, timed again. Every evaluation also
+records `stock_matches_prepare`: the stock-run binary must be byte-identical
+to `prepare/kernel.npubin` (the verbatim captured compile of the unedited
+kernel) or the evaluation FAILs — the comparison baseline is provably genuine
+stock, never a round-1 accepted candidate (that one lives only in the agent's
+input and never enters the stock path).
+
+Honest result recorded above: correctness and workflow effects are real;
+the one speed claim tested so far measured at parity, refuting the agent's
+optimistic estimate. The bench turns optimization claims into measurements.
 
 The three honest `no_proposal` rounds are part of the evidence: after the
 guarded-fill redundancy is removed, the agents do not fabricate further

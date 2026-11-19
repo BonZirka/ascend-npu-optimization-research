@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 import tempfile
@@ -38,7 +39,7 @@ class AcceptForkTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli.main(["accept", str(work)])  # no session yet
 
-            _edit(work, "round one candidate")
+            _edit(work, "round one @demo candidate")
             round1 = (work / "agent" / "candidate.mlir").read_bytes()
             self.assertEqual(cli.main(["accept", str(work)]), 0)
             self.assertEqual((work / "inputs/kernel.ttadapter.mlir").read_bytes(), round1)
@@ -54,17 +55,24 @@ class AcceptForkTest(unittest.TestCase):
             with __import__("unittest").mock.patch.dict(os.environ, {"PATH": tools_bin}):
                 self.assertEqual(cli.main(["evaluate", str(work)]), 0)
                 self.assertEqual(cli.main(["evaluate", str(work), "--candidate-from-agent", "--no-run"]), 0)
-            result = store.read(5, "evaluate/candidate/result")
-            self.assertEqual(result["verdict"], "COMPILED")
-            self.assertFalse(result["checks"]["binary_matches_stock"])
+                self.assertEqual(cli.main(["evaluate", str(work), "--candidate-from-agent"]), 0)
+            result = store.read(6, "evaluate/candidate/result")
+            self.assertEqual(result["verdict"], "PASS")
+            self.assertTrue(result["checks"]["stock_matches_prepare"])
+            stock_sha = hashlib.sha256(store.read(1, "prepare/kernel.npubin")).hexdigest()
+            self.assertNotEqual(result["checks"]["expected_npubin_sha"], stock_sha)
+            bench = result["bench"][0]
+            self.assertEqual(bench["speedup"], 1.25)
+            self.assertEqual(bench["stock_ms"], 10.0)
+            self.assertEqual(bench["candidate_ms"], 8.0)
 
             # round two seeds from the accepted base
-            _edit(work, round1.decode() + "\nround two candidate")
+            _edit(work, round1.decode() + "\nround two @demo candidate")
             self.assertEqual(cli.main(["accept", str(work)]), 0)
-            info = store.read(7, "accept/info")
+            info = store.read(8, "accept/info")
             self.assertEqual(info["round"], 2)
             self.assertEqual((work / "inputs/kernel.ttadapter.mlir").read_bytes(),
-                             (round1 + b"\nround two candidate"))
+                             (round1 + b"\nround two @demo candidate"))
 
     def test_fork_truncates_history_at_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:

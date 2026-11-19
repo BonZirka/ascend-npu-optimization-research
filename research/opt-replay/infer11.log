@@ -1,0 +1,250 @@
+step 000 hacc-append-device-spec: match with custom-aic-number=28 custom-aiv-number=56 hivmc-version= target=Ascend950
+step 001 convert-arith-to-hfusion: match with <bare>
+step 002 adapt-triton-kernel: match with <bare>
+step 003 cse: match with <bare>
+step 004 hfusion-inline-brc: match with <bare>
+step 005 hfusion-flatten-ops: match with flatten-mode=tidy multi-dynamic-shape=false register-based=true skip-host=false skip-scope=true use-preorder-walk-traversal=true
+step 006 canonicalize-tensor-reshape: match with <bare>
+step 007 vf-fusion: match with <bare>
+step 008 hfusion-pre-vectorization-fusion: NO MATCH (used enable-triton-compile=true enable-vf-stack-limit=false max-fused-elementwise-ops=-1, diff-score 13)
+step 009 hfusion-auto-vectorize-v2: match with <bare>
+step 010 normalize-tensor-ops: match with <bare>
+step 011 outline-vector-function: match with <bare>
+step 11x hivm-infer-func-core-type: match with <bare>
+step 012 convert-hfusion-to-vector: NO MATCH (used <bare>, diff-score 2)
+step 013 canonicalize: NO MATCH (used enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 2)
+step 014 canonicalize: NO MATCH (used enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 4)
+step 015 inline: NO MATCH (used default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4, diff-score 4)
+step 016 hfusion-simplify-vf-arg: NO MATCH (used <bare>, diff-score 4)
+step 017 cse: NO MATCH (used <bare>, diff-score 4)
+step 018 loop-invariant-promotion: NO MATCH (used <bare>, diff-score 4)
+step 019 triton-global-kernel-args-to-hivm-op: NO MATCH (used <bare>, diff-score 1)
+step 020 convert-to-hivm-op: match with <bare>
+step 021 hivm-init-entry-kernel: match with <bare>
+step 022 hivm-normalize-ops: match with <bare>
+step 023 hivm-insert-load-store-for-mix-cv: NO MATCH (used disable-tight-coupled-buffer=false enable-legacy=false infer-fixpipe-dma-mode=false target=Ascend950, diff-score 5)
+step 024 canonicalize: NO MATCH (used enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 4)
+step 025 hivm-clone-tensor-empty: NO MATCH (used <bare>, diff-score 4)
+step 026 auto-blockify-parallel-loop: NO MATCH (used <bare>, diff-score 4)
+step 027 hivm-mark-multi-buffer: NO MATCH (used disable-multi-buffer-on-l0c=false disable-multi-buffer-on-l1=false disable-multi-buffer-on-ub=false enable-auto=true enable-preload=true gm-multi-buffer-num=0 l0c-multi-buffer-num=0 l1-multi-buffer-num=0 limit-auto-multi-buffer-of-local-buffer=no-limit limit-auto-multi-buffer-only-for-local-buffer=false limit-mix-auto-multi-buffer-buffer=no-limit multibuffer-mode= set-workspace-multibuffer=2 ub-multi-buffer-num=0, diff-score 4)
+step 028 convert-arith-to-affine: NO MATCH (used <bare>, diff-score 4)
+step 029 hivm-infer-vf-mode: NO MATCH (used <bare>, diff-score 12)
+step 030 loop-invariant-code-motion: NO MATCH (used <bare>, diff-score 4)
+step 031 hivm-mark-real-core-type: NO MATCH (used bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 4)
+step 032 hivm-mark-real-core-type: NO MATCH (used bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 10)
+step 033 hivm-bind-workspace-arg: NO MATCH (used enable-sub-workspace=false, diff-score 30)
+step 034 lower-memref-ext: NO MATCH (used <bare>, diff-score 10)
+step 035 hivm-clone-tensor-empty: NO MATCH (used <bare>, diff-score 15)
+step 036 hivm-clone-tensor-empty: NO MATCH (used <bare>, diff-score 14)
+step 037 normalize-to-tensor: NO MATCH (used <bare>, diff-score 15)
+step 038 hivm-decompose-alloc-tensor-copy: NO MATCH (used <bare>, diff-score 10)
+step 039 bufferize-module-op: NO MATCH (used <bare>, diff-score 21)
+step 040 scf-canonicalize-iter-arg: NO MATCH (used enable-remove-dead-iter-arg-bwd-patterns=true, diff-score 25)
+step 041 canonicalize-ext: NO MATCH (used enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 19)
+step 042 drop-equivalent-buffer-results: NO MATCH (used <bare>, diff-score 18)
+step 043 drop-equivalent-buffer-results: NO MATCH (used <bare>, diff-score 18)
+step 044 drop-equivalent-buffer-results: NO MATCH (used <bare>, diff-score 18)
+step 045 hivm-infer-mem-scope: NO MATCH (used <bare>, diff-score 18)
+step 046 drop-equivalent-buffer-results: NO MATCH (used <bare>, diff-score 18)
+step 047 hivm-mark-multi-buffer: NO MATCH (used disable-multi-buffer-on-l0c=false disable-multi-buffer-on-l1=false disable-multi-buffer-on-ub=false enable-auto=true enable-preload=true gm-multi-buffer-num=0 l0c-multi-buffer-num=0 l1-multi-buffer-num=0 limit-auto-multi-buffer-of-local-buffer=no-limit limit-auto-multi-buffer-only-for-local-buffer=false limit-mix-auto-multi-buffer-buffer=no-limit multibuffer-mode= set-workspace-multibuffer=2 ub-multi-buffer-num=0, diff-score 15)
+step 048 hivm-plan-memory: NO MATCH (used <bare>, diff-score 18)
+step 049 hivm-mark-real-core-type: NO MATCH (used bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 17)
+step 050 hivm-mark-real-core-type: NO MATCH (used bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 18)
+step 051 hivm-graph-sync-solver: NO MATCH (used <bare>, diff-score 15)
+step 052 hivm-enable-multi-buffer: NO MATCH (used <bare>, diff-score 15)
+step 053 hivm-lower-multi-buffer-counter: NO MATCH (used <bare>, diff-score 19)
+step 054 hivm-lift-lowest-stride: NO MATCH (used <bare>, diff-score 17)
+step 055 scf-canonicalize-iter-arg: NO MATCH (used enable-remove-dead-iter-arg-bwd-patterns=true, diff-score 17)
+step 056 canonicalize-ext: NO MATCH (used enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 18)
+step 057 convert-vector-to-hivmave: NO MATCH (used <bare>, diff-score 18)
+step 058 convert-arith-to-hivmave: NO MATCH (used <bare>, diff-score 7)
+step 059 ave-i1op-soft-impl: NO MATCH (used <bare>, diff-score 7)
+step 060 ave-replace-with-vector-scalar: NO MATCH (used <bare>, diff-score 7)
+step 061 annotation-lowering: NO MATCH (used <bare>, diff-score 17)
+step 062 analyze-vector-layout: NO MATCH (used <bare>, diff-score 7)
+step 063 remove-vector-layout-attr: NO MATCH (used <bare>, diff-score 24)
+step 064 hivm-mark-disable-load: NO MATCH (used <bare>, diff-score 18)
+step 065 convert-hivm-to-std: NO MATCH (used <bare>, diff-score 19)
+step 066 expand-strided-metadata: NO MATCH (used <bare>, diff-score 43)
+step 067 convert-hivmave-to-ave-intrin: NO MATCH (used <bare>, diff-score 84)
+step 068 hoist-vstas: NO MATCH (used <bare>, diff-score 77)
+step 069 convert-scf-to-cf: NO MATCH (used <bare>, diff-score 126)
+step 070 lower-affine: NO MATCH (used <bare>, diff-score 134)
+step 071 convert-hivm-to-llvm: NO MATCH (used <bare>, diff-score 570)
+step 072 lower-affine: NO MATCH (used <bare>, diff-score 509)
+step 073 reconcile-unrealized-casts: NO MATCH (used <bare>, diff-score 568)
+step 074 triton-globalkernelargs-to-llvm: NO MATCH (used <bare>, diff-score 255)
+step 075 hacc-append-device-spec: ALL CANDIDATES FAILED - SKIPPED
+step 076 canonicalize-module: match with <bare>
+step 077 convert-proton-to-hivm: match with <bare>
+step 078 canonicalize: match with <bare>
+step 079 convert-hfusion-to-hivm: match with <bare>
+step 080 triton-global-kernel-args-to-hivm-op: match with <bare>
+step 081 convert-tensor-to-hivm: match with <bare>
+step 082 convert-to-hivm-op: match with <bare>
+step 083 hivm-init-entry-kernel: match with <bare>
+step 084 hivm-normalize-ops: match with <bare>
+step 085 scf-remove-redundant-loop-init: match with <bare>
+step 086 hivm-normalize-matmul: match with <bare>
+step 087 hivm-normalize-convops: match with <bare>
+step 088 hivm-cache-module-target: match with <bare>
+step 089 hivm-insert-fixpipe: match with <bare>
+step 090 hivm-optimize-transpose-placement: match with <bare>
+step 091 hivm-inline-fixpipe: match with <bare>
+step 092 hivm-insert-load-store-for-mix-cv: match with <bare>
+step 093 hivm-infer-buffer-size-from-slice: match with <bare>
+step 094 hivm-insert-cv-tight-coupled-buffer: match with <bare>
+step 095 hivm-insert-convert-layout: match with <bare>
+step 096 hivm-propagate-convert-layout: match with <bare>
+step 097 canonicalize: match with <bare>
+step 098 cse: match with <bare>
+step 099 hivm-combine-optimized-convert-layout: match with <bare>
+step 100 hivm-convert-layout-to-transpose: match with <bare>
+step 101 hivm-tile-batchmm-into-loop: match with <bare>
+step 102 hivm-normalize-matmul: match with <bare>
+step 103 hivm-insert-l12ub-for-debug: match with <bare>
+step 104 hivm-cache-module-target: match with <bare>
+step 105 hivm-insert-fixpipe: match with <bare>
+step 106 hivm-optimize-transpose-placement: match with <bare>
+step 107 hivm-inline-fixpipe: match with <bare>
+step 108 hivm-insert-load-store-for-mix-cv: match with <bare>
+step 109 hivm-infer-buffer-size-from-slice: match with <bare>
+step 110 hivm-insert-cv-tight-coupled-buffer: match with <bare>
+step 111 hivm-clone-tensor-empty: match with <bare>
+step 112 insert-workspace-for-mix-cv: match with <bare>
+step 113 hivm-bind-workspace-arg: match with <bare>
+step 114 hivm-infer-func-core-type: match with <bare>
+step 115 hivm-mark-tightly-coupled-buffer: match with <bare>
+step 116 hivm-mark-multi-buffer: match with <bare>
+step 117 convert-arith-to-affine: match with <bare>
+step 118 scf-canonicalize-iter-arg: match with <bare>
+step 119 canonicalize-ext: match with <bare>
+step 120 scf-for-loop-canonicalization: match with <bare>
+step 121 cse: match with <bare>
+step 122 hivm-opt-single-point: match with <bare>
+step 123 memref-dse: match with <bare>
+step 124 canonicalize-ext: match with <bare>
+step 125 hivm-inline-otf-broadcast: match with <bare>
+step 126 hivm-partition-and-bind-sub-block: match with <bare>
+step 127 hivm-infer-vf-mode: match with <bare>
+step 128 hivm-plan-memory: match with <bare>
+step 129 hivm-mark-tightly-coupled-buffer: match with <bare>
+step 130 hivm-hoist-tightly-coupled-alloc: match with <bare>
+step 131 loop-invariant-code-motion: match with <bare>
+step 132 loop-invariant-subset-hoisting: match with <bare>
+step 133 convert-arith-to-affine: match with <bare>
+step 134 scf-canonicalize-iter-arg: match with <bare>
+step 135 canonicalize-ext: match with <bare>
+step 136 scf-for-loop-canonicalization: match with <bare>
+step 137 cse: match with <bare>
+step 138 hivm-opt-single-point: match with <bare>
+step 139 memref-dse: match with <bare>
+step 140 canonicalize-ext: match with <bare>
+step 141 convert-arith-to-affine: match with <bare>
+step 142 scf-canonicalize-iter-arg: match with <bare>
+step 143 canonicalize-ext: match with <bare>
+step 144 scf-for-loop-canonicalization: match with <bare>
+step 145 cse: match with <bare>
+step 146 hivm-opt-single-point: match with <bare>
+step 147 memref-dse: match with <bare>
+step 148 canonicalize-ext: match with <bare>
+step 149 hivm-mark-real-core-type: match with <bare>
+step 150 hivm-cross-core-gss: match with <bare>
+step 151 hivm-insert-anchors-and-backup: match with <bare>
+step 152 hivm-mark-real-core-type: match with <bare>
+step 153 hivm-insert-infer-workspace-size-func: ALL CANDIDATES FAILED - SKIPPED
+step 154 hivm-split-mix-kernel: match with <bare>
+step 155 hivm-merge-same-preload-scopes: match with <bare>
+step 156 mark-simt-scope-no-inline: match with <bare>
+step 157 inline-scope: match with <bare>
+step 158 inline: match with <bare>
+step 159 hivm-bind-sub-block: match with <bare>
+step 160 convert-arith-to-affine: match with <bare>
+step 161 scf-canonicalize-iter-arg: match with <bare>
+step 162 canonicalize-ext: match with <bare>
+step 163 scf-for-loop-canonicalization: match with <bare>
+step 164 cse: match with <bare>
+step 165 hivm-opt-single-point: match with <bare>
+step 166 memref-dse: match with <bare>
+step 167 canonicalize-ext: match with <bare>
+step 168 hivm-bind-workspace-arg: match with <bare>
+step 169 hivm-plan-memory: match with <bare>
+step 170 hivm-insert-infer-workspace-size-func: match with <bare>
+step 171 lower-memref-ext: match with <bare>
+step 172 fold-tensor-empty: match with <bare>
+step 173 convert-arith-to-affine: match with <bare>
+step 174 scf-canonicalize-iter-arg: match with <bare>
+step 175 canonicalize-ext: match with <bare>
+step 176 scf-for-loop-canonicalization: match with <bare>
+step 177 cse: match with <bare>
+step 178 hivm-opt-single-point: match with <bare>
+step 179 memref-dse: match with <bare>
+step 180 canonicalize-ext: match with <bare>
+step 181 hfusion-simplify-vf-arg: match with <bare>
+step 182 hivm-clone-tensor-empty: match with <bare>
+step 183 hivm-inline-otf-load-store: match with <bare>
+
+final -> run11/final.mlir
+flags -> run11/flags.tsv
+mismatches: 61
+   008 hfusion-pre-vectorization-fusion vs 0011_PreVectorizationFusion_hfusion-pre-vectorization-fusion.mlir,0012_PreVectorizationFusion_hfusion-pre-vectorization-fusion.mlir score 13
+   012 convert-hfusion-to-vector vs 0017_ConvertHFusionToVector_convert-hfusion-to-vector.mlir,0018_ConvertHFusionToVector_convert-hfusion-to-vector.mlir score 2
+   013 canonicalize vs 0019_Canonicalizer_canonicalize.mlir,0020_Canonicalizer_canonicalize.mlir score 2
+   014 canonicalize vs 0021_Canonicalizer_canonicalize.mlir score 4
+   015 inline vs 0022_Inliner_inline.mlir score 4
+   016 hfusion-simplify-vf-arg vs 0023_SimplifyVFArgs_hfusion-simplify-vf-arg.mlir score 4
+   017 cse vs 0024_CSE_cse.mlir score 4
+   018 loop-invariant-promotion vs 0025_LoopInvariantPromotion_loop-invariant-promotion.mlir score 4
+   019 triton-global-kernel-args-to-hivm-op vs 0026_TritonGlobalKernelArgsToHIVMOp_triton-global-kernel-args-to-hivm.mlir score 1
+   023 hivm-insert-load-store-for-mix-cv vs 0030_InsertLoadStoreForMixCV_hivm-insert-load-store-for-mix-cv.mlir score 5
+   024 canonicalize vs 0031_Canonicalizer_canonicalize.mlir score 4
+   025 hivm-clone-tensor-empty vs 0032_CloneTensorEmpty_hivm-clone-tensor-empty.mlir score 4
+   026 auto-blockify-parallel-loop vs 0033_AutoBlockifyParallelLoop_auto-blockify-parallel-loop.mlir score 4
+   027 hivm-mark-multi-buffer vs 0034_MarkMultiBuffer_hivm-mark-multi-buffer.mlir score 4
+   028 convert-arith-to-affine vs 0035_ConvertArithToAffine_convert-arith-to-affine.mlir score 4
+   029 hivm-infer-vf-mode vs 0036_InferVFMode_hivm-infer-vf-mode.mlir score 12
+   030 loop-invariant-code-motion vs 0037_LoopInvariantCodeMotion_loop-invariant-code-motion.mlir score 4
+   031 hivm-mark-real-core-type vs 0038_MarkRealCoreType_hivm-mark-real-core-type.mlir score 4
+   032 hivm-mark-real-core-type vs 0039_MarkRealCoreType_hivm-mark-real-core-type.mlir score 10
+   033 hivm-bind-workspace-arg vs 0040_BindWorkSpaceArg_hivm-bind-workspace-arg.mlir score 30
+   034 lower-memref-ext vs 0041_LowerMemRefExt_lower-memref-ext.mlir score 10
+   035 hivm-clone-tensor-empty vs 0042_CloneTensorEmpty_hivm-clone-tensor-empty.mlir score 15
+   036 hivm-clone-tensor-empty vs 0043_CloneTensorEmpty_hivm-clone-tensor-empty.mlir score 14
+   037 normalize-to-tensor vs 0044_NormalizeToTensorOp_normalize-to-tensor.mlir score 15
+   038 hivm-decompose-alloc-tensor-copy vs 0045_DecomposeAllocTensorCopy_hivm-decompose-alloc-tensor-copy.mlir score 10
+   039 bufferize-module-op vs 0046_BufferizeModuleOp_bufferize-module-op.mlir score 21
+   040 scf-canonicalize-iter-arg vs 0047_CanonicalizeIterArg_scf-canonicalize-iter-arg.mlir,0048_CanonicalizeIterArg_scf-canonicalize-iter-arg.mlir score 25
+   041 canonicalize-ext vs 0049_ExtendedCanonicalizer_canonicalize-ext.mlir score 19
+   042 drop-equivalent-buffer-results vs 0050_DropEquivalentBufferResults_drop-equivalent-buffer-results.mlir score 18
+   043 drop-equivalent-buffer-results vs 0051_DropEquivalentBufferResults_drop-equivalent-buffer-results.mlir score 18
+   044 drop-equivalent-buffer-results vs 0052_DropEquivalentBufferResults_drop-equivalent-buffer-results.mlir score 18
+   045 hivm-infer-mem-scope vs 0053_InferHIVMMemScope_hivm-infer-mem-scope.mlir score 18
+   046 drop-equivalent-buffer-results vs 0054_DropEquivalentBufferResults_drop-equivalent-buffer-results.mlir score 18
+   047 hivm-mark-multi-buffer vs 0055_MarkMultiBuffer_hivm-mark-multi-buffer.mlir score 15
+   048 hivm-plan-memory vs 0056_PlanMemory_hivm-plan-memory.mlir score 18
+   049 hivm-mark-real-core-type vs 0057_MarkRealCoreType_hivm-mark-real-core-type.mlir score 17
+   050 hivm-mark-real-core-type vs 0058_MarkRealCoreType_hivm-mark-real-core-type.mlir score 18
+   051 hivm-graph-sync-solver vs 0059_GraphSyncSolver_hivm-graph-sync-solver.mlir score 15
+   052 hivm-enable-multi-buffer vs 0060_EnableMultiBuffer_hivm-enable-multi-buffer.mlir score 15
+   053 hivm-lower-multi-buffer-counter vs 0061_LowerMultiBufferCounter_hivm-lower-multi-buffer-counter.mlir score 19
+   054 hivm-lift-lowest-stride vs 0062_LiftLowestStride_hivm-lift-lowest-stride.mlir score 17
+   055 scf-canonicalize-iter-arg vs 0063_CanonicalizeIterArg_scf-canonicalize-iter-arg.mlir score 17
+   056 canonicalize-ext vs 0064_ExtendedCanonicalizer_canonicalize-ext.mlir score 18
+   057 convert-vector-to-hivmave vs 0065_ConvertVectorToHIVMAVE_convert-vector-to-hivmave.mlir score 18
+   058 convert-arith-to-hivmave vs 0066_ConvertArithToHIVMAVE_convert-arith-to-hivmave.mlir,0067_ConvertArithToHIVMAVE_convert-arith-to-hivmave.mlir score 7
+   059 ave-i1op-soft-impl vs 0068_I1opSoftImpl_ave-i1op-soft-impl.mlir,0069_I1opSoftImpl_ave-i1op-soft-impl.mlir score 7
+   060 ave-replace-with-vector-scalar vs 0070_ReplaceWithVectorScalar_ave-replace-with-vector-scalar.mlir score 7
+   061 annotation-lowering vs 0071_AnnotationLowering_annotation-lowering.mlir score 17
+   062 analyze-vector-layout vs 0072_AnalyzeVectorLayout_analyze-vector-layout.mlir,0073_AnalyzeVectorLayout_analyze-vector-layout.mlir score 7
+   063 remove-vector-layout-attr vs 0074_RemoveVectorLayoutAttr_remove-vector-layout-attr.mlir,0075_RemoveVectorLayoutAttr_remove-vector-layout-attr.mlir,0076_RemoveVectorLayoutAttr_remove-vector-layout-attr.mlir score 24
+   064 hivm-mark-disable-load vs 0077_MarkDisableLoad_hivm-mark-disable-load.mlir score 18
+   065 convert-hivm-to-std vs 0078_ConvertHIVMToStandard_convert-hivm-to-std.mlir score 19
+   066 expand-strided-metadata vs 0079_ExpandStridedMetadata_expand-strided-metadata.mlir score 43
+   067 convert-hivmave-to-ave-intrin vs 0080_ConvertHIVMAVEToAVEIntrin_convert-hivmave-to-ave-intrin.mlir score 84
+   068 hoist-vstas vs 0081_HoistVstas_hoist-vstas.mlir,0082_HoistVstas_hoist-vstas.mlir,0083_HoistVstas_hoist-vstas.mlir score 77
+   069 convert-scf-to-cf vs 0084_SCFToControlFlow_convert-scf-to-cf.mlir score 126
+   070 lower-affine vs 0085_ConvertAffineToStandard_lower-affine.mlir score 134
+   071 convert-hivm-to-llvm vs 0086_ConvertHIVMToLLVM_convert-hivm-to-llvm.mlir score 570
+   072 lower-affine vs 0087_ConvertAffineToStandard_lower-affine.mlir score 509
+   073 reconcile-unrealized-casts vs 0088_ReconcileUnrealizedCasts_reconcile-unrealized-casts.mlir score 568
+   074 triton-globalkernelargs-to-llvm vs 0089_TritonGlobalKernelArgsToLLVM_triton-globalkernelargs-to-llvm.mlir score 255

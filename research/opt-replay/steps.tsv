@@ -1,0 +1,232 @@
+0	1	hacc-append-device-spec	custom-aic-number=28 custom-aiv-number=56 hivmc-version= target=Ascend950
+1	1	canonicalize-module	
+2	2	hfusion-uplift-while-to-for	bypass-shape-registry=false enable-preload=false set-workspace-multibuffer=0
+3	1	hfusion-legalize-bool	enable-clamp=true
+4	2	erase-symbol	
+5	2	hfusion-legalize-scalar	
+6	1	convert-arith-to-hfusion	
+7	1	convert-math-to-hfusion	enable-fma=true
+8	1	symbol-dce	
+9	1	convert-gpu-to-hfusion	
+10	1	adapt-triton-kernel	hivmc-version=
+11	1	symbol-dce	
+12	1	convert-tensor-to-hfusion	
+13	2	canonicalize-tensor-reshape	
+14	1	cse	
+15	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+16	2	normalize-tensor-ops	skip-aligned-slice=true
+17	1	convert-arith-to-hfusion	
+18	2	hfusion-generalize	
+19	2	hfusion-fold-unit-dims	
+20	1	cse	
+21	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+22	2	normalize-tensor-ops	skip-aligned-slice=true
+23	2	hfusion-optimize-scalar-transfers	
+24	1	cse	
+25	1	symbol-dce	
+26	1	convert-arith-to-hfusion	
+27	1	convert-math-to-hfusion	enable-fma=true
+28	1	convert-linalg-to-hfusion	
+29	1	symbol-dce	
+30	1	convert-gpu-to-hfusion	
+31	1	adapt-triton-kernel	hivmc-version=
+32	1	symbol-dce	
+33	1	convert-tensor-to-hfusion	
+34	2	canonicalize-tensor-reshape	
+35	1	cse	
+36	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+37	2	normalize-tensor-ops	skip-aligned-slice=true
+38	1	convert-arith-to-hfusion	
+39	2	hfusion-convert-generic-to-named	
+40	2	hfusion-legalize-bf16	
+41	2	hfusion-legalize-fp8	
+42	2	hfusion-decompose	hfusion-decompose-phase=no-constraint
+43	2	hfusion-normalize-slice-ops	skip-aligned-slice=false
+44	2	hfusion-generic-unroller	
+45	2	hfusion-normalize-ops	enable-div-rem-pow2=true enable-fast-div=true enable-fma=true enable-high-precision=true use-regbase=false
+46	1	hfusion-legalize-bool	enable-clamp=false
+47	2	hfusion-simplify-ops	
+48	2	hfusion-inline-brc	
+49	2	hfusion-normalize-ops	enable-div-rem-pow2=true enable-fast-div=true enable-fma=true enable-high-precision=true use-regbase=false
+50	1	cse	
+51	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+52	2	normalize-tensor-ops	skip-aligned-slice=true
+53	2	propagate-reshape	for-hivm=false for-regbased=true max-unit-dims-for-propagation=10 skip-scope=true
+54	2	fold-tensor-empty	
+55	2	canonicalize-tensor-reshape	
+56	1	cse	
+57	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+58	2	normalize-tensor-ops	skip-aligned-slice=true
+59	2	hfusion-flatten-ops	flatten-mode=tidy multi-dynamic-shape=false register-based=true skip-host=false skip-scope=true use-preorder-walk-traversal=true
+60	2	canonicalize-tensor-reshape	
+61	2	normalize-last-dim-unaligned-tensor-op	
+62	1	cse	
+63	1	canonicalize	disable-patterns=FoldTransposeWithTranspose enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+64	2	normalize-tensor-ops	skip-aligned-slice=true
+65	2	fold-tensor-empty	
+66	1	cse	
+67	1	canonicalize	disable-patterns=FoldTransposeWithTranspose enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+68	2	normalize-tensor-ops	skip-aligned-slice=true
+69	2	hfusion-inline-brc	
+70	2	hfusion-normalize-ops	enable-div-rem-pow2=true enable-fast-div=true enable-fma=true enable-high-precision=true use-regbase=false
+71	1	hfusion-add-ffts-addr	force-add-ffts-addr=-1
+72	1	hfusion-hoist-tensor-empty	
+73	2	hfusion-decompose	hfusion-decompose-phase=after-hfusion-flatten
+74	1	hfusion-select-hivm-vectorize	
+75	1	cse	
+76	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+77	2	normalize-tensor-ops	skip-aligned-slice=true
+78	2	fold-extract-insert-pair	
+79	2	hivm-sink-op-to-consumer-in-loop	
+80	1	outline-scope	outline-marked-scopes-only=true
+81	1	hfusion-vectorize-ops	for-manual-scope=true
+82	2	lower-vector-mask	
+83	1	hfusion-simplify-vf-arg	
+84	1	cse	
+85	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+86	2	normalize-tensor-ops	skip-aligned-slice=true
+87	2	materialize-vector-write-to-destination	
+88	1	vf-fusion	enable-ar=false enable-cast-opt=false enable-new-tree-reduce-policy=true enable-outline-arith=false enable-outline-cf=false enable-outline-cube=false enable-outline-memref=false enable-predicate-sink-across-sync=true enable-ra=true enable-vf-stack-limit=false fusion-mode=max-parallel max-vf-params=58
+89	2	hfusion-flatten-ops	flatten-mode=tidy multi-dynamic-shape=false register-based=true skip-host=false skip-scope=true use-preorder-walk-traversal=true
+90	1	cse	
+91	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+92	2	normalize-tensor-ops	skip-aligned-slice=true
+93	2	hivm-fuse-transpose-into-load	
+94	2	hfusion-pre-vectorization-fusion	enable-triton-compile=true enable-vf-stack-limit=false max-fused-elementwise-ops=-1
+95	2	hfusion-prepare-i1-nx1-for-vectorization	
+96	2	hfusion-flatten-reduction-regions	
+97	1	cse	
+98	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+99	2	normalize-tensor-ops	skip-aligned-slice=true
+100	1	hfusion-auto-vectorize-v2	emit-transform-sequence=false enable-cross-if-fusion=false enable-multiple-consumer-fusion=true enable-vf-stack-limit=false max-fused-ops=15 tree-reduce=true vector-length=256
+101	2	normalize-tensor-ops	skip-aligned-slice=true
+102	1	outline-vector-function	
+103	1	hivm-inline-vf-scope	
+104	1	hfusion-auto-vectorize-verifier	verify-free-vector-func=true verify-free-vector-region=false
+105	1	tree-reduce-v2	ascend-style-ar=true ascend-style-ra=false direct-register-ra=true enable-ar=false enable-ra=true only-legacy-scope=false only-marked=true
+106	1	tree-reduce-v2	ascend-style-ar=true ascend-style-ra=false direct-register-ra=false enable-ar=false enable-ra=true only-legacy-scope=true only-marked=false
+107	2	convert-hfusion-to-vector	
+108	2	hfusion-remove-mask-from-unaligned-reduction-loop	
+109	2	lower-vector-mask	
+110	1	inline	default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4
+111	1	hfusion-pull-fill-into-vector-function	
+112	1	hfusion-simplify-vf-arg	
+113	1	loop-invariant-subset-hoisting	
+114	1	cse	
+115	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+116	2	normalize-tensor-ops	skip-aligned-slice=true
+117	1	loop-invariant-promotion	
+118	2	hfusion-unroll-and-forward	max-body-ops=16 max-unroll=4
+119	2	remove-redundant-write-and-read-pair	
+120	1	scf-for-loop-canonicalization	
+121	1	cse	
+122	1	canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+123	2	normalize-tensor-ops	skip-aligned-slice=true
+124	1	convert-proton-to-hivm	
+125	2	canonicalize	disable-patterns=ReinterpretCastConstantArgumentFolder enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+126	1	convert-hfusion-to-hivm	is-disable-size-align-for-cast=false is-enable-ubuf-saving=false mm-map-mode=macro_instr
+127	2	triton-global-kernel-args-to-hivm-op	
+128	1	convert-tensor-to-hivm	
+129	1	convert-to-hivm-op	
+130	2	hivm-init-entry-kernel	
+131	2	hivm-normalize-ops	enable-high-precision=true
+132	1	scf-remove-redundant-loop-init	
+133	1	hivm-normalize-matmul	
+134	1	hivm-normalize-convops	
+135	1	hivm-cache-module-target	
+136	1	hivm-insert-fixpipe	
+137	1	hivm-optimize-transpose-placement	dump-dir=
+138	1	hivm-inline-fixpipe	inline-quant-scale=false
+139	2	hivm-insert-load-store-for-mix-cv	disable-tight-coupled-buffer=false enable-legacy=false infer-fixpipe-dma-mode=false target=Ascend950
+140	2	hivm-infer-buffer-size-from-slice	
+141	2	hivm-insert-cv-tight-coupled-buffer	only-insert-tightly-coupled-buffer=true
+142	2	hivm-insert-convert-layout	
+143	2	hivm-propagate-convert-layout	allow-agnostic-ops=false enable-elementwise-propagate=false
+144	2	canonicalize	disable-patterns=ReinterpretCastConstantArgumentFolder enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+145	2	cse	
+146	2	hivm-combine-optimized-convert-layout	
+147	2	hivm-convert-layout-to-transpose	use-3d-transpose=true
+148	2	hivm-tile-batchmm-into-loop	keep-regbase-batch=false
+149	1	hivm-normalize-matmul	
+150	1	hivm-insert-l12ub-for-debug	
+151	1	hivm-cache-module-target	
+152	1	hivm-insert-fixpipe	
+153	1	hivm-optimize-transpose-placement	dump-dir=
+154	1	hivm-inline-fixpipe	inline-quant-scale=false
+155	2	hivm-insert-load-store-for-mix-cv	disable-tight-coupled-buffer=false enable-legacy=false infer-fixpipe-dma-mode=false target=Ascend950
+156	2	hivm-infer-buffer-size-from-slice	
+157	2	hivm-insert-cv-tight-coupled-buffer	only-insert-tightly-coupled-buffer=true
+158	2	hivm-clone-tensor-empty	
+159	1	insert-workspace-for-mix-cv	
+160	2	hivm-bind-workspace-arg	enable-sub-workspace=false
+161	1	hivm-infer-func-core-type	
+162	2	auto-blockify-parallel-loop	
+163	2	hivm-mark-tightly-coupled-buffer	bypass-shape-registry=false enable-preload=true skip-registered-kernels=true workspace-multibuffer-num=2
+164	2	hivm-mark-multi-buffer	disable-multi-buffer-on-l0c=false disable-multi-buffer-on-l1=false disable-multi-buffer-on-ub=false enable-auto=true enable-preload=true gm-multi-buffer-num=0 l0c-multi-buffer-num=0 l1-multi-buffer-num=0 limit-auto-multi-buffer-of-local-buffer=no-limit limit-auto-multi-buffer-only-for-local-buffer=false limit-mix-auto-multi-buffer-buffer=no-limit multibuffer-mode= set-workspace-multibuffer=2 ub-multi-buffer-num=0
+165	1	convert-arith-to-affine	
+166	2	scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true
+167	1	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+168	1	scf-for-loop-canonicalization	
+169	1	cse	
+170	2	hivm-opt-single-point	
+171	2	memref-dse	
+172	2	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+173	2	hivm-inline-otf-broadcast	
+174	1	hivm-partition-and-bind-sub-block	pin-free-nodes=false
+175	2	hivm-infer-vf-mode	
+176	1	hivm-plan-memory	disable-tightly-coupled-buffer-reuse=false disable-vf-reachable-check=false enable-global-workspace-reuse=false enable-memory-display=false mem-plan-mode=global-work-space-plan plan-memory-strategy=default restrict-inplace-as-isa=false simt-vf-dynamic-size=216
+177	2	hivm-mark-tightly-coupled-buffer	bypass-shape-registry=false enable-preload=false skip-registered-kernels=false workspace-multibuffer-num=0
+178	2	hivm-hoist-tightly-coupled-alloc	
+179	1	loop-invariant-code-motion	
+180	1	loop-invariant-subset-hoisting	
+181	1	convert-arith-to-affine	
+182	2	scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true
+183	1	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+184	1	scf-for-loop-canonicalization	
+185	1	cse	
+186	2	hivm-opt-single-point	
+187	2	memref-dse	
+188	2	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+189	1	convert-arith-to-affine	
+190	2	scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true
+191	1	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+192	1	scf-for-loop-canonicalization	
+193	1	cse	
+194	2	hivm-opt-single-point	
+195	2	memref-dse	
+196	2	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+197	1	hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2
+198	2	hivm-cross-core-gss	always-use-pipe-s=false block-all-sync=false disable-auto-inject-block-sync=false enable-cv-patterns=false enable-non-recursive-loop-unrolling=true force-is-mem-based=false force-is-reg-based=false round-robin-event-ids=true solver-version=v2 use-different-multibuffer-flag-ids=false
+199	1	hivm-insert-anchors-and-backup	cleanup=false insert-anchor-before-cube-and-vector-ops=true insert-anchor-only-before-cube-ops=false insert-anchor-only-before-vector-ops=false insert-anchor-ops-before-all=false insert-anchor-ops-before-mem-effect-ops=false
+200	1	hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=true set-workspace-multibuffer=2
+201	3	hivm-insert-infer-workspace-size-func	
+202	1	hivm-split-mix-kernel	
+203	1	hivm-merge-same-preload-scopes	bypass-shape-registry=false enable-preload=true set-workspace-multibuffer=2
+204	1	mark-simt-scope-no-inline	
+205	1	inline-scope	force-inline=false lower-affine-apply-for-inlining=false
+206	1	inline	default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4
+207	1	hivm-bind-sub-block	batch-matmul=false enable-tile=true strict-mode=true
+208	1	convert-arith-to-affine	
+209	2	scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true
+210	1	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+211	1	scf-for-loop-canonicalization	
+212	1	cse	
+213	2	hivm-opt-single-point	
+214	2	memref-dse	
+215	2	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+216	2	hivm-bind-workspace-arg	enable-sub-workspace=true
+217	1	hivm-plan-memory	disable-tightly-coupled-buffer-reuse=false disable-vf-reachable-check=false enable-global-workspace-reuse=false enable-memory-display=false mem-plan-mode=global-work-space-plan plan-memory-strategy=default restrict-inplace-as-isa=false simt-vf-dynamic-size=216
+218	1	hivm-insert-infer-workspace-size-func	
+219	1	lower-memref-ext	
+220	2	fold-tensor-empty	
+221	1	convert-arith-to-affine	
+222	2	scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true
+223	1	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+224	1	scf-for-loop-canonicalization	
+225	1	cse	
+226	2	hivm-opt-single-point	
+227	2	memref-dse	
+228	2	canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true
+229	1	hfusion-simplify-vf-arg	
+230	2	hivm-clone-tensor-empty	
+231	2	hivm-inline-otf-load-store	

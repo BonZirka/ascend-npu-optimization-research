@@ -1,0 +1,110 @@
+# Step-by-step `bishengir-opt` replay — results and feasibility verdict
+
+Goal (user criterion): reproduce the compilation pipeline pass-by-pass with
+individual `bishengir-opt` invocations, in the correct order with correct
+flags, ending in a **byte-identical kernel** — so the agent can intervene at
+any intermediate point.
+
+Tools: `research/opt-replay/` (`parse_pipeline.py`, `build_from_dumps.py`,
+`infer_steps.py`, `probe_step.py`, `compare.py`, `replay.sh`) + the genuine
+per-pass dump corpus (triton_autodump, scale_shift kernel) as the per-step
+oracle.
+
+## What worked
+
+1. **All passes of the real pipeline run standalone.** The genuine sequence
+   (75 invocations for the vector/hfusion pipeline, recovered from the
+   autodump corpus with invocation-collapsing rules) plus the regbase tail
+   (109 passes from the `rep.yaml` reproducer string) all execute as
+   individual `bishengir-opt -pass-pipeline=builtin.module(...)` runs —
+   185 invocations, none fail after one fix (see below).
+2. **~25% of the steps reproduce the genuine per-pass dumps byte-exactly**
+   (modulo SSA/loc renumbering), including every pre-outline step and most
+   of the vectorization segment. Several more differ only by constant
+   definition *ordering* (semantically identical IR).
+3. **Flags are inferable per-step against the dump oracle.** Trying bare +
+   every option variant seen in the reproducer strings, the correct flags
+   win. Discovered by inference: `hfusion-flatten-ops` needs
+   `flatten-mode=tidy register-based=true skip-scope=true
+   use-preorder-walk-traversal=true`; `hacc-append-device-spec` takes the
+   core counts; `inline` runs with `inlining-threshold=4294967295`; the
+   canonicalize family runs `enable-extended-patterns=true` (hfusion
+   region) vs `disable-patterns=ReinterpretCastConstantArgumentFolder` (hivm
+   region). The full per-step table is in `flags-from-log.tsv`.
+4. **One driver-context gap was closed by inserting a pass.** The genuine
+   `outline-vector-function` (running inside the driver) produces outlined
+   functions carrying `hivm.func_core_type = <AIV>`; our standalone outline
+   produced `hivm.vector_function, no_inline` instead, which later made
+   `auto-blockify-parallel-loop` fail with `Physical block num cannot be
+   inferred`. Inserting `hivm-infer-func-core-type` right after outlining
+   restored the attribute and unblocked the rest of the pipeline
+   (`steps4.tsv` encodes the insertion).
+
+## What does not work yet
+
+The end-to-end criterion is **not met**: after the full 185-step chain the
+final IR differs from the golden `module.hivm.opt.mlir` (2.7% line-equality)
+and `hivmc` rejects it (`Failed to compile BiShengLIR for device`).
+
+Diff-score profile over the chain (from `infer10.log`/`infer11.log`):
+scores of 0 through the whole vectorization segment; then a handful of small
+real divergences; from the `hivm-bind-workspace-arg` region the background
+divergence grows (~15-30 lines); the LLVM/regbase tail diverges massively
+(score 500+). Two hard seeds dominate:
+
+- **`hfusion-pre-vectorization-fusion` (diff-score 13)**: the genuine
+  invocation produces extra index arithmetic (`arith.muli` by 1024 +
+  `index_cast`) inside the fused function that no option candidate we tried
+  reproduces. The pass reads driver-internal state beyond its declared
+  options (`enable-triton-compile`, `enable-vf-stack-limit`,
+  `max-fused-elementwise-ops` all tried, incl. combinations).
+- **`hivm-bind-workspace-arg` / memory-planning region**: genuine state
+  carries workspace-arg structures our chain lacks; the driver seeds them
+  outside the visible pass sequence.
+
+Root causes (caveats for anyone repeating this):
+
+1. **The driver injects context that is not in the pass option list.**
+   Passes read globals the CLI driver sets (core counts, kernel-compile
+   mode, workspace layout). Running the same pass under `bishengir-opt`
+   starts from defaults. Some of it is repairable (the func-core-type
+   insertion), some is not yet mapped.
+2. **The dump order is an approximation of the true sequence.**
+   `--mlir-print-ir-after-change` hides no-change passes, and the
+   fingerprint noise prints text-identical IR; both blur the exact
+   invocation list. Missing-but-real no-ops are harmless, but any hidden
+   *stateful* pass would shift us.
+3. **The reproducer strings describe pipelines assembled for *other*
+   inputs** (dynamic per-input assembly): they provide option *variants*
+   but not the genuine per-invocation choices.
+4. Cosmetic-but-score-breaking printing artifacts: hoisted alias
+   definitions vs inline `affine_map` text (solved by inlining in the
+   comparator), constant definition order, `%name_N` dedup suffixes.
+
+## Verdict
+
+- **Mechanically feasible**: every pass runs standalone, in the recovered
+  order, with inferable flags; a quarter of the pipeline is already
+  bit-faithful and the first real blocker was surgically fixable.
+- **Byte-identical kernel: not yet.** The remaining gap concentrates in a
+  small number of driver-context-dependent passes. The most promising
+  closures: (a) read the driver binary's pipeline-assembly code to
+  enumerate its global seeding (strings/objdump around the pass-registry
+  init), (b) run the genuine compile under a debugger tracing
+  `PassManager::add`/`pass.options` to dump each invocation's options, or
+  (c) extend triton_autodump to also record pass options (MLIR prints them
+  in the `IR Dump After <name>{...}` banner when the pass has options —
+  verify banner content).
+
+## Artifacts
+
+- `research/opt-replay/` — all scripts, step tables (`steps.tsv` from the
+  reproducer string, `steps3.tsv` from the dump corpus (75), `steps4.tsv`
+  (+func-core-type insertion, 76), `steps5.tsv` (+regbase tail, 185)),
+  logs (`infer10.log`, `infer11.log`), flags (`flags-from-log.tsv`),
+  `golden.mlir`, `final.mlir` (our chain end).
+- A5run `~/opt-replay/` — the same, plus `run7`..`run11` step dirs.
+- Baseline facts: wheel `bishengir-compile` on the dumped ttadapter IR with
+  the captured flags reproduces the stock kernel byte-identically
+  (`61264dbe...`) — the monolithic path is proven; only the step-by-step
+  decomposition is open.

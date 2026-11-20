@@ -128,8 +128,35 @@ forensically-exact pipeline behind. The remaining gap (driver globals read
 by option-insensitive passes) requires either a debugger on A5run or
 reversing the driver's assembly code.
 
+## Follow-up 2: always-available pipeline, no crash needed (2026-11-20)
 
+Solved with `--mlir-pass-statistics --mlir-pass-statistics-display=pipeline`:
 
+- the driver prints the **exact executed pipeline for every pass manager it
+  runs** — order, nesting (`'func.func' Pipeline` markers), and all no-op
+  passes — with **no failure required**; verified byte-neutral (kernel.o
+  sha unchanged, `61264dbe...`).
+- the driver runs **four pass managers back to back** (413 pass invocations
+  for scale_shift: 232 + 133 + 41 + 7). This also resolves the old
+  mystery: the crash-reproducer string (232 passes) is pass manager 1's
+  assembly — the dump order we replayed was a mix of changed passes from
+  all four.
+- triton_autodump (mlir-scripts `48e5b13`) now emits `pipeline.N.txt` in
+  every dump dir: one ready-to-run `bishengir-opt` invocation per pass with
+  correct `builtin.module(...)`/`func.func(...)` nesting, sectioned per
+  pass manager, options from `KNOWN_OPTIONS` where established, and TODO
+  notes where the arg name is unverified or the pass is compile-driver-only.
+  A copy for scale_shift is in this directory.
+- `reproducer.N.yaml` still lands on any real failure (exact options).
+
+Remaining caveats for a byte-identical step-by-step replay: some passes in
+PMs 2-4 (regbase/lowering) may be compile-driver-only (absent from
+`bishengir-opt`'s registry — flagged TODO), and option-insensitive
+driver-global state (pre-vectorization-fusion) still applies. PM1 + the
+known options are replayable today; the boundary IR states between PMs are
+in the dump corpus for verification.
+
+## Artifacts
 - `research/opt-replay/` — all scripts, step tables (`steps.tsv` from the
   reproducer string, `steps3.tsv` from the dump corpus (75), `steps4.tsv`
   (+func-core-type insertion, 76), `steps5.tsv` (+regbase tail, 185)),

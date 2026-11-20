@@ -204,3 +204,49 @@ give complete visibility for choosing intervention points.
 
 Artifacts: `infer17.log`, `run17/final.mlir`, `steps6.tsv` (the 412-step
 table), A5run `~/opt-replay/run12..run17`.
+
+## Follow-up 4: the driver's built-in injection hooks (2026-11-20)
+
+`bishengir-compile --help-hidden` exposes intervention primitives we had
+missed:
+
+- `--inject-ir-after=<pass_id>@<file>` / `--inject-ir-before=...` — **dead
+  options in this build**: the config never receives them (`--debug-only=inject-ir`
+  shows `filePath = ` empty); silently ignored.
+- `--inject-ir-from-file=<file>` — **wired**: an InjectIR pass (created via
+  `bishengir::createInjectIRPass(StringRef)`, instrumentation
+  `InjectIRInstrumentation::runAfterPass`, a string-keyed pass-id map) loads
+  the file and replaces matching functions. Debug channel: `--debug-only=inject-ir`.
+- `--only-run-hivm-pipeline` exists as well (untested).
+
+Empirics of `--inject-ir-from-file`:
+- it fires EARLY (before PM1's first pass dump) despite the file-replace
+  semantics suggesting a late stage; the replacement is verified at the
+  "BiShengSIMD pipeline" boundary;
+- identity injection with the input IR fails verification
+  (`argument attribute array ... got 9, but expected 12`) — the replace
+  loses/mismatches per-arg attribute arrays relative to the pipeline's
+  expectations;
+- injecting the post-PM1 module dump (12-arg kernel shape) fails the same way;
+- injecting the golden (post-everything) IR aborts on dialect loading
+  (`hivm_regbaseintrins` inside a multi-threaded context);
+- `--mlir-disable-threading` exists as a string but is not a registered
+  option.
+
+**Conclusion**: the hooks exist but the from-file replace is not usable as-is
+(attribute-array mismatch at the SIMD-pipeline boundary). The two paths to
+"make it work", both now precisely scoped:
+
+1. **Patch `bishengir-opt` registration** (small): the OutlineAllocInVF /
+   OutlineCopyInVF pass classes are fully linked (symbols
+   `_GLOBAL__sub_I_OutlineAllocInVF.cpp`, `runOnOperation` present) but never
+   `registerPass`-ed; their registration call exists in a
+   register-*Passes function the opt main never invokes. Patching opt's main
+   to call it removes the last *unregistered-pass* blocker. The remaining
+   step-by-step blockers after that are driver-global state (vector capacity,
+   gss) — patchable the same way once identified.
+2. **Patch the driver's InjectIR** (better): fix the attribute-array handling
+   in the replace (or move the file parse to startup, single-threaded) — then
+   `--inject-ir-from-file` becomes the agent's intervention primitive with
+   the genuine pipeline (including all compile-only passes) running around
+   it, byte-identity guaranteed by driver determinism (proven repeatedly).

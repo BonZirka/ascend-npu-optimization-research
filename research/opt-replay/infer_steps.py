@@ -158,6 +158,19 @@ for line_no, line in enumerate(steps_tsv.read_text().splitlines()):
         cmd = [str(OPT), str(state_path),
                f"-pass-pipeline=builtin.module({body})", "-o", str(out)]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if res.returncode != 0 and "restricted to" in (res.stderr or ""):
+            # wrong nesting level: retry with the pass wrapped at the other level
+            if level == "1" and not body.startswith("func.func("):
+                alt = f"-pass-pipeline=builtin.module(func.func({body}))"
+            elif body.startswith("func.func("):
+                alt = f"-pass-pipeline=builtin.module({body[len('func.func('):-1]})"
+            else:
+                alt = None
+            if alt:
+                res2 = subprocess.run([str(OPT), str(state_path), alt, "-o", str(out)],
+                                      capture_output=True, text=True, timeout=600)
+                if res2.returncode == 0:
+                    res = res2
         if res.returncode != 0:
             err.write_text(res.stdout + res.stderr)
             continue

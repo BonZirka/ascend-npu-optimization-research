@@ -276,3 +276,53 @@ Our replayed chain end (run17, post-412 = the 0089-shaped state) is
 rejected by hivmc — it must be stopped at the window and, to be
 byte-identical, the chain must reach that window without divergence
 (the current PM2+ drift/skips prevent that).
+
+## Follow-up 6: the 72-call dump-chain replay (2026-11-20)
+
+User proposal: run bishengir-opt ONLY for the invocations that changed
+something (~87 dumps = 72 collapsed invocations), each validated against
+the genuine dump that follows it. Implemented as `replay_dumps.py`
+(vault research/opt-replay/):
+
+- Collapse rules: module dumps = one invocation; nested dumps = per run of
+  distinct function symbols; repeated symbol+sha = fingerprint noise.
+- Two modes: `--advance genuine` (per-invocation reproducibility matrix,
+  failures = tooling, no compounding) and `--advance ours` (the real chain).
+- State reconstruction: module dumps reset the state; nested fragments are
+  spliced by symbol (indentation-based block detection — brace counting
+  fails on MLIR's `} {attr}` closers; stats-report text appended to dumps
+  must be truncated at `===---`).
+- Canonical comparison gotcha: genuine fragments print multi-use aliases
+  inline and unindented; our module-level print hoists them to `#map`/
+  `#loc` defs. Comparisons must inline the module header's alias defs or
+  every fragment compare spuriously mismatches (this flipped 16 false
+  no-matches, incl. hfusion-pre-vectorization-fusion).
+
+Clean-reproduction check (user challenge): corpus deleted, regenerated
+(TRITON_AUTODUMP=1 scale_shift.py, 20261120_233614); hivmc on fresh
+0086/0087/0088 -> 61264dbe...; pipeline.0.txt byte-identical modulo temp
+paths; fresh matrix reproduces 51/21/0 exactly, then 67/5/0 after the
+alias fix. No contamination.
+
+Per-invocation matrix (run23-genuine): 67/72 MATCH, 5 no-match, 0 failed:
+- inv 014 canonicalize (score 3): SOLVED - dumps 0019-0021 are the
+  internal canonicalize of `inline{default-pipeline=canonicalize
+  inlining-threshold=4294967295 max-iterations=4}` (inline inlines the
+  3-arg wrapper into the caller; banner cannot distinguish internal from
+  standalone canonicalize). inline{...}+canonicalize -> score 0.
+- inv 068 convert-hivm-to-llvm (score 476): SOLVED to score 1 -
+  `use-bare-ptr-memref-call-conv=true` (func-level pass; the genuine
+  dump's `!llvm.ptr<6>` args). Remaining 1 line deferred.
+- inv 020 convert-to-hivm-op (4), inv 023 hivm-insert-load-store-for-mix-cv
+  (5), inv 039 bufferize-module-op (16): deferred (small attr/layout/
+  constant-order differences).
+
+A/B compile of the hivmc-entry snapshots: genuine snapshot ->
+61264dbec6abb385 (stock); ours-chain snapshot -> core dump (hivmc aborts
+without diagnostics; 445-line IR diff). Ours chain: 25/46/1, first
+divergence = inv 014 (now solved), then inv 026 auto-blockify crashes on
+the drifted state.
+
+Environment hygiene: /tmp on A5run is shared across users - never use
+generic /tmp file names; `bash -ic` can pull other users' conda envs -
+use explicit ~/.conda/envs/A5VK-aof paths.

@@ -82,9 +82,63 @@ def pack(work, output, fixture_root=None, *, runtimes: tuple = ()):
         result.replace(output)
 
 
-def unpack(source, dest, *, checkpoint=None, everything=False, runtimes: tuple = ()):
-    if everything and checkpoint is not None:
-        raise ValueError("--all and --checkpoint are mutually exclusive")
+def fork(source, dest, *, checkpoint=None, at_label=None):
+    """Create a trimmed copy of an archive: history truncated at the fork point.
+
+    Commits after the fork checkpoint are dropped together with their entries
+    and any objects they alone referenced, so the fork carries no redundant
+    data. Fixture members and runtime bindings are copied verbatim.
+    """
+    if (checkpoint is None) == (at_label is None):
+        raise ValueError("fork requires exactly one of --checkpoint or --at")
+    dest = dest.resolve()
+    if dest.suffix != ".aof":
+        raise ValueError("fork destination must be an .aof archive")
+    if dest.exists():
+        raise ValueError(f"destination exists: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=dest.parent) as tmp, ZipFile(source) as src:
+        manifest = json.loads(src.read("manifest.json"))
+        if manifest.get("format") != FORMAT or manifest.get("version") != 3:
+            raise ValueError("unsupported AOF archive format or version")
+        db_path = Path(tmp) / DATABASE
+        with src.open(DATABASE) as f, open(db_path, "wb") as out:
+            shutil.copyfileobj(f, out)
+        history = CheckpointStore(db_path).history()
+        if not history:
+            raise ValueError("archive contains no checkpoints")
+        if at_label is not None:
+            matching = [entry for entry in history if entry.label == at_label]
+            if not matching:
+                raise ValueError(f"no checkpoint with label {at_label!r} in the archive")
+            revision = matching[-1].id
+        else:
+            revision = checkpoint
+        if revision not in {entry.id for entry in history}:
+            raise ValueError(f"checkpoint {revision} is not in the archive")
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("DELETE FROM entries WHERE checkpoint > ?", (revision,))
+            db.execute("DELETE FROM commits WHERE id > ?", (revision,))
+            db.execute("DELETE FROM objects WHERE digest NOT IN (SELECT digest FROM entries)")
+        result = Path(tmp) / "fork.zip"
+        with ZipFile(result, "w", compression=ZIP_DEFLATED) as out:
+            out.write(db_path, DATABASE)
+            for info in src.infolist():
+                name = info.filename
+                if name in (DATABASE, "manifest.json"):
+                    continue
+                safe_name(name)
+                out.writestr(name, src.read(name))
+            out.writestr("manifest.json", json.dumps(dict(manifest, checkpoint=revision), indent=2))
+        result.replace(dest)
+        return revision
+
+
+def unpack(source, dest, *, checkpoint=None, at_label=None, everything=False, runtimes: tuple = ()):
+    if everything and (checkpoint is not None or at_label is not None):
+        raise ValueError("--all cannot be combined with --checkpoint or --at")
+    if checkpoint is not None and at_label is not None:
+        raise ValueError("--checkpoint and --at are mutually exclusive")
     dest = dest.parent.resolve() / dest.name
     if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
         raise ValueError(f"destination must be new or empty: {dest}")
@@ -128,7 +182,13 @@ def unpack(source, dest, *, checkpoint=None, everything=False, runtimes: tuple =
                 materialize(store, entry.id, stage / "checkpoints" / f"{entry.id:04d}-{label}")
             stage.replace(dest)
             return
-        revision = checkpoint if checkpoint is not None else manifest["checkpoint"]
+        if at_label is not None:
+            matching = [c for c in history if c.label == at_label]
+            if not matching:
+                raise ValueError(f"no checkpoint with label {at_label!r} in the archive")
+            revision = matching[-1].id
+        else:
+            revision = checkpoint if checkpoint is not None else manifest["checkpoint"]
         if revision not in {entry.id for entry in history}:
             raise ValueError(f"checkpoint {revision} is not in the archive")
         if runtime is not None:

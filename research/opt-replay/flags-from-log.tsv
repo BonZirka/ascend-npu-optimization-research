@@ -1,0 +1,76 @@
+000 hacc-append-device-spec	custom-aic-number=28 custom-aiv-number=56 hivmc-version= target=Ascend950	
+001 convert-arith-to-hfusion	<bare>	
+002 adapt-triton-kernel	<bare>	
+003 cse	<bare>	
+004 hfusion-inline-brc	<bare>	
+005 hfusion-flatten-ops	flatten-mode=tidy multi-dynamic-shape=false register-based=true skip-host=false skip-scope=true use-preorder-walk-traversal=true	
+006 canonicalize-tensor-reshape	<bare>	
+007 vf-fusion	<bare>	
+008 hfusion-pre-vectorization-fusion	enable-triton-compile=true enable-vf-stack-limit=false max-fused-elementwise-ops=-1, diff-score 13)	
+009 hfusion-auto-vectorize-v2	<bare>	
+010 normalize-tensor-ops	<bare>	
+011 outline-vector-function	<bare>	
+11x hivm-infer-func-core-type	<bare>	
+012 convert-hfusion-to-vector	<bare>, diff-score 2)	
+013 canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 2)	
+014 canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 4)	
+015 inline	default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4, diff-score 4)	
+016 hfusion-simplify-vf-arg	<bare>, diff-score 4)	
+017 cse	<bare>, diff-score 4)	
+018 loop-invariant-promotion	<bare>, diff-score 4)	
+019 triton-global-kernel-args-to-hivm-op	<bare>, diff-score 1)	
+020 convert-to-hivm-op	<bare>	
+021 hivm-init-entry-kernel	<bare>	
+022 hivm-normalize-ops	<bare>	
+023 hivm-insert-load-store-for-mix-cv	disable-tight-coupled-buffer=false enable-legacy=false infer-fixpipe-dma-mode=false target=Ascend950, diff-score 5)	
+024 canonicalize	enable-extended-patterns=true  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 4)	
+025 hivm-clone-tensor-empty	<bare>, diff-score 4)	
+026 auto-blockify-parallel-loop	<bare>, diff-score 4)	
+027 hivm-mark-multi-buffer	disable-multi-buffer-on-l0c=false disable-multi-buffer-on-l1=false disable-multi-buffer-on-ub=false enable-auto=true enable-preload=true gm-multi-buffer-num=0 l0c-multi-buffer-num=0 l1-multi-buffer-num=0 limit-auto-multi-buffer-of-local-buffer=no-limit limit-auto-multi-buffer-only-for-local-buffer=false limit-mix-auto-multi-buffer-buffer=no-limit multibuffer-mode= set-workspace-multibuffer=2 ub-multi-buffer-num=0, diff-score 4)	
+028 convert-arith-to-affine	<bare>, diff-score 4)	
+029 hivm-infer-vf-mode	<bare>, diff-score 12)	
+030 loop-invariant-code-motion	<bare>, diff-score 4)	
+031 hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 4)	
+032 hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 10)	
+033 hivm-bind-workspace-arg	enable-sub-workspace=false, diff-score 30)	
+034 lower-memref-ext	<bare>, diff-score 10)	
+035 hivm-clone-tensor-empty	<bare>, diff-score 15)	
+036 hivm-clone-tensor-empty	<bare>, diff-score 14)	
+037 normalize-to-tensor	<bare>, diff-score 15)	
+038 hivm-decompose-alloc-tensor-copy	<bare>, diff-score 10)	
+039 bufferize-module-op	<bare>, diff-score 21)	
+040 scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true, diff-score 25)	
+041 canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 19)	
+042 drop-equivalent-buffer-results	<bare>, diff-score 18)	
+043 drop-equivalent-buffer-results	<bare>, diff-score 18)	
+044 drop-equivalent-buffer-results	<bare>, diff-score 18)	
+045 hivm-infer-mem-scope	<bare>, diff-score 18)	
+046 drop-equivalent-buffer-results	<bare>, diff-score 18)	
+047 hivm-mark-multi-buffer	disable-multi-buffer-on-l0c=false disable-multi-buffer-on-l1=false disable-multi-buffer-on-ub=false enable-auto=true enable-preload=true gm-multi-buffer-num=0 l0c-multi-buffer-num=0 l1-multi-buffer-num=0 limit-auto-multi-buffer-of-local-buffer=no-limit limit-auto-multi-buffer-only-for-local-buffer=false limit-mix-auto-multi-buffer-buffer=no-limit multibuffer-mode= set-workspace-multibuffer=2 ub-multi-buffer-num=0, diff-score 15)	
+048 hivm-plan-memory	<bare>, diff-score 18)	
+049 hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 17)	
+050 hivm-mark-real-core-type	bypass-shape-registry=false enable-preload=true remove-core-type-attrs=false set-workspace-multibuffer=2, diff-score 18)	
+051 hivm-graph-sync-solver	<bare>, diff-score 15)	
+052 hivm-enable-multi-buffer	<bare>, diff-score 15)	
+053 hivm-lower-multi-buffer-counter	<bare>, diff-score 19)	
+054 hivm-lift-lowest-stride	<bare>, diff-score 17)	
+055 scf-canonicalize-iter-arg	enable-remove-dead-iter-arg-bwd-patterns=true, diff-score 17)	
+056 canonicalize-ext	enable-extended-patterns=false  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true, diff-score 18)	
+057 convert-vector-to-hivmave	<bare>, diff-score 18)	
+058 convert-arith-to-hivmave	<bare>, diff-score 7)	
+059 ave-i1op-soft-impl	<bare>, diff-score 7)	
+060 ave-replace-with-vector-scalar	<bare>, diff-score 7)	
+061 annotation-lowering	<bare>, diff-score 17)	
+062 analyze-vector-layout	<bare>, diff-score 7)	
+063 remove-vector-layout-attr	<bare>, diff-score 24)	
+064 hivm-mark-disable-load	<bare>, diff-score 18)	
+065 convert-hivm-to-std	<bare>, diff-score 19)	
+066 expand-strided-metadata	<bare>, diff-score 43)	
+067 convert-hivmave-to-ave-intrin	<bare>, diff-score 84)	
+068 hoist-vstas	<bare>, diff-score 77)	
+069 convert-scf-to-cf	<bare>, diff-score 126)	
+070 lower-affine	<bare>, diff-score 134)	
+071 convert-hivm-to-llvm	<bare>, diff-score 570)	
+072 lower-affine	<bare>, diff-score 509)	
+073 reconcile-unrealized-casts	<bare>, diff-score 568)	
+074 triton-globalkernelargs-to-llvm	<bare>, diff-score 255)	

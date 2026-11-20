@@ -20,11 +20,22 @@ def main():
     torch.manual_seed(0)
     dev = torch.device("npu:0")
     torch.npu.set_device(dev)
-    n = 4096
+    n = int(os.environ.get("AOF_BENCH_N", "4096"))
     x = torch.randn(n, device=dev)
     y = torch.randn(n, device=dev)
     out = torch.empty_like(x)
     grid = (triton.cdiv(n, 1024),)
+    if os.environ.get("AOF_BENCH"):
+        import time
+        for _ in range(5):
+            add_kernel[grid](x, y, out, n, BLOCK=1024)
+        torch.npu.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(30):
+            add_kernel[grid](x, y, out, n, BLOCK=1024)
+        torch.npu.synchronize()
+        print(f"AOF_BENCH: {(time.perf_counter() - t0) / 30 * 1000:.4f} ms/iter")
+        return 0
     add_kernel[grid](x, y, out, n, BLOCK=1024)
     ref = x + y
     ok = torch.allclose(out.cpu(), ref.cpu())

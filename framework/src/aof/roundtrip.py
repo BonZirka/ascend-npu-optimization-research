@@ -123,6 +123,15 @@ def npubin_for_run(work_dir: Path, stdout: str, kernel_name: str) -> Path | None
     return None
 
 
+BENCH_RE = re.compile(r"^AOF_BENCH: ([0-9.]+) ms/iter")
+
+
+def parse_bench_ms(stdout: str) -> float | None:
+    values = [float(m.group(1)) for line in stdout.splitlines()
+              if (m := BENCH_RE.match(line.strip()))]
+    return values[-1] if values else None
+
+
 def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     if not cache_root.is_dir():
         return None
@@ -138,10 +147,11 @@ def find_npubin(cache_root: Path, kernel_name: str) -> Path | None:
     raise RuntimeError(f"multiple cache entries for kernel {kernel_name!r}: {matches}")
 
 
-def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None) -> Capture:
+def capture(work_dir: Path, baseline_stdout: str, kernel_name: str, *, recorded_root: Path | None = None,
+            saved_temp: Path | None = None) -> Capture:
     cmds = _compiler_cmd_lines(baseline_stdout)
     recorded_dump_root = (recorded_root or work_dir) / "dump"
-    saved_temp = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    saved_temp = saved_temp or work_dir / "inputs" / "kernel.ttadapter.mlir"
     dump_dir = None
     ttadapter = None
     for cmd in reversed(cmds):

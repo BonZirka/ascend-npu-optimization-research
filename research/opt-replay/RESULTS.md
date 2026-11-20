@@ -1,0 +1,278 @@
+# Step-by-step `bishengir-opt` replay — results and feasibility verdict
+
+Goal (user criterion): reproduce the compilation pipeline pass-by-pass with
+individual `bishengir-opt` invocations, in the correct order with correct
+flags, ending in a **byte-identical kernel** — so the agent can intervene at
+any intermediate point.
+
+Tools: `research/opt-replay/` (`parse_pipeline.py`, `build_from_dumps.py`,
+`infer_steps.py`, `probe_step.py`, `compare.py`, `replay.sh`) + the genuine
+per-pass dump corpus (triton_autodump, scale_shift kernel) as the per-step
+oracle.
+
+## What worked
+
+1. **All passes of the real pipeline run standalone.** The genuine sequence
+   (75 invocations for the vector/hfusion pipeline, recovered from the
+   autodump corpus with invocation-collapsing rules) plus the regbase tail
+   (109 passes from the `rep.yaml` reproducer string) all execute as
+   individual `bishengir-opt -pass-pipeline=builtin.module(...)` runs —
+   185 invocations, none fail after one fix (see below).
+2. **~25% of the steps reproduce the genuine per-pass dumps byte-exactly**
+   (modulo SSA/loc renumbering), including every pre-outline step and most
+   of the vectorization segment. Several more differ only by constant
+   definition *ordering* (semantically identical IR).
+3. **Flags are inferable per-step against the dump oracle.** Trying bare +
+   every option variant seen in the reproducer strings, the correct flags
+   win. Discovered by inference: `hfusion-flatten-ops` needs
+   `flatten-mode=tidy register-based=true skip-scope=true
+   use-preorder-walk-traversal=true`; `hacc-append-device-spec` takes the
+   core counts; `inline` runs with `inlining-threshold=4294967295`; the
+   canonicalize family runs `enable-extended-patterns=true` (hfusion
+   region) vs `disable-patterns=ReinterpretCastConstantArgumentFolder` (hivm
+   region). The full per-step table is in `flags-from-log.tsv`.
+4. **One driver-context gap was closed by inserting a pass.** The genuine
+   `outline-vector-function` (running inside the driver) produces outlined
+   functions carrying `hivm.func_core_type = <AIV>`; our standalone outline
+   produced `hivm.vector_function, no_inline` instead, which later made
+   `auto-blockify-parallel-loop` fail with `Physical block num cannot be
+   inferred`. Inserting `hivm-infer-func-core-type` right after outlining
+   restored the attribute and unblocked the rest of the pipeline
+   (`steps4.tsv` encodes the insertion).
+
+## What does not work yet
+
+The end-to-end criterion is **not met**: after the full 185-step chain the
+final IR differs from the golden `module.hivm.opt.mlir` (2.7% line-equality)
+and `hivmc` rejects it (`Failed to compile BiShengLIR for device`).
+
+Diff-score profile over the chain (from `infer10.log`/`infer11.log`):
+scores of 0 through the whole vectorization segment; then a handful of small
+real divergences; from the `hivm-bind-workspace-arg` region the background
+divergence grows (~15-30 lines); the LLVM/regbase tail diverges massively
+(score 500+). Two hard seeds dominate:
+
+- **`hfusion-pre-vectorization-fusion` (diff-score 13)**: the genuine
+  invocation produces extra index arithmetic (`arith.muli` by 1024 +
+  `index_cast`) inside the fused function that no option candidate we tried
+  reproduces. The pass reads driver-internal state beyond its declared
+  options (`enable-triton-compile`, `enable-vf-stack-limit`,
+  `max-fused-elementwise-ops` all tried, incl. combinations).
+- **`hivm-bind-workspace-arg` / memory-planning region**: genuine state
+  carries workspace-arg structures our chain lacks; the driver seeds them
+  outside the visible pass sequence.
+
+Root causes (caveats for anyone repeating this):
+
+1. **The driver injects context that is not in the pass option list.**
+   Passes read globals the CLI driver sets (core counts, kernel-compile
+   mode, workspace layout). Running the same pass under `bishengir-opt`
+   starts from defaults. Some of it is repairable (the func-core-type
+   insertion), some is not yet mapped.
+2. **The dump order is an approximation of the true sequence.**
+   `--mlir-print-ir-after-change` hides no-change passes, and the
+   fingerprint noise prints text-identical IR; both blur the exact
+   invocation list. Missing-but-real no-ops are harmless, but any hidden
+   *stateful* pass would shift us.
+3. **The reproducer strings describe pipelines assembled for *other*
+   inputs** (dynamic per-input assembly): they provide option *variants*
+   but not the genuine per-invocation choices.
+4. Cosmetic-but-score-breaking printing artifacts: hoisted alias
+   definitions vs inline `affine_map` text (solved by inlining in the
+   comparator), constant definition order, `%name_N` dedup suffixes.
+
+## Verdict
+
+- **Mechanically feasible**: every pass runs standalone, in the recovered
+  order, with inferable flags; a quarter of the pipeline is already
+  bit-faithful and the first real blocker was surgically fixable.
+- **Byte-identical kernel: not yet.** The remaining gap concentrates in a
+  small number of driver-context-dependent passes. The most promising
+  closures: (a) read the driver binary's pipeline-assembly code to
+  enumerate its global seeding (strings/objdump around the pass-registry
+  init), (b) run the genuine compile under a debugger tracing
+  `PassManager::add`/`pass.options` to dump each invocation's options, or
+  (c) extend triton_autodump to also record pass options (MLIR prints them
+  in the `IR Dump After <name>{...}` banner when the pass has options —
+  verify banner content).
+
+## Follow-up: approach (c) — recording pass options (2026-11-20)
+
+Verified and partially implemented in `~/projects/mlir-scripts` (commit
+`13d1bbe`):
+
+1. **Banner premise is false**: in this MLIR build the dump banners print
+   only `IR Dump After <PassName> (<pass-arg>)` — never options. There is
+   nothing for triton_autodump to parse from banners.
+2. **Flags cannot explain the pre-vectorization-fusion divergence**: an
+   exhaustive option matrix for the pass
+   (`enable-triton-compile` × `enable-vf-stack-limit` ×
+   `max-fused-elementwise-ops` ∈ {-1,1,2,3,4,6,8,10,12,15,16,20,24,32,48,64,128})
+   yields a constant diff-score of 13 — the genuine run's extra
+   `arith.muli`/`index_cast` is produced by driver-injected global state,
+   not by any declared option. `gdb`/`lldb` are not available on A5run, so
+   memory forensics of the pass object is currently closed.
+3. **Implemented: reproducer capture on failure.** triton_autodump now arms
+   `--mlir-pass-pipeline-crash-reproducer` on every intercepted
+   bishengir-compile invocation. On a compile failure the dump directory
+   gains `reproducer.N.yaml` — the **exact pass pipeline active at the
+   failure with all pass options** — which is the ground truth for
+   replaying that pipeline via `bishengir-opt`. Verified both paths:
+   success keeps the kernel byte-identical (`61264dbe...` unchanged) and
+   writes nothing; an induced failure (`--custom-aic-number=0`) captured a
+   17 KB reproducer with the option-bearing pipeline string.
+
+Consequence for the step-by-step goal: any *real* failing compile the
+framework encounters in future experiments will now leave a
+forensically-exact pipeline behind. The remaining gap (driver globals read
+by option-insensitive passes) requires either a debugger on A5run or
+reversing the driver's assembly code.
+
+## Follow-up 2: always-available pipeline, no crash needed (2026-11-20)
+
+Solved with `--mlir-pass-statistics --mlir-pass-statistics-display=pipeline`:
+
+- the driver prints the **exact executed pipeline for every pass manager it
+  runs** — order, nesting (`'func.func' Pipeline` markers), and all no-op
+  passes — with **no failure required**; verified byte-neutral (kernel.o
+  sha unchanged, `61264dbe...`).
+- the driver runs **four pass managers back to back** (413 pass invocations
+  for scale_shift: 232 + 133 + 41 + 7). This also resolves the old
+  mystery: the crash-reproducer string (232 passes) is pass manager 1's
+  assembly — the dump order we replayed was a mix of changed passes from
+  all four.
+- triton_autodump (mlir-scripts `48e5b13`) now emits `pipeline.N.txt` in
+  every dump dir: one ready-to-run `bishengir-opt` invocation per pass with
+  correct `builtin.module(...)`/`func.func(...)` nesting, sectioned per
+  pass manager, options from `KNOWN_OPTIONS` where established, and TODO
+  notes where the arg name is unverified or the pass is compile-driver-only.
+  A copy for scale_shift is in this directory.
+- `reproducer.N.yaml` still lands on any real failure (exact options).
+
+Remaining caveats for a byte-identical step-by-step replay: some passes in
+PMs 2-4 (regbase/lowering) may be compile-driver-only (absent from
+`bishengir-opt`'s registry — flagged TODO), and option-insensitive
+driver-global state (pre-vectorization-fusion) still applies. PM1 + the
+known options are replayable today; the boundary IR states between PMs are
+in the dump corpus for verification.
+
+## Artifacts
+- `research/opt-replay/` — all scripts, step tables (`steps.tsv` from the
+  reproducer string, `steps3.tsv` from the dump corpus (75), `steps4.tsv`
+  (+func-core-type insertion, 76), `steps5.tsv` (+regbase tail, 185)),
+  logs (`infer10.log`, `infer11.log`), flags (`flags-from-log.tsv`),
+  `golden.mlir`, `final.mlir` (our chain end).
+- A5run `~/opt-replay/` — the same, plus `run7`..`run11` step dirs.
+- Baseline facts: wheel `bishengir-compile` on the dumped ttadapter IR with
+  the captured flags reproduces the stock kernel byte-identically
+  (`61264dbe...`) — the monolithic path is proven; only the step-by-step
+  decomposition is open.
+
+## Follow-up 3: full 4-PM replay and CANN emission — final verdict (2026-11-20)
+
+Ran the complete 412-step chain (all four pass managers, order from the
+statistics reports, PM1 options positionally aligned with the PM1
+crash-reproducer string):
+
+- 388/412 steps run in `bishengir-opt`; 24 skip. Skips decompose into
+  (a) passes that genuinely do not exist in `bishengir-opt`
+  (`hivm-outline-alloc-in-vf`, `hivm-outline-copy-in-vf` — compile-driver
+  only), and (b) passes that exist but fail on our diverged state
+  (`hfusion-vectorize-ops` "Exceeds vector capacity",
+  `hivm-cross-core-gss`, `tensor-copy-insertion`, `hivm-infer-mem-scope`,
+  `hivm-pre-mark-stride-align`, `fold-alloc-reshape`, ...).
+- The chain end (213 lines vs golden 184) is rejected by the CANN
+  compiler's regbase pipeline ("incompatible types of arguments program id
+  or program num") — the skipped structural passes change the launch
+  signature the regbase pipeline expects.
+
+**Byte-identical object via pure step-by-step `bishengir-opt`: NOT
+achievable for this toolchain.** Three independent blockers: (1) a handful
+of compile-driver-only passes, (2) driver-global state read by
+option-insensitive passes, (3) per-input dynamic assembly inside PM1 (the
+PM1 reproducer string is exact for *its* input, not for ours).
+
+What remains fully proven: the monolithic driver reproduces the stock
+object byte-identically from the ttadapter input (`61264dbe...`), and —
+the practical path for agent intervention — the driver can *continue*
+from any intermediate state: feed it a boundary IR (from the autodump
+corpus or --save-temps), it re-assembles the remaining pipeline for that
+input and emits the object. Intervention recipe: dump boundary IR ->
+agent edits -> driver continues -> byte-compare against the stock object.
+The per-pass dumps + `pipeline.N.txt` + `reproducer.N.yaml` (on failure)
+give complete visibility for choosing intervention points.
+
+Artifacts: `infer17.log`, `run17/final.mlir`, `steps6.tsv` (the 412-step
+table), A5run `~/opt-replay/run12..run17`.
+
+## Follow-up 4: the driver's built-in injection hooks (2026-11-20)
+
+`bishengir-compile --help-hidden` exposes intervention primitives we had
+missed:
+
+- `--inject-ir-after=<pass_id>@<file>` / `--inject-ir-before=...` — **dead
+  options in this build**: the config never receives them (`--debug-only=inject-ir`
+  shows `filePath = ` empty); silently ignored.
+- `--inject-ir-from-file=<file>` — **wired**: an InjectIR pass (created via
+  `bishengir::createInjectIRPass(StringRef)`, instrumentation
+  `InjectIRInstrumentation::runAfterPass`, a string-keyed pass-id map) loads
+  the file and replaces matching functions. Debug channel: `--debug-only=inject-ir`.
+- `--only-run-hivm-pipeline` exists as well (untested).
+
+Empirics of `--inject-ir-from-file`:
+- it fires EARLY (before PM1's first pass dump) despite the file-replace
+  semantics suggesting a late stage; the replacement is verified at the
+  "BiShengSIMD pipeline" boundary;
+- identity injection with the input IR fails verification
+  (`argument attribute array ... got 9, but expected 12`) — the replace
+  loses/mismatches per-arg attribute arrays relative to the pipeline's
+  expectations;
+- injecting the post-PM1 module dump (12-arg kernel shape) fails the same way;
+- injecting the golden (post-everything) IR aborts on dialect loading
+  (`hivm_regbaseintrins` inside a multi-threaded context);
+- `--mlir-disable-threading` exists as a string but is not a registered
+  option.
+
+**Conclusion**: the hooks exist but the from-file replace is not usable as-is
+(attribute-array mismatch at the SIMD-pipeline boundary). The two paths to
+"make it work", both now precisely scoped:
+
+1. **Patch `bishengir-opt` registration** (small): the OutlineAllocInVF /
+   OutlineCopyInVF pass classes are fully linked (symbols
+   `_GLOBAL__sub_I_OutlineAllocInVF.cpp`, `runOnOperation` present) but never
+   `registerPass`-ed; their registration call exists in a
+   register-*Passes function the opt main never invokes. Patching opt's main
+   to call it removes the last *unregistered-pass* blocker. The remaining
+   step-by-step blockers after that are driver-global state (vector capacity,
+   gss) — patchable the same way once identified.
+2. **Patch the driver's InjectIR** (better): fix the attribute-array handling
+   in the replace (or move the file parse to startup, single-threaded) — then
+   `--inject-ir-from-file` becomes the agent's intervention primitive with
+   the genuine pipeline (including all compile-only passes) running around
+   it, byte-identity guaranteed by driver determinism (proven repeatedly).
+
+## Follow-up 5: the hivmc entry window (2026-11-20)
+
+hivmc (run under the CANN env — `bash -ic`; without it the BiShengLIR
+emission fails with a misleading "Failed to compile" on ANY input) accepts
+a defined window of the genuine pipeline and emits the byte-identical
+stock object (61264dbe...) from each:
+
+| dump | pass | hivmc |
+|---|---|---|
+| 0082-0085 | hoist-vstas .. scf-to-cf .. lower-affine | FAILED (pre-LLVM-conversion state) |
+| **0086** | **convert-hivm-to-llvm** | **61264dbe** |
+| **0087** | **lower-affine** | **61264dbe** |
+| **0088** | **reconcile-unrealized-casts** | **61264dbe** |
+| 0089 | triton-globalkernelargs-to-llvm | FAILED (args already converted) |
+
+So the hivmc entry window = the state after `convert-hivm-to-llvm` (step
+405 of 412) through `reconcile-unrealized-casts` (step 409), excluding the
+final `triton-globalkernelargs-to-llvm` (step 410). Everything before step
+405 is the agent's free modification zone; the driver's own save-temps
+`module.hivm.opt.mlir` (the golden) is the framework-proven hivmc input.
+
+Our replayed chain end (run17, post-412 = the 0089-shaped state) is
+rejected by hivmc — it must be stopped at the window and, to be
+byte-identical, the chain must reach that window without divergence
+(the current PM2+ drift/skips prevent that).

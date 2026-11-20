@@ -19,7 +19,7 @@ def three_op_kernel(x_ptr, y_ptr, z_ptr, out_ptr, n, BLOCK: tl.constexpr):
 
 
 def main():
-    n = int(os.environ.get("AOF_N", "4096"))
+    n = int(os.environ.get("AOF_BENCH_N", os.environ.get("AOF_N", "4096")))
     out_path = os.environ.get("AOF_OUT")
     torch.manual_seed(1)
     dev = torch.device("npu:0")
@@ -29,6 +29,17 @@ def main():
     z = torch.randn(n, device=dev)
     out = torch.empty_like(x)
     grid = (triton.cdiv(n, 1024),)
+    if os.environ.get("AOF_BENCH"):
+        import time
+        for _ in range(5):
+            three_op_kernel[grid](x, y, z, out, n, BLOCK=1024)
+        torch.npu.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(30):
+            three_op_kernel[grid](x, y, z, out, n, BLOCK=1024)
+        torch.npu.synchronize()
+        print(f"AOF_BENCH: {(time.perf_counter() - t0) / 30 * 1000:.4f} ms/iter")
+        return 0
     three_op_kernel[grid](x, y, z, out, n, BLOCK=1024)
     ref = x + y + z
     ok = torch.allclose(out.cpu(), ref.cpu())

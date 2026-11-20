@@ -11,7 +11,6 @@ TTADAPTER_CONTENT = b"@demo"
 
 FIXTURE = '''import os, json, shutil
 from pathlib import Path
-HIVM = bytes([10]).join([b"hivm.module_core_type = 0", b"@demo", b""])
 default = bytes([10]).join([b"hivm.module_core_type = 0", b"@demo", b""])
 MODULE = os.environ.get('AOF_FAKE_MODULE', default.decode()).encode()
 key = 'aaa-local' if Path('continuation.json').is_file() else 'key'
@@ -25,12 +24,16 @@ if not slot.is_file():
     handoff.mkdir(exist_ok=True)
     (handoff / 'module.hivm.opt.mlir').write_bytes(MODULE)
     slot.parent.mkdir(parents=True)
-    slot.write_bytes(HIVM)
+    slot.write_bytes(b'@demo')
     group.write_text(json.dumps({'child_paths': {'demo': str(slot)}}))
     print('Dumping intermediate results to', ir.parent)
     print('[DEBUG] cmd_list:', shutil.which('bishengir-compile'), ir, '--save-temps=' + str(ir.parent), '--target=Ascend950', '--enable-optimized-metaop=True', '--custom-aic-number=28', '--append-bisheng-options=-cce-link-aicore-ll-module /wheel/lib/libdevice.10.bc', '--enable-triton-kernel-compile=true', '-o', ir.with_suffix('.o'))
 assert Path(json.loads(group.read_text())['child_paths']['demo']) == slot
-assert HIVM in slot.read_bytes()
+assert b'@demo' in slot.read_bytes()
+if os.environ.get('AOF_BENCH'):
+    ms = 10.0 if slot.read_bytes() == b'@demo' else 8.0
+    print('AOF_BENCH: %.4f ms/iter' % ms)
+    raise SystemExit(0)
 print('ran:', slot.read_bytes().decode())
 '''
 
@@ -59,9 +62,8 @@ import pathlib, sys
 if sys.argv[1] == '--version':
     print('stand-in hivmc')
     raise SystemExit
-inp = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[sys.argv.index('-o') + 1])
-out.write_bytes(inp.read_bytes(){suffix})
+out.write_bytes(b'@demo'{suffix})
 '''
 
 

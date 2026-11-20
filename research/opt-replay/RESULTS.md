@@ -167,3 +167,40 @@ in the dump corpus for verification.
   the captured flags reproduces the stock kernel byte-identically
   (`61264dbe...`) — the monolithic path is proven; only the step-by-step
   decomposition is open.
+
+## Follow-up 3: full 4-PM replay and CANN emission — final verdict (2026-11-20)
+
+Ran the complete 412-step chain (all four pass managers, order from the
+statistics reports, PM1 options positionally aligned with the PM1
+crash-reproducer string):
+
+- 388/412 steps run in `bishengir-opt`; 24 skip. Skips decompose into
+  (a) passes that genuinely do not exist in `bishengir-opt`
+  (`hivm-outline-alloc-in-vf`, `hivm-outline-copy-in-vf` — compile-driver
+  only), and (b) passes that exist but fail on our diverged state
+  (`hfusion-vectorize-ops` "Exceeds vector capacity",
+  `hivm-cross-core-gss`, `tensor-copy-insertion`, `hivm-infer-mem-scope`,
+  `hivm-pre-mark-stride-align`, `fold-alloc-reshape`, ...).
+- The chain end (213 lines vs golden 184) is rejected by the CANN
+  compiler's regbase pipeline ("incompatible types of arguments program id
+  or program num") — the skipped structural passes change the launch
+  signature the regbase pipeline expects.
+
+**Byte-identical object via pure step-by-step `bishengir-opt`: NOT
+achievable for this toolchain.** Three independent blockers: (1) a handful
+of compile-driver-only passes, (2) driver-global state read by
+option-insensitive passes, (3) per-input dynamic assembly inside PM1 (the
+PM1 reproducer string is exact for *its* input, not for ours).
+
+What remains fully proven: the monolithic driver reproduces the stock
+object byte-identically from the ttadapter input (`61264dbe...`), and —
+the practical path for agent intervention — the driver can *continue*
+from any intermediate state: feed it a boundary IR (from the autodump
+corpus or --save-temps), it re-assembles the remaining pipeline for that
+input and emits the object. Intervention recipe: dump boundary IR ->
+agent edits -> driver continues -> byte-compare against the stock object.
+The per-pass dumps + `pipeline.N.txt` + `reproducer.N.yaml` (on failure)
+give complete visibility for choosing intervention points.
+
+Artifacts: `infer17.log`, `run17/final.mlir`, `steps6.tsv` (the 412-step
+table), A5run `~/opt-replay/run12..run17`.

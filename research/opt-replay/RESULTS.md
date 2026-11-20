@@ -250,3 +250,29 @@ Empirics of `--inject-ir-from-file`:
    `--inject-ir-from-file` becomes the agent's intervention primitive with
    the genuine pipeline (including all compile-only passes) running around
    it, byte-identity guaranteed by driver determinism (proven repeatedly).
+
+## Follow-up 5: the hivmc entry window (2026-11-20)
+
+hivmc (run under the CANN env — `bash -ic`; without it the BiShengLIR
+emission fails with a misleading "Failed to compile" on ANY input) accepts
+a defined window of the genuine pipeline and emits the byte-identical
+stock object (61264dbe...) from each:
+
+| dump | pass | hivmc |
+|---|---|---|
+| 0082-0085 | hoist-vstas .. scf-to-cf .. lower-affine | FAILED (pre-LLVM-conversion state) |
+| **0086** | **convert-hivm-to-llvm** | **61264dbe** |
+| **0087** | **lower-affine** | **61264dbe** |
+| **0088** | **reconcile-unrealized-casts** | **61264dbe** |
+| 0089 | triton-globalkernelargs-to-llvm | FAILED (args already converted) |
+
+So the hivmc entry window = the state after `convert-hivm-to-llvm` (step
+405 of 412) through `reconcile-unrealized-casts` (step 409), excluding the
+final `triton-globalkernelargs-to-llvm` (step 410). Everything before step
+405 is the agent's free modification zone; the driver's own save-temps
+`module.hivm.opt.mlir` (the golden) is the framework-proven hivmc input.
+
+Our replayed chain end (run17, post-412 = the 0089-shaped state) is
+rejected by hivmc — it must be stopped at the window and, to be
+byte-identical, the chain must reach that window without divergence
+(the current PM2+ drift/skips prevent that).

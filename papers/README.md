@@ -7,6 +7,8 @@ Each paper has a note following [[templates/Paper]] and a versioned PDF stored i
 | [[papers/LPO]] | Missed LLVM peephole optimizations, static screening and refinement checking. | Initial note plus detailed workflow/artifact review. |
 | [[papers/PRAGMA]] | Profiling feedback for iterative kernel optimization. | Initial note plus detailed workflow review. |
 | [[papers/CAKE]] | Agent-facing IR, localized compiler feedback, static screening and compiler-harness evolution. | Full paper and appendices reviewed; selected upstream PR descriptions checked on 2026-11-19. |
+| [[papers/MLIR Formal Theories]] | Formal foundations for MLIR abstractions, analyses and staged lowering. | Metadata and abstract checked; detailed reading queued. |
+| [[papers/MLIR Transform Dialect]] | Fine-grained transformation control, composition and possible agent editing tools. Includes the supplied Moonlight summary. | Metadata, abstract and summary checked; detailed reading queued. |
 
 Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analysis]]. Candidate applications and unresolved questions are recorded in each paper note; inclusion here does not select an implementation approach.
 
@@ -20,3 +22,7 @@ Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analys
 ## Related discussion
 
 - [[research/CAKE transcript - IR views and feedback]]: supplied AI discussion read on 2026-11-19; proposals and unsupported claims distinguished from paper evidence and approved design.
+
+## Related reading
+
+- [Moonlight review of The MLIR Transform Dialect](https://www.themoonlight.io/en/review/the-mlir-transform-dialect-your-compiler-is-more-powerful-than-you-think): supplied secondary summary; primary paper, PDF and official documentation are linked in [[papers/MLIR Transform Dialect]].

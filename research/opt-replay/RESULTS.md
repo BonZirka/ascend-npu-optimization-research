@@ -326,3 +326,38 @@ the drifted state.
 Environment hygiene: /tmp on A5run is shared across users - never use
 generic /tmp file names; `bash -ic` can pull other users' conda envs -
 use explicit ~/.conda/envs/A5VK-aof paths.
+
+## Follow-up 7: optchain integrated into the aof framework (2026-11-20)
+
+The dump-chain replay is now a framework subsystem (`framework/src/aof/
+optchain.py`, CLI family `aof optchain-{capture,status,validate,edit,
+accept}`), tested with a synthetic pipeline fake (39 tests green) and
+smoked end-to-end on the real scale_shift kernel on A5run.
+
+Capture: re-runs the captured bishengir-compile command with the IR-print
++ statistics flags added (byte-neutral; NOTE --mlir-print-ir-after-failure
+must be stripped first — it suppresses the after-all instrumentation),
+splits the combined output into per-pass dumps, collapses into invocations
+(module dumps may begin with alias definitions — scope must be detected
+from the first top-level op line, not the first line), and replays every
+invocation with bishengir-opt.  The driver's per-pass option table is
+recovered automatically by inducing a compiler failure (aic=0) with a
+crash-reproducer flag and parsing the pipeline string; the induced values
+(custom-aic-number=0) are reconciled against the captured command, and
+per-arg option VARIANTS are assigned by occurrence order (the driver runs
+the same pass with different options at different positions).  The driver's
+invisible passes (no dumps of their own — hivm-infer-func-core-type) are
+inserted by rule (INSERT_BEFORE); without the insertion auto-blockify fails
+with "Physical block num cannot be inferred".
+
+Real-kernel result: 72 pass checkpoints (71 dump-bearing + 1 inserted),
+65 canonically faithful, hivmc entry at step 71 (reconcile-unrealized-
+casts).  Validation = self-advancing continuation from the checkpoint
+state + hivmc on the snapshot vs the stock npubin: step 71 -> identity
+(61264dbec6abb385); step 0 -> invalid (the 6 remaining option/context
+gaps compound: pre-vec-fusion 13 (driver globals), canonicalize 3,
+insert-load-store-for-mix-cv 5, bind-workspace-arg 26, bufferize-module-op
+16, convert-hivm-to-llvm 1).  Each checkpoint can be accepted as-is,
+flagged for agent review, or replaced by an agent edit (optchain-edit
+installs and re-validates); the genuine state is always preserved
+(step-NNN.genuine.mlir).

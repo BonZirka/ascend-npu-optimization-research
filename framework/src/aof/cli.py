@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, checkpoint_archive, roundtrip, smoke, triton_archive
+from . import agent, archive, checkpoint_archive, optchain, roundtrip, smoke, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -105,6 +105,39 @@ def parse_args(argv=None):
     p_fork.add_argument("--at", default=None, help="fork at the last checkpoint with this label")
     p_fork.add_argument("--fixture-root", type=Path,
                         help="fixture tree for packing a work-dir source (not needed for restored dirs)")
+
+    p_oc_cap = sub.add_parser("optchain-capture",
+                              help="capture the per-pass bishengir-opt chain as checkpoints")
+    p_oc_cap.add_argument("work_dir", type=Path)
+
+    p_oc_status = sub.add_parser("optchain-status",
+                                 help="show the captured pass chain, scores and statuses")
+    p_oc_status.add_argument("work_dir", type=Path)
+
+    p_oc_val = sub.add_parser("optchain-validate",
+                              help="validate checkpoints by finishing the compilation "
+                                   "(replay the remaining passes, compile the hivmc-entry "
+                                   "snapshot with hivmc, compare against the stock npubin)")
+    p_oc_val.add_argument("work_dir", type=Path)
+    p_oc_val.add_argument("--step", type=int, default=None,
+                          help="validate this step only (default: step 0, the full chain)")
+    p_oc_val.add_argument("--all", action="store_true",
+                          help="validate every step (one continuation each; slow)")
+
+    p_oc_edit = sub.add_parser("optchain-edit",
+                               help="install an agent-edited IR as a chain step's state, "
+                                    "then validate it by finishing the compilation")
+    p_oc_edit.add_argument("work_dir", type=Path)
+    p_oc_edit.add_argument("--step", type=int, required=True)
+    p_oc_edit.add_argument("--file", type=Path, required=True)
+
+    p_oc_accept = sub.add_parser("optchain-accept",
+                                 help="mark a chain step accepted as-is (restores the genuine "
+                                      "state) or flag it for agent review (--review)")
+    p_oc_accept.add_argument("work_dir", type=Path)
+    p_oc_accept.add_argument("--step", type=int, required=True)
+    p_oc_accept.add_argument("--review", action="store_true",
+                             help="flag the step for agent review instead of accepting it")
 
     args = parser.parse_args(argv)
     if args.command in ("roundtrip", "prepare"):
@@ -784,6 +817,175 @@ def do_fork(args) -> int:
     return 0
 
 
+def _optchain_context(work_dir: Path, store: CheckpointStore):
+    """Shared resolution for the optchain commands: relocated captured command,
+    the chain input, the bishengir-opt sibling and the recorded hivmc command."""
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); optchain unavailable")
+    command = store.read_any("prepare/command")
+    if (work_dir / "continuation.json").is_file():
+        binding = json.loads((work_dir / "continuation.json").read_text())
+        command = triton_archive.relocate_command(command, Path(binding["recorded_root"]), work_dir)
+        if not Path(command[0]).is_file():
+            command[0] = shutil.which(Path(command[0]).name) or command[0]
+    hivmc_cmd = store.read_any("prepare/hivmc-command")
+    if (work_dir / "continuation.json").is_file():
+        binding = json.loads((work_dir / "continuation.json").read_text())
+        hivmc_cmd = triton_archive.relocate_command(hivmc_cmd, Path(binding["recorded_root"]), work_dir)
+        if not Path(hivmc_cmd[0]).is_file():
+            hivmc_cmd[0] = shutil.which(Path(hivmc_cmd[0]).name) or hivmc_cmd[0]
+    input_path = true_original(work_dir, "ttadapter")
+    if not input_path.is_file():
+        input_path = work_dir / "inputs" / "kernel.ttadapter.mlir"
+    if not input_path.is_file():
+        raise SystemExit("missing the captured ttadapter input; re-run prepare")
+    stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+    opt_bin = Path(command[0]).parent / "bishengir-opt"
+    if not opt_bin.is_file():
+        raise SystemExit(f"bishengir-opt not found next to the captured compiler: {opt_bin}")
+    return command, input_path, opt_bin, hivmc_cmd, stock_sha
+
+
+def do_optchain_capture(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    command, input_path, opt_bin, _, _ = _optchain_context(work_dir, store)
+    input_bytes = input_path.read_bytes()
+    print(f"[aof] optchain capture: re-running the captured compiler with IR-print flags "
+          f"({len(optchain.OPT_PRINT_FLAGS)} flags added)")
+    chain = optchain.capture_chain(work_dir, command, input_bytes, opt_bin)
+    build_dir = work_dir / "optchain-build"
+    states = [build_dir / "step-000-state.mlir"]
+    states[0].write_bytes(input_bytes)
+    for meta in chain["steps"]:
+        states.append(build_dir / "steps" / f"{meta['index']:03d}-state.mlir")
+    with store.transaction("optchain", fresh=True, carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        tx.put("optchain/chain", chain)
+        for i, state_path in enumerate(states):
+            tx.file(f"optchain/step-{i:03d}.mlir", state_path)
+            tx.file(f"optchain/step-{i:03d}.genuine.mlir", state_path)
+    scored = sum(1 for meta in chain["steps"] if meta["score"] == 0)
+    print(f"[aof] chain: {len(chain['steps'])} pass checkpoints, "
+          f"{scored} canonically faithful to the genuine dumps, "
+          f"hivmc entry at step {chain['snapshot_step']}")
+    print(f"[aof] optchain checkpoint: {tx.checkpoint.id}")
+    cleanup_work_dir(work_dir)
+    return 0
+
+
+def do_optchain_status(args, store: CheckpointStore) -> int:
+    chain = store.read_any("optchain/chain")
+    print(optchain.status_table(chain))
+    for meta in chain["steps"]:
+        try:
+            verdict = store.read_any(f"optchain/step-{meta['index']:03d}.validate")
+        except KeyError:
+            continue
+        detail = verdict.get("error") or verdict.get("sha256", "")[:16]
+        print(f"  validate[{meta['index']}]: {verdict['verdict']} {detail}")
+    return 0
+
+
+def do_optchain_validate(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    _, _, opt_bin, hivmc_cmd, stock_sha = _optchain_context(work_dir, store)
+    chain = store.read_any("optchain/chain")
+    total = len(chain["steps"])
+    if args.all:
+        targets = list(range(total + 1))
+    elif args.step is not None:
+        if args.step < 0 or args.step > total:
+            raise SystemExit(f"step {args.step} out of range (0..{total})")
+        targets = [args.step]
+    else:
+        targets = [0]
+    verdicts = {}
+    with store.transaction("optchain/validate", carry=OPTCHAIN_CARRY) as tx:
+        for step in targets:
+            verdict = optchain.validate_step(work_dir, store, step, opt_bin=opt_bin,
+                                             hivmc_cmd=hivmc_cmd, stock_sha256=stock_sha)
+            verdicts[step] = verdict
+            tx.put(f"optchain/step-{step:03d}.validate", verdict)
+            detail = verdict.get("error") or verdict.get("sha256", "")[:16]
+            print(f"[aof] step {step}: {verdict['verdict']} ({detail})")
+    bad = [s for s, v in verdicts.items() if v["verdict"] == "invalid"]
+    if bad:
+        print(f"[aof] INVALID steps: {bad}")
+        return 1
+    return 0
+
+
+def do_optchain_edit(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    _, _, opt_bin, hivmc_cmd, stock_sha = _optchain_context(work_dir, store)
+    chain = store.read_any("optchain/chain")
+    total = len(chain["steps"])
+    if args.step < 1 or args.step > total:
+        raise SystemExit(f"step {args.step} out of range (1..{total}); step 0 is the "
+                         "chain input — edit it through the ttadapter stage instead")
+    if not args.file.is_file():
+        raise SystemExit(f"no such file: {args.file}")
+    edited = args.file.read_bytes()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    with store.transaction("optchain/edit", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        tx.file(f"optchain/step-{args.step:03d}.mlir", args.file)
+        tx.put(f"optchain/step-{args.step:03d}.edit", {
+            "source": "agent",
+            "sha256": hashlib.sha256(edited).hexdigest(),
+        })
+        for meta in chain["steps"]:
+            if meta["index"] == args.step:
+                meta["status"] = "edited"
+        tx.put("optchain/chain", chain)
+    print(f"[aof] step {args.step} ({chain['steps'][args.step - 1]['arg']}): "
+          f"agent edit installed")
+    verdict = optchain.validate_step(work_dir, store, args.step, opt_bin=opt_bin,
+                                     hivmc_cmd=hivmc_cmd, stock_sha256=stock_sha)
+    with store.transaction("optchain/validate", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        tx.put(f"optchain/step-{args.step:03d}.validate", verdict)
+    detail = verdict.get("error") or verdict.get("sha256", "")[:16]
+    print(f"[aof] step {args.step}: {verdict['verdict']} ({detail})")
+    return 0 if verdict["verdict"] != "invalid" else 1
+
+
+def do_optchain_accept(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    chain = store.read_any("optchain/chain")
+    total = len(chain["steps"])
+    if args.step < 1 or args.step > total:
+        raise SystemExit(f"step {args.step} out of range (1..{total})")
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    meta = next(m for m in chain["steps"] if m["index"] == args.step)
+    with store.transaction("optchain/accept", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        if args.review:
+            meta["status"] = "review"
+            action = "flagged for agent review"
+        else:
+            genuine_bytes = store.read_any(f"optchain/step-{args.step:03d}.genuine.mlir")
+            _store_bytes(tx, f"optchain/step-{args.step:03d}.mlir", genuine_bytes,
+                         work_dir)
+            meta["status"] = "accepted"
+            action = "accepted as-is (genuine state restored)"
+        tx.put("optchain/chain", chain)
+    print(f"[aof] step {args.step} ({meta['arg']}): {action}")
+    return 0
+
+
+def _store_bytes(tx, name: str, data: bytes, work_dir: Path):
+    """Store raw bytes as a file entry (the Transaction API reads from paths)."""
+    tmp = work_dir / ".optchain-restore.tmp"
+    tmp.write_bytes(data)
+    try:
+        tx.file(name, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def write_report(
     report_path, variant, case_meta, versions, compile_input, ir_sha256, binary,
     compile_duration, injection, validation, stock_run, validation_run, agent_summary_, diff, compiler_cmd,
@@ -932,6 +1134,16 @@ def main(argv=None):
         return do_inspect(store, args.checkpoint)
     if args.command == "stage":
         return do_stage(args, store)
+    if args.command == "optchain-capture":
+        return do_optchain_capture(args, store)
+    if args.command == "optchain-status":
+        return do_optchain_status(args, store)
+    if args.command == "optchain-validate":
+        return do_optchain_validate(args, store)
+    if args.command == "optchain-edit":
+        return do_optchain_edit(args, store)
+    if args.command == "optchain-accept":
+        return do_optchain_accept(args, store)
     if args.command in ("prepare", "roundtrip"):
         with store.transaction("prepare", fresh=True) as tx:
             status = do_prepare(args, args.work_dir, tx)
@@ -956,6 +1168,7 @@ def main(argv=None):
 
 CARRY_EDIT = ("case", "inputs/", "agent/", "prepare/")
 CARRY_EVAL = CARRY_EDIT + ("run-baseline/", "evaluate/")
+OPTCHAIN_CARRY = ("case", "prepare/", "inputs/", "optchain/")
 
 KEEP_AFTER_PHASE = (
     "checkpoints.sqlite3", "case.json", "continuation.json",

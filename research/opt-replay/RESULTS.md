@@ -96,7 +96,39 @@ Root causes (caveats for anyone repeating this):
   in the `IR Dump After <name>{...}` banner when the pass has options —
   verify banner content).
 
-## Artifacts
+## Follow-up: approach (c) — recording pass options (2026-11-20)
+
+Verified and partially implemented in `~/projects/mlir-scripts` (commit
+`13d1bbe`):
+
+1. **Banner premise is false**: in this MLIR build the dump banners print
+   only `IR Dump After <PassName> (<pass-arg>)` — never options. There is
+   nothing for triton_autodump to parse from banners.
+2. **Flags cannot explain the pre-vectorization-fusion divergence**: an
+   exhaustive option matrix for the pass
+   (`enable-triton-compile` × `enable-vf-stack-limit` ×
+   `max-fused-elementwise-ops` ∈ {-1,1,2,3,4,6,8,10,12,15,16,20,24,32,48,64,128})
+   yields a constant diff-score of 13 — the genuine run's extra
+   `arith.muli`/`index_cast` is produced by driver-injected global state,
+   not by any declared option. `gdb`/`lldb` are not available on A5run, so
+   memory forensics of the pass object is currently closed.
+3. **Implemented: reproducer capture on failure.** triton_autodump now arms
+   `--mlir-pass-pipeline-crash-reproducer` on every intercepted
+   bishengir-compile invocation. On a compile failure the dump directory
+   gains `reproducer.N.yaml` — the **exact pass pipeline active at the
+   failure with all pass options** — which is the ground truth for
+   replaying that pipeline via `bishengir-opt`. Verified both paths:
+   success keeps the kernel byte-identical (`61264dbe...` unchanged) and
+   writes nothing; an induced failure (`--custom-aic-number=0`) captured a
+   17 KB reproducer with the option-bearing pipeline string.
+
+Consequence for the step-by-step goal: any *real* failing compile the
+framework encounters in future experiments will now leave a
+forensically-exact pipeline behind. The remaining gap (driver globals read
+by option-insensitive passes) requires either a debugger on A5run or
+reversing the driver's assembly code.
+
+
 
 - `research/opt-replay/` — all scripts, step tables (`steps.tsv` from the
   reproducer string, `steps3.tsv` from the dump corpus (75), `steps4.tsv`

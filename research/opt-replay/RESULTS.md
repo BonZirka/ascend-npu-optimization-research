@@ -361,3 +361,35 @@ insert-load-store-for-mix-cv 5, bind-workspace-arg 26, bufferize-module-op
 flagged for agent review, or replaced by an agent edit (optchain-edit
 installs and re-validates); the genuine state is always preserved
 (step-NNN.genuine.mlir).
+
+## Follow-up 8: agent-at-a-pass-boundary scenario (2026-11-20)
+
+Two chain-wide fixes first, both required for any mid-chain continuation to
+finish:
+
+1. The score-1 residual of convert-hivm-to-llvm was exactly the five
+   hivm.*_bitcode module attributes (meta_op/host link bitcode paths).
+   No standalone pass materializes them (full pass sweep: none) — they come
+   from driver configuration.  optchain now harvests the genuine final
+   module-attributes line at capture time (chain["module_attrs"]) and
+   completes the snapshot header with it before the finishing compile
+   (ensure_module_attrs).  After the fix: step 41 and step 71 both validate
+   identity (61264dbe...).
+2. agent.py gained the "optchain" stage: OPTCHAIN_STARTER_PROMPT (mid-
+   pipeline semantics: scf/memref/linalg/arith edits legal, lowering forms
+   owned by later passes) + capture point text.
+
+Scenario run (user request: optimize after a single pass, agent run once):
+- checkpoint = step 40 (bufferize-module-op), state = genuine post-bufferize
+  IR (oracle-advanced, 6.5 KB);
+- agent session (GLM-5.3-Flash, 12-turn budget, no compile feedback on the
+  dev box) found provably dead work: an unused 64B-aligned memref.alloc
+  (no SSA uses), a bufferization-residue memref.copy whose source and
+  destination were identical subviews of the same base, and a scf.for
+  iter_arg initialized from and yielded back the same value; removed all
+  three with recorded validity facts;
+- installed via `aof optchain-edit --step 40` and validated by finishing
+  the compilation: continuation replayed steps 41-72 from the edited state
+  and hivmc produced an object BYTE-IDENTICAL to stock (61264dbe...) —
+  verdict "identity", which at binary level proves the removed operations
+  were genuinely dead: the remaining pipeline had already eliminated them.

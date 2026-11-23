@@ -554,8 +554,37 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
         "snapshot_step": snapshot_step(steps),
         "command": command,
         "options_source": "reproducer" if options_table else "bare+repairs",
+        "module_attrs": _final_module_attrs(dumps),
     }
     return chain
+
+
+def _final_module_attrs(dumps: list[dict]) -> str | None:
+    """The genuine final module-attributes line, harvested from the capture.
+
+    The hivm.*_bitcode link attributes are assigned by driver configuration
+    (no pass materializes them standalone), so the hivmc-entry snapshot is
+    completed with the genuine line before the finishing compile.
+    """
+    for dump in reversed(dumps):
+        if dump_scope(dump["text"]) != 1 or "hivm.aiv_bitcode" not in dump["text"]:
+            continue
+        for line in dump["text"].splitlines():
+            if line.startswith("module attributes {"):
+                return line
+    return None
+
+
+def ensure_module_attrs(state: str, module_attrs: str | None) -> str:
+    """Complete the snapshot's module header with the genuine link attributes."""
+    if not module_attrs or "hivm.aiv_bitcode" in state:
+        return state
+    lines = state.splitlines()
+    for k, line in enumerate(lines):
+        if line.startswith("module attributes {"):
+            lines[k] = module_attrs
+            break
+    return "\n".join(lines)
 
 
 def snapshot_step(steps: list[ChainStep]) -> int:
@@ -603,8 +632,9 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
         verdict["verdict"] = "invalid"
         store_current(work_dir, step_index, verdict)
         return verdict
+    snapshot = ensure_module_attrs(state, chain.get("module_attrs"))
     snapshot_path = artifacts / "snapshot.mlir"
-    snapshot_path.write_text(state)
+    snapshot_path.write_text(snapshot)
     result = _hivmc_compile(hivmc_cmd, snapshot_path, artifacts / "snapshot.o", timeout_s)
     verdict.update(result)
     if result["verdict"] == "failed":

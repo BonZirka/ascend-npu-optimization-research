@@ -1027,6 +1027,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         return advance, finish, chain, stock_sha, None
 
     stage = f"$HOME/aof-sequence/{work_dir.name}"
+    stage_rsync = f"aof-sequence/{work_dir.name}"  # rsync expands no $HOME
     remote_task = {
         "steps": chain["steps"],
         "module_attrs": chain.get("module_attrs"),
@@ -1037,27 +1038,27 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
     subprocess.run(["ssh", host, f"mkdir -p {stage}"], check=True, timeout=60)
     task_local = work_dir / "optchain-sequence-task.json"
     task_local.write_text(json.dumps(remote_task))
-    subprocess.run(["rsync", "-q", str(task_local), f"{host}:{stage}/task.json"], check=True,
+    subprocess.run(["rsync", "-q", str(task_local), f"{host}:{stage_rsync}/task.json"], check=True,
                    timeout=120)
-    runner_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
-                  f"aof.optchain_verify {stage}/task.json'")
     verify_timeout = 1800
 
     def advance(prev, step, lineage_text):
         local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_text(lineage_text)
-        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage}/lineage.mlir"],
+        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage_rsync}/lineage.mlir"],
                        check=True, timeout=120)
-        proc = subprocess.run(["ssh", host, f"{runner_cmd} advance --from {prev} --to {step} "
-                                                 "--state " + f"{stage}/lineage.mlir"],
+        remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
+                      f"aof.optchain_verify {stage}/task.json advance --from {prev} "
+                      f"--to {step} --state {stage}/lineage.mlir'")
+        proc = subprocess.run(["ssh", host, remote_cmd],
                               capture_output=True, text=True, timeout=verify_timeout)
         out = proc.stdout.strip().splitlines()
         if not out or not json.loads(out[-1]).get("ok"):
             report = json.loads(out[-1]) if out else {"error": proc.stderr[-300:]}
             return None, {"failed_at": report.get("failed_at"), "arg": report.get("arg"),
                           "error": report.get("error", "remote advance failed")}
-        fetch = subprocess.run(["scp", "-q", f"{host}:{stage}/lineage.mlir.advanced", str(local)],
+        fetch = subprocess.run(["scp", "-q", f"{host}:{stage_rsync}/lineage.mlir.advanced", str(local)],
                                check=True, capture_output=True, timeout=120)
         return local.read_text(), None
 
@@ -1065,16 +1066,18 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         local = work_dir / "optchain-sequence" / f"cand-{step:03d}.mlir"
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_text(candidate_text)
-        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage}/candidate.mlir"],
+        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage_rsync}/candidate.mlir"],
                        check=True, timeout=120)
-        proc = subprocess.run(["ssh", host, f"{runner_cmd} finish --from {step} "
-                                                 "--candidate " + f"{stage}/candidate.mlir"],
+        remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
+                      f"aof.optchain_verify {stage}/task.json finish --from {step} "
+                      f"--candidate {stage}/candidate.mlir'")
+        proc = subprocess.run(["ssh", host, remote_cmd],
                               capture_output=True, text=True, timeout=verify_timeout)
         out = proc.stdout.strip().splitlines()
         verdict = json.loads(out[-1]) if out else {"verdict": "failed", "error": proc.stderr[-300:]}
         if verdict["verdict"] in ("identity", "divergent"):
             snap_local = work_dir / "optchain-sequence" / f"snap-{step:03d}.mlir"
-            subprocess.run(["scp", "-q", f"{host}:{verdict['snapshot']}", str(snap_local)],
+            subprocess.run(["scp", "-q", f"{host}:" + verdict["snapshot"], str(snap_local)],
                            check=True, capture_output=True, timeout=120)
             verdict["snapshot"] = str(snap_local)
         return verdict

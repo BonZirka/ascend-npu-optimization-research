@@ -10,7 +10,7 @@ from aof import cli, optchain
 from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
 
 INPUT = """module attributes {hivm.module_core_type = 0} {
-  func.func @kernel() {
+  func.func @demo_kernel() {
     "useless.op"() : () -> ()
     "work.op"() : () -> ()
     return
@@ -23,7 +23,7 @@ INPUT = """module attributes {hivm.module_core_type = 0} {
 
 KERNEL_AFTER_A = INPUT.replace('    "useless.op"() : () -> ()\n', "")
 
-KERNEL_FRAGMENT_AFTER_B = """func.func @kernel() {
+KERNEL_FRAGMENT_AFTER_B = """func.func @demo_kernel() {
   "marked.op"() : () -> ()
   "work.op"() : () -> ()
   return
@@ -31,7 +31,7 @@ KERNEL_FRAGMENT_AFTER_B = """func.func @kernel() {
 """
 
 STATE_AFTER_B = """module attributes {hivm.module_core_type = 0} {
-func.func @kernel() {
+func.func @demo_kernel() {
   "marked.op"() : () -> ()
   "work.op"() : () -> ()
   return
@@ -83,6 +83,9 @@ inp = pathlib.Path(args[0])
 out = pathlib.Path(args[args.index('-o') + 1])
 pipe = next(a for a in args if a.startswith('-pass-pipeline='))
 text = inp.read_text()
+if 'poison.op' in text:
+    sys.stderr.write('poison marker rejected\\n')
+    raise SystemExit(1)
 if 'pass-a' in pipe:
     text = text.replace('    "useless.op"() : () -> ()\\n', '')
 elif 'pass-b' in pipe:

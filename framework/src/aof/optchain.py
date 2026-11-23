@@ -647,6 +647,57 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
     return verdict
 
 
+def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: int,
+                  opt_bin: Path, work_dir: Path) -> tuple[str, dict | None]:
+    """Replay steps from_step+1..to_step from a lineage state, self-advancing.
+
+    Returns (state, failed) with failed=None on success, else the failing
+    step's index/arg/error."""
+    work = Path(work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+    state = state_text
+    failed = None
+    for meta in steps:
+        idx = meta["index"]
+        if idx <= from_step or idx > to_step:
+            continue
+        inp = work / "advance-in.mlir"
+        inp.write_text(state)
+        out = work / "advance-out.mlir"
+        ok, error = run_opt(opt_bin, inp, meta["arg"], meta["opts"], meta["level"], out)
+        if not ok:
+            failed = {"failed_at": idx, "arg": meta["arg"], "error": (error or "")[-400:]}
+            break
+        state = out.read_text()
+    return state, failed
+
+
+def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attrs: str | None,
+                 opt_bin: Path, hivmc_cmd: list[str], stock_sha256: str, work_dir: Path,
+                 timeout_s: int = 900) -> dict:
+    """THE acceptance criterion: replay the whole remainder from a candidate
+    state, complete the module header, compile with hivmc and compare the
+    object against the stock npubin."""
+    snapshot_text, failed = advance_chain(steps, state_text, from_step, len(steps),
+                                          opt_bin, work_dir)
+    if failed is not None:
+        return {"verdict": "invalid", **failed}
+    snapshot = ensure_module_attrs(snapshot_text, module_attrs)
+    work = Path(work_dir)
+    snap = work / "finish-snapshot.mlir"
+    snap.write_text(snapshot)
+    result = _hivmc_compile(hivmc_cmd, snap, work / "finish.o", timeout_s)
+    verdict = dict(result)
+    if result["verdict"] == "failed":
+        verdict["verdict"] = "invalid"
+    elif result.get("sha256") == stock_sha256:
+        verdict["verdict"] = "identity"
+    else:
+        verdict["verdict"] = "divergent"
+    verdict["snapshot"] = str(snap)
+    return verdict
+
+
 def store_current(work_dir: Path, step_index: int, verdict: dict):
     """Persist the validation verdict next to the artifacts for inspection."""
     path = work_dir / "optchain-validate" / f"step-{step_index:03d}" / "verdict.json"

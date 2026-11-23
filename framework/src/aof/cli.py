@@ -66,6 +66,10 @@ def parse_args(argv=None):
     p_eval = sub.add_parser("evaluate", help="compile chosen candidate, inject, run and validate")
     p_eval.add_argument("work_dir", type=Path)
     p_eval.add_argument("--candidate-from-agent", action="store_true")
+    p_eval.add_argument("--candidate-from-optchain", action="store_true",
+                        help="evaluate the optchain lineage's final snapshot: compile it with the "
+                             "recorded hivmc command, inject, run and validate (device runs follow "
+                             "the verbatim-only policy unless this is an authorized candidate)")
     p_eval.add_argument("--no-run", action="store_true",
                         help="compile-only: record the candidate binary but never launch the "
                              "fixture (device runs are restricted to verbatim binaries)")
@@ -126,10 +130,35 @@ def parse_args(argv=None):
 
     p_oc_edit = sub.add_parser("optchain-edit",
                                help="install an agent-edited IR as a chain step's state, "
-                                    "then validate it by finishing the compilation")
+                                    "validate it by finishing the compilation, and roll it "
+                                    "back to the genuine state when the finish fails")
     p_oc_edit.add_argument("work_dir", type=Path)
     p_oc_edit.add_argument("--step", type=int, required=True)
     p_oc_edit.add_argument("--file", type=Path, required=True)
+
+    p_oc_seq = sub.add_parser("optchain-sequence",
+                              help="run the agent sequentially over pass boundaries: advance the "
+                                   "verified lineage to each boundary, collect an agent edit, "
+                                   "accept it only when it finishes the whole compilation "
+                                   "(feedback rounds on failure), then store the final snapshot")
+    p_oc_seq.add_argument("work_dir", type=Path)
+    p_oc_seq.add_argument("--boundaries", required=True, metavar="STEPS",
+                          help="comma-separated chain step indices to edit at, in order")
+    p_oc_seq.add_argument("--host", default=None,
+                          help="run the compile verification on this ssh host (the toolchain host); "
+                               "without it the verification runs locally next to the captured command")
+    p_oc_seq.add_argument("--remote-python", default="python3",
+                          help="python interpreter for the remote verification runner")
+    p_oc_seq.add_argument("--remote-src", default="~/aof/src",
+                          help="framework source path on the verification host")
+    p_oc_seq.add_argument("--opencode-config", type=Path, default=Path.home() / ".config/opencode/opencode.json")
+    p_oc_seq.add_argument("--provider", default="csi-provider")
+    p_oc_seq.add_argument("--model", default="GLM-5.3-Flash")
+    p_oc_seq.add_argument("--max-turns", type=int, default=10)
+    p_oc_seq.add_argument("--per-call-timeout-s", type=int, default=600)
+    p_oc_seq.add_argument("--session-budget-s", type=int, default=600)
+    p_oc_seq.add_argument("--max-output-tokens", type=int, default=32768)
+    p_oc_seq.add_argument("--max-compile-rounds", type=int, default=2)
 
     p_oc_accept = sub.add_parser("optchain-accept",
                                  help="mark a chain step accepted as-is (restores the genuine "
@@ -399,6 +428,8 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
     kernel_name = case_meta["kernel_name"]
+    if args.candidate_from_agent and args.candidate_from_optchain:
+        raise SystemExit("--candidate-from-agent and --candidate-from-optchain are mutually exclusive")
 
     baseline_path = work_dir / "run-baseline" / "stdout.txt"
     if baseline_path.is_file():
@@ -413,7 +444,8 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
 
     stage = case_meta["stage"] if "stage" in case_meta else "ttadapter"
     summary = None
-    variant = "candidate" if args.candidate_from_agent else "baseline"
+    optchain_route = args.candidate_from_optchain
+    variant = "candidate" if (args.candidate_from_agent or optchain_route) else "baseline"
     if args.candidate_from_agent:
         summary = agent_summary(work_dir)
         if summary is None:
@@ -430,6 +462,18 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
         input_name = agent.STAGE_INPUTS[stage]
         original = true_original(work_dir, stage)
         source = work_dir / "agent" / "candidate.mlir"
+    elif optchain_route:
+        # the verified optchain lineage's final snapshot, compiled through the
+        # recorded hivmc command (the same route the sequence's finish used)
+        stage = "hivm"
+        final_verdict = store.read_any("optchain/final-verdict")
+        if final_verdict.get("verdict") not in ("identity", "divergent"):
+            raise SystemExit("the optchain sequence has no verified final snapshot; "
+                             "run `aof optchain-sequence` first")
+        snapshot_path = work_dir / "inputs" / "optchain-final-snapshot.mlir"
+        snapshot_path.write_bytes(store.read_any("optchain/final-snapshot.mlir"))
+        original = true_original(work_dir, "ttadapter")
+        source = snapshot_path
     else:
         # the baseline binary always comes from the captured bishengir-compile route
         # on the true original IR, never on an accepted/promoted working base
@@ -443,10 +487,10 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
     diff = agent.ir_diff(original.read_bytes(), ir, input_name=original.name) if summary is not None else ""
 
     limits = default_limits()
-    hivm_route = args.candidate_from_agent and stage == "hivm"
+    hivm_route = (args.candidate_from_agent and stage == "hivm") or optchain_route
     if hivm_route:
         command = store.read_any("prepare/hivmc-command")
-        input_name = roundtrip.HIVM_MODULE_NAME
+        input_name = roundtrip.HIVM_MODULE_NAME if not optchain_route else source.name
         extra_path = Path(command[0]).parent
         captured_command = command
     else:
@@ -476,7 +520,12 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             identity = store.read_any("prepare/hivmc-identity")
         except KeyError:
             identity = None
-        stage_info = {"stage": "hivm", "command": captured_command, "identity": identity}
+        if optchain_route:
+            stage_info = {"stage": "optchain", "command": captured_command,
+                          "identity": identity,
+                          "final_verdict": store.read_any("optchain/final-verdict")}
+        else:
+            stage_info = {"stage": "hivm", "command": captured_command, "identity": identity}
     tx.file(f"{prefix}/input.mlir", compile_input)
     for log in ("compile.stderr.txt", "compile.stdout.txt"):
         tx.file(f"{prefix}/{log}", artifacts_dir / log)
@@ -599,7 +648,8 @@ def do_evaluate(args, tx: Transaction, store: CheckpointStore) -> int:
             pass  # legacy work dirs without the protected prepare entry
 
     bench = None
-    if injection is not None and validation.verdict == "PASS" and args.candidate_from_agent:
+    if injection is not None and validation.verdict == "PASS" and (
+            args.candidate_from_agent or optchain_route):
         bench = []
         for label, bench_n in [("recorded", None)] + ([("large", args.bench_n)] if args.bench_n else []):
             env_extra = dict(fixture_env)
@@ -875,6 +925,202 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
     return 0
 
 
+def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
+                      remote_python: str, remote_src: str):
+    """Verification runners for the sequence: advance a lineage across
+    boundaries and finish a candidate (the acceptance criterion).  Local mode
+    runs the toolchain next to the captured command; --host mode drives the
+    deployed framework on the toolchain host over ssh."""
+    command = store.read_any("prepare/command")
+    hivmc_cmd = store.read_any("prepare/hivmc-command")
+    chain = store.read_any("optchain/chain")
+    stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+    if host is None:
+        opt_bin = Path(command[0]).parent / "bishengir-opt"
+        if not opt_bin.is_file():
+            raise SystemExit(f"bishengir-opt not found next to the captured compiler: {opt_bin}")
+        seq_dir = work_dir / "optchain-sequence"
+
+        def advance(prev, step, lineage_text):
+            state, failed = optchain.advance_chain(chain["steps"], lineage_text, prev, step,
+                                                   opt_bin, seq_dir / f"adv-{step:03d}")
+            return (None, failed) if failed else (state, None)
+
+        def finish(step, candidate_text):
+            return optchain.finish_chain(chain["steps"], candidate_text, step,
+                                         chain.get("module_attrs"), opt_bin, hivmc_cmd,
+                                         stock_sha, seq_dir / f"fin-{step:03d}")
+
+        return advance, finish, chain, stock_sha, None
+
+    stage = f"$HOME/aof-sequence/{work_dir.name}"
+    remote_task = {
+        "steps": chain["steps"],
+        "module_attrs": chain.get("module_attrs"),
+        "opt": str(Path(command[0]).parent / "bishengir-opt"),
+        "hivmc_cmd": hivmc_cmd,
+        "stock_sha256": stock_sha,
+    }
+    subprocess.run(["ssh", host, f"mkdir -p {stage}"], check=True, timeout=60)
+    task_local = work_dir / "optchain-sequence-task.json"
+    task_local.write_text(json.dumps(remote_task))
+    subprocess.run(["rsync", "-q", str(task_local), f"{host}:{stage}/task.json"], check=True,
+                   timeout=120)
+    runner_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
+                  f"aof.optchain_verify {stage}/task.json'")
+    verify_timeout = 1800
+
+    def advance(prev, step, lineage_text):
+        local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_text(lineage_text)
+        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage}/lineage.mlir"],
+                       check=True, timeout=120)
+        proc = subprocess.run(["ssh", host, f"{runner_cmd} advance --from {prev} --to {step} "
+                                                 "--state " + f"{stage}/lineage.mlir"],
+                              capture_output=True, text=True, timeout=verify_timeout)
+        out = proc.stdout.strip().splitlines()
+        if not out or not json.loads(out[-1]).get("ok"):
+            report = json.loads(out[-1]) if out else {"error": proc.stderr[-300:]}
+            return None, {"failed_at": report.get("failed_at"), "arg": report.get("arg"),
+                          "error": report.get("error", "remote advance failed")}
+        fetch = subprocess.run(["scp", "-q", f"{host}:{stage}/lineage.mlir.advanced", str(local)],
+                               check=True, capture_output=True, timeout=120)
+        return local.read_text(), None
+
+    def finish(step, candidate_text):
+        local = work_dir / "optchain-sequence" / f"cand-{step:03d}.mlir"
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_text(candidate_text)
+        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage}/candidate.mlir"],
+                       check=True, timeout=120)
+        proc = subprocess.run(["ssh", host, f"{runner_cmd} finish --from {step} "
+                                                 "--candidate " + f"{stage}/candidate.mlir"],
+                              capture_output=True, text=True, timeout=verify_timeout)
+        out = proc.stdout.strip().splitlines()
+        verdict = json.loads(out[-1]) if out else {"verdict": "failed", "error": proc.stderr[-300:]}
+        if verdict["verdict"] in ("identity", "divergent"):
+            snap_local = work_dir / "optchain-sequence" / f"snap-{step:03d}.mlir"
+            subprocess.run(["scp", "-q", f"{host}:{verdict['snapshot']}", str(snap_local)],
+                           check=True, capture_output=True, timeout=120)
+            verdict["snapshot"] = str(snap_local)
+        return verdict
+
+    return advance, finish, chain, stock_sha, stage
+
+
+def do_optchain_sequence(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); optchain unavailable")
+    if not _optchain_chain_present(store):
+        raise SystemExit("no captured chain in this work dir; run optchain-capture first")
+    boundaries = sorted({int(b) for b in args.boundaries.split(",") if b.strip()})
+    if not boundaries:
+        raise SystemExit("--boundaries requires at least one step index")
+    advance, finish, chain, stock_sha, _stage = _optchain_runners(
+        work_dir, store, args.host, args.remote_python, args.remote_src)
+    total = len(chain["steps"])
+    if boundaries[0] < 1 or boundaries[-1] > total:
+        raise SystemExit(f"boundaries must be within 1..{total}")
+
+    try:
+        lineage = store.read_any("optchain/lineage.mlir").decode(errors="replace")
+        prev = store.read_any("optchain/lineage-step")
+    except KeyError:
+        lineage = store.read_any("optchain/step-000.mlir").decode(errors="replace")
+        prev = 0
+    inputs = work_dir / "inputs"
+    inputs.mkdir(exist_ok=True)
+
+    limits = agent.Limits(max_turns=args.max_turns, per_call_timeout_s=args.per_call_timeout_s,
+                          session_budget_s=args.session_budget_s,
+                          max_output_tokens=args.max_output_tokens,
+                          compile_timeout_s=COMPILE_TIMEOUT_S, run_timeout_s=RUN_TIMEOUT_S,
+                          max_compile_rounds=args.max_compile_rounds)
+    cfg = agent.load_provider_config(args.opencode_config, args.provider)
+    client = agent.ChatClient(cfg["base_url"], cfg["api_key"], args.model, limits)
+
+    accepted_edits = []
+    for step in boundaries:
+        advanced, failed = advance(prev, step, lineage)
+        if failed is not None:
+            print(f"[aof] step {step}: lineage advance FAILED at {failed.get('failed_at')} "
+                  f"({failed.get('arg')}): {str(failed.get('error'))[:160]}")
+            return 1
+        (inputs / "optchain-candidate.mlir").write_text(advanced)
+        pass_name = next(m["arg"] for m in chain["steps"] if m["index"] == step)
+        session_case = {**case_meta, "stage": "optchain", "pass_boundary": pass_name,
+                        "chain_step": step, "sequential": True,
+                        "note": "verified accumulated edits: "
+                                + (", ".join(accepted_edits) or "none")}
+        def compile_check(candidate_path: Path, step=step):
+            verdict = finish(step, candidate_path.read_text())
+            ok = verdict["verdict"] in ("identity", "divergent")
+            if ok:
+                error = f"compiles; object {verdict.get('sha256', '')[:16]} (stock {stock_sha[:16]})"
+            else:
+                error = verdict.get("error") or verdict.get("log") or "compilation failed"
+            print(f"  [verify] step {step}: {'OK' if ok else 'FAIL'} — {error[:150]}")
+            return ok, error
+        agent.run_edit_session(work_dir, client, limits, session_case, compile_check,
+                               stage="optchain")
+        summary = json.loads((work_dir / "agent" / "agent-report.json").read_text())
+        accepted = bool(summary.get("has_candidate"))
+        with store.transaction(f"optchain/sequence/s{step:03d}", carry=OPTCHAIN_CARRY) as tx:
+            tx.put("case", case_meta)
+            if accepted:
+                for meta in chain["steps"]:
+                    if meta["index"] == step:
+                        meta["status"] = "edited"
+                tx.put("optchain/chain", chain)
+                candidate_text = (work_dir / "agent" / "candidate.mlir").read_text()
+                _store_bytes(tx, "optchain/lineage.mlir", candidate_text.encode(), work_dir)
+                _store_bytes(tx, f"optchain/sequence/s{step:03d}.mlir",
+                             candidate_text.encode(), work_dir)
+                accepted_edits.append(f"s{step} {pass_name}")
+            else:
+                _store_bytes(tx, "optchain/lineage.mlir", advanced.encode(), work_dir)
+            tx.put("optchain/lineage-step", step)
+            tx.put(f"optchain/sequence/s{step:03d}.json", {
+                "step": step, "pass": pass_name, "accepted": accepted,
+                "turns": summary.get("turns_used"), "wall_s": summary.get("wall_s"),
+                "proposal": summary.get("proposal"),
+                "compile_attempts": [a.get("ok") for a in summary.get("compile_attempts", [])],
+                "no_proposal_reason": (summary.get("no_proposal_reason") or "")[:220],
+                "changed_operations": (summary.get("changed_operations") or "")[:220],
+                "last_error": (summary.get("compile_attempts") or [{}])[-1].get("error", "")[-220:],
+            })
+            transcript = work_dir / "agent" / "transcript.jsonl"
+            if transcript.is_file():
+                tx.file(f"optchain/sequence/s{step:03d}-transcript.jsonl", transcript)
+        print(f"[aof] step {step} ({pass_name}): "
+              f"{'ACCEPTED (verified)' if accepted else 'rejected / no candidate'} "
+              f"turns={summary.get('turns_used')}")
+        lineage = (work_dir / "agent" / "candidate.mlir").read_text() if accepted else advanced
+        prev = step
+
+    verdict = finish(prev, lineage)
+    with store.transaction("optchain/sequence-finish", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        tx.put("optchain/final-verdict", verdict)
+        snapshot = Path(verdict.get("snapshot", ""))
+        if snapshot.is_file():
+            tx.file("optchain/final-snapshot.mlir", snapshot)
+    detail = verdict.get("error") or verdict.get("sha256", "")[:16]
+    print(f"[aof] final object: {verdict['verdict']} ({detail})")
+    return 0 if verdict["verdict"] in ("identity", "divergent") else 1
+
+
+def _optchain_chain_present(store: CheckpointStore) -> bool:
+    try:
+        store.read_any("optchain/chain")
+        return True
+    except KeyError:
+        return False
+
+
 def do_optchain_status(args, store: CheckpointStore) -> int:
     chain = store.read_any("optchain/chain")
     print(optchain.status_table(chain))
@@ -944,6 +1190,18 @@ def do_optchain_edit(args, store: CheckpointStore) -> int:
           f"agent edit installed")
     verdict = optchain.validate_step(work_dir, store, args.step, opt_bin=opt_bin,
                                      hivmc_cmd=hivmc_cmd, stock_sha256=stock_sha)
+    if verdict["verdict"] == "invalid":
+        # the acceptance criterion failed: roll the step back to the genuine state
+        genuine_bytes = store.read_any(f"optchain/step-{args.step:03d}.genuine.mlir")
+        verdict["rolled_back"] = True
+        with store.transaction("optchain/edit-rollback", carry=OPTCHAIN_CARRY) as tx:
+            tx.put("case", case_meta)
+            _store_bytes(tx, f"optchain/step-{args.step:03d}.mlir", genuine_bytes, work_dir)
+            for meta in chain["steps"]:
+                if meta["index"] == args.step:
+                    meta["status"] = "accepted"
+            tx.put("optchain/chain", chain)
+        print(f"[aof] step {args.step}: finish FAILED — edit rolled back to the genuine state")
     with store.transaction("optchain/validate", carry=OPTCHAIN_CARRY) as tx:
         tx.put("case", case_meta)
         tx.put(f"optchain/step-{args.step:03d}.validate", verdict)
@@ -1144,6 +1402,8 @@ def main(argv=None):
         return do_optchain_edit(args, store)
     if args.command == "optchain-accept":
         return do_optchain_accept(args, store)
+    if args.command == "optchain-sequence":
+        return do_optchain_sequence(args, store)
     if args.command in ("prepare", "roundtrip"):
         with store.transaction("prepare", fresh=True) as tx:
             status = do_prepare(args, args.work_dir, tx)
@@ -1158,7 +1418,7 @@ def main(argv=None):
         with store.transaction("edit", carry=CARRY_EDIT) as tx:
             status = do_edit(args, tx)
     else:
-        variant = "candidate" if args.candidate_from_agent else "baseline"
+        variant = "candidate" if (args.candidate_from_agent or args.candidate_from_optchain) else "baseline"
         with store.transaction(f"evaluate/{variant}", carry=CARRY_EVAL) as tx:
             status = do_evaluate(args, tx, store)
     print(f"[aof] {tx.checkpoint.label} checkpoint: {tx.checkpoint.id}")

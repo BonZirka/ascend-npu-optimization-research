@@ -505,3 +505,29 @@ fill removal paying off where tail work existed); full-tile sizes are
 10-17% slower — the dynamic-bound/hoist codegen costs more than the removed
 work saves at scale.  The agent's expected_benefit claims did not survive
 contact with the bandwidth-bound regime; the benchmark remains the arbiter.
+
+## Follow-up 13: the sequential loop integrated into the framework (2026-11-20)
+
+The ad-hoc sequential experiment is now a framework command set (44 tests
+green):
+
+- `aof optchain-sequence <work_dir> --boundaries 10,12,29 [--host H]` —
+  the full loop: advance the verified lineage boundary-to-boundary, run the
+  agent at each boundary with the acceptance criterion wired as its
+  compile_check (the edit must finish the whole compilation; failures are
+  fed back for revision), accept only verified edits, ADVANCE THE LINEAGE ON
+  REJECTION, persist the lineage + per-boundary decisions + transcripts in
+  the checkpoint store, and finish with the final snapshot + verdict stored
+  (`optchain/final-snapshot.mlir`, `optchain/final-verdict`).
+- Verification runners: local (toolchain next to the captured command —
+  used by the tests' fake toolchain) and `--host` (drives the deployed
+  framework on the toolchain host over ssh via `aof.optchain_verify`,
+  bash -ic for the CANN env).
+- `optchain-edit` now ROLLS BACK an edit whose finish fails (genuine state
+  restored, status accepted, verdict records rolled_back=true) instead of
+  leaving an invalid state installed.
+- `aof evaluate --candidate-from-optchain` — device flow for the verified
+  lineage: compiles `optchain/final-snapshot.mlir` with the recorded hivmc
+  command, injects, runs the correctness gate and benches (the standard
+  verbatim-stock gate intact).
+- The claim-vs-diff audit remains a noted follow-up (excluded per user).

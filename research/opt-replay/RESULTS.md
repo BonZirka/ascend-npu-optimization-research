@@ -480,3 +480,28 @@ Framework implication: SessionRecord checks only gross inconsistencies
 (claimed-edit-but-file-unchanged).  Cheap hardening: cross-check the
 finish-args' claimed operations against the diff hunks and flag claimed ops
 that appear in no hunk (here "ave.hir.pge" would have been flagged).
+
+## Follow-up 12: device run of the sequential-edit object (2026-11-20)
+
+User-authorized device run of the final sequential object (c9e1736ee...)
+through the sanctioned evaluate flow: fresh cache, verbatim stock run first
+(sha gate 61264dbe...), inject, output-correctness gate, then bench
+(AOF_BENCH, warmup 5 + 30 timed iters).  N values chosen within the
+recorded triton specialization class (n divisible by 16), including a
+partial-tile size that exercises the removed tail fill and the dynamic
+loop bound:
+
+| n | stock | candidate | speedup | correctness |
+|---|---|---|---|---|
+| 4096 (4 full tiles) | 0.0117 ms | 0.0211 ms | 0.55x | PASS both (small-n latency-dominated, noisy) |
+| 4608 (partial tail!) | 0.0229 ms | 0.0221 ms | **1.04x** | PASS both |
+| 1048576 | 0.0627 ms | 0.0751 ms | 0.83x | PASS both |
+| 33554432 | 2.0506 ms | 2.3281 ms | 0.88x | PASS both |
+
+Verdict: the sequential edits are RUNTIME-CORRECT everywhere, including
+the partial-tail path (the removed fill + dynamic extent behave exactly as
+the validity facts claimed).  Performance: the tail case wins (~4%, the
+fill removal paying off where tail work existed); full-tile sizes are
+10-17% slower — the dynamic-bound/hoist codegen costs more than the removed
+work saves at scale.  The agent's expected_benefit claims did not survive
+contact with the bandwidth-bound regime; the benchmark remains the arbiter.

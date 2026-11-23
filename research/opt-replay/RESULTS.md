@@ -531,3 +531,17 @@ green):
   command, injects, runs the correctness gate and benches (the standard
   verbatim-stock gate intact).
 - The claim-vs-diff audit remains a noted follow-up (excluded per user).
+
+## Follow-up 14: sequence status view + stage-pipeline integration (2026-11-20)
+
+- `optchain-status` now summarizes the sequential log: the lineage position,
+  per-boundary accept/reject rows (compile-attempt marks +=[verified],
+  x=[failed] and the claim excerpt) and the final object sha.
+- The stage pipeline knows optchain: `--stages ttadapter,optchain` (optchain
+  must be final and excludes hivm; prepare runs the hivm capture phase for
+  it — the hivmc command + identity gate are prerequisites), `stage --finish`
+  on the ttadapter stage RE-CAPTURES the chain from the possibly-edited
+  ttadapter (`stage/optchain-refresh`), `aof edit` at the optchain stage
+  runs one agent session at the current lineage boundary gated by the finish
+  verification, and `aof accept` promotes a verified candidate into the
+  lineage (refusing candidates that fail the finish).

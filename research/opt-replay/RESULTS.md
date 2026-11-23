@@ -393,3 +393,35 @@ Scenario run (user request: optimize after a single pass, agent run once):
   and hivmc produced an object BYTE-IDENTICAL to stock (61264dbe...) —
   verdict "identity", which at binary level proves the removed operations
   were genuinely dead: the remaining pipeline had already eliminated them.
+
+## Follow-up 9: agent at seven pass boundaries (2026-11-20)
+
+The optchain prompt is now phase-generic (early tensor/linalg states vs
+bufferized vs lowering form).  One agent session (GLM-5.3-Flash, 10-turn
+budget, no compile feedback) per boundary, then install + validate by
+finishing the compilation:
+
+| step | pass boundary | agent edit | verdict |
+|---|---|---|---|
+| 8 | vf-fusion | fuse the 4-op elementwise chain into one linalg.generic | divergent c8f18236… |
+| 10 | auto-vectorize | dead transfer_reads + dead consts + CSE broadcasts | divergent c8f18236… (same object as step 8!) |
+| 12 | outline-vector-function | hoist invariants (edit dropped a transfer_read operand) | invalid — parse error at step 13, rejected by the safety net |
+| 29 | mark-multi-buffer | remove the conditional fill + guard + helper | divergent 5ac76d9a… |
+| 40 | bufferize-module-op (Follow-up 8) | dead alloc + self-copy + identity iter_arg | identity |
+| 49 | graph-sync-solver | fill removal incl. its set/wait flag pair | divergent 98a85698… |
+| 55 | convert-vector-to-hivmave | LICM pge predicate + dead const | identity |
+| 71 | hivmc entry | LICM pge.b32 mask (5 uses) | identity |
+
+Findings:
+- The mechanism works end-to-end at every phase: 7/7 proposals, 6
+  validated to objects, the one broken edit caught by the next pass's
+  parse error before reaching any binary.
+- Convergent hashes: the fusion edit (8) and the dead-code edit (10)
+  produce the SAME object c8f18236… — the pipeline's own cleaned-up form;
+  the stock binary 61264dbe… keeps that dead work in.
+- The fill-removal edits (29, 49) change the binary — the "dead" claim
+  does not hold at the object level (or restructures codegen); these are
+  exactly the candidates the verbatim-only device policy gates.
+- The LICM edits (55, 71) are object-identical: codegen already hoists
+  these predicates; zero effect, zero risk.
+- Sessions: 4-7 turns, 340-690 s wall each.

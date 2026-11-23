@@ -425,3 +425,32 @@ Findings:
 - The LICM edits (55, 71) are object-identical: codegen already hoists
   these predicates; zero effect, zero risk.
 - Sessions: 4-7 turns, 340-690 s wall each.
+
+## Follow-up 10: SEQUENTIAL agent editing with per-edit verification (2026-11-20)
+
+Design change per user direction: the agent edits the pipeline SEQUENTIALLY
+(each boundary sees the accumulated verified lineage), and the acceptance
+criterion at EVERY stage is the edit finishing the whole compilation
+(remaining passes + hivmc object vs stock). Failures are fed back to the
+agent (compile rounds); only verified edits enter the lineage; rejected
+boundaries still advance the lineage (unedited). Nothing is ever executed
+on the device — compile + sha comparison only.
+
+Boundaries (10 12 29 49 55 71), lineage seeded with the verified s8 edit
+(tail-fill removal):
+
+| step | pass | outcome |
+|---|---|---|
+| 10 | auto-vectorize | first edit FAILED verification (AVE layout); revised after error feedback → ACCEPTED |
+| 12 | outline | live-extent loop bound + dead args → ACCEPTED first try |
+| 29 | mark-multi-buffer | LICM hoist (index_cast, broadcast) → ACCEPTED first try |
+| 49 | graph-sync-solver | session budget exhausted, no candidate → lineage advanced unedited |
+| 55 | AVE | pge hoist + correct parity-chain rewrite → ACCEPTED first try |
+| 71 | hivmc entry | pge.b32 mask LICM → ACCEPTED first try |
+
+FINAL OBJECT: c9e1736ee4fcd20c… — divergent from stock (61264dbe…), as
+expected for accumulated real edits. Notably EVERY accepted edit — at every
+stage — verifies to the SAME final object: the sequential edits are mutually
+consistent and codegen converges to one cleaned binary. Two framework bugs
+fixed en route: the hivmc env in remote validation (set_env sourcing), and
+the lineage advancing on rejected boundaries (previously it skipped steps).

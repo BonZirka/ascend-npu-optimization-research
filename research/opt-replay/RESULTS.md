@@ -599,3 +599,33 @@ Verdict: PASS at every size.  Everything below ~1M is launch-bound
 (~13-14 us) where the stripped dead code pays slightly; the bandwidth-bound
 32M regime shows a -4.6% regression — half of what the earlier manual
 sequence object showed (x0.83-0.88).  Best device result so far.
+
+## Follow-up 17: bisection of the sequential object (2026-11-24)
+
+The five distinct boundary objects (each recompiled via the verify runner,
+sha-exact match to the recorded sequence) benched against stock across the
+full size range (sanctioned inject flow, warmup 5 / 30 timed):
+
+| N | s2 arith->hfusion | s4 cse hoist | s6 flatten-ops | s28 blockify | s33 clamp |
+|---|---|---|---|---|---|
+| 4 | 0.944x | 1.000x | **1.145x** | 0.944x | 1.098x |
+| 4608 | 1.000x | **1.086x** | 1.086x | 1.069x | 1.078x |
+| 1M | 0.984x | 0.977x | 0.962x | 0.947x | 1.025x |
+| 8M | **0.847x** | 0.854x | **0.737x** | 0.774x | 0.779x |
+| 32M | **0.964x** | 0.957x | 0.963x | 0.969x | 0.968x |
+
+Verdicts:
+- The 32M regression is introduced BY s2 (the tensor-level fill+elemwise
+  mega-fusion) and never recovers: every later bisect point sits at the
+  same ~0.96x.  s2 changed the layout/vectorization baseline that the
+  whole downstream pipeline inherits.
+- The 8M regime (cache-resident: 25 MB working set, stock only 1.64x the
+  1M time despite 8x data) is hit hardest: -15% from s2 alone, deepening
+  to -26% after s6 (flatten-ops); s28/s33 claw back to -22%.
+- The tail win (+8.6% at 4608) starts at s4 (the cse hoist), not s2 —
+  s2 buys nothing at the tail (1.000x).
+- s6 (flatten-ops) costs a further 13 points at 8M.
+
+Composition conclusion per the "no large-N regression" criterion: drop s2
+and s6 from the lineage; stock + s4 (+ the object-neutral s10/s17 and the
+neutral s28/s33) would keep the tail win while restoring ~parity at 8M/32M.

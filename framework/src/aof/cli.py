@@ -144,6 +144,9 @@ def parse_args(argv=None):
     p_oc_seq.add_argument("work_dir", type=Path)
     p_oc_seq.add_argument("--boundaries", required=True, metavar="STEPS",
                           help="comma-separated chain step indices to edit at, in order")
+    p_oc_seq.add_argument("--avoid", default=None,
+                          help="hard constraint text passed to every agent session "
+                               "(e.g. forbid a transformation class known to regress)")
     p_oc_seq.add_argument("--host", default=None,
                           help="run the compile verification on this ssh host (the toolchain host); "
                                "without it the verification runs locally next to the captured command")
@@ -1131,6 +1134,8 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
                         "chain_step": step, "sequential": True,
                         "note": "verified accumulated edits: "
                                 + (", ".join(accepted_edits) or "none")}
+        if getattr(args, "avoid", None):
+            session_case["avoid"] = args.avoid
         def compile_check(candidate_path: Path, step=step):
             verdict = finish(step, candidate_path.read_text())
             ok = verdict["verdict"] in ("identity", "divergent")

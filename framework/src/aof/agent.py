@@ -296,6 +296,11 @@ def run_edit_session(
         starter = OPTCHAIN_STARTER_PROMPT
     else:
         starter = STARTER_PROMPT
+    avoid = capture_meta.get("avoid")
+    if avoid:
+        starter = (starter + "\n\nHard constraint from the operator: " + avoid
+                   + "\nIf a transformation would violate this constraint, choose a different "
+                     "one or return no_proposal.")
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {

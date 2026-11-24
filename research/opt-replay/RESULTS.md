@@ -580,3 +580,22 @@ the outlining level (17) and the post-bufferize region (28-40); the late
 lowered stages (49-71) yielded no candidates — the agent consistently found
 nothing to justify there.  Performance measurement of the final object is
 pending device authorization.
+
+## Follow-up 16: comparative device run of the sequential object (2026-11-20)
+
+The experiment's final object 6416586925d772f6... (9 accumulated verified
+edits) evaluated against stock 61264dbec6abb385... via the sanctioned
+evaluate flow (fresh triton cache per evaluation, inject by sha, validation
+run + AOF_BENCH warmup 5 / 30 timed):
+
+| N | stock ms | candidate ms | speedup |
+|---|---|---|---|
+| 4608 (recorded) | 0.0143 | 0.0118 | **x1.21** |
+| 4608 (re-run) | 0.0143 | 0.0132 | x1.08 |
+| 1000000 | 0.0135 | 0.0137 | x0.985 |
+| 33554432 | 0.2336 | 0.2449 | x0.954 |
+
+Verdict: PASS at every size.  Everything below ~1M is launch-bound
+(~13-14 us) where the stripped dead code pays slightly; the bandwidth-bound
+32M regime shows a -4.6% regression — half of what the earlier manual
+sequence object showed (x0.83-0.88).  Best device result so far.

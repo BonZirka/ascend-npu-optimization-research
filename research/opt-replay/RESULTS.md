@@ -545,3 +545,38 @@ green):
   runs one agent session at the current lineage boundary gated by the finish
   verification, and `aof accept` promotes a verified candidate into the
   lineage (refusing candidates that fail the finish).
+
+## Follow-up 15: the long sequential audit (19 boundaries, 2026-11-20)
+
+First full framework-native run: `aof optchain-sequence --host A5run` over
+19 boundaries spanning every pipeline phase, on the packed/unpacked real
+work dir; agent sessions on the dev host, compile verification remote;
+compile-only (nothing executed on the NPU).  Wall ~3.5 h.
+
+Result: 9/19 boundaries ACCEPTED (all verified by finishing the whole
+compilation), 10 rejected (no justified candidate), 1 feedback recovery
+(s10: AVE-layout failure -> revised -> verified), 0 invalid in the final
+lineage.
+
+| step | pass | edit | verdict |
+|---|---|---|---|
+| 2 | convert-arith-to-hfusion | fill + 4-op elemwise chain -> one generic | ACCEPTED |
+| 4 | cse | hoist the loop-invariant scale chain | ACCEPTED |
+| 6 | flatten-ops | dead fill block + mul-by-1 folds | ACCEPTED |
+| 8 | vf-fusion | agent: "already canonical, everything live" | rejected (honest no_proposal) |
+| 10 | auto-vectorize | un-hoist broadcast after layout failure | ACCEPTED (2nd round) |
+| 17 | simplify-vf-arg | LICM broadcast in the outlined VF | ACCEPTED |
+| 28 | auto-blockify | dead identity chain (muli-1/extsi/trunci) | ACCEPTED |
+| 33 | mark-real-core-type | clamp-chain simplification | ACCEPTED |
+| 40 | bufferize | dead self-copy + duplicate subview | ACCEPTED |
+
+Object evolution across the run: c479f5b7 -> 95259e4f -> f455a7b1 ->
+12308137 -> 64165869 (5 distinct objects — the accumulated edits are real).
+FINAL OBJECT: 6416586925d772f6... — divergent from stock (61264dbe...),
+compiled cleanly through the entire pipeline.
+
+Observation: the productive boundaries cluster at the tensor level (2-6),
+the outlining level (17) and the post-bufferize region (28-40); the late
+lowered stages (49-71) yielded no candidates — the agent consistently found
+nothing to justify there.  Performance measurement of the final object is
+pending device authorization.

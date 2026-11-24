@@ -694,3 +694,66 @@ its exact stock schedule is better at the memory- and cache-bound regimes
 than anything the edits induce.  The methodology (verified per-edit
 lineage, sha-exact bisection, interleaved benching) is the deliverable;
 the optimization payoff on this kernel is negative and honestly recorded.
+
+## Follow-up 20: design note — accounting for driver re-tuning perturbations (2026-11-24)
+
+### Diagnosis
+
+The interleaved measurement localized the cost precisely: it is not the
+removed work, it is the driver re-tuning its heuristics (blockify sizes,
+AVE layout, tiling) for the perturbed input form.  It hits EVERY edit —
+dead-code removal, hoisting, even semantically-invisible arithmetic
+rewrites (s33-class, measured 0.968x at 32M in the bisection).  Compile-only
+acceptance is blind to it by construction: a candidate that "finishes the
+whole compilation" says nothing about the re-tuning the driver performs
+along the way.
+
+### Proposal: performance-gated acceptance
+
+Move the acceptance criterion from "compiles" to "compiles AND holds the
+protected regimes":
+
+1. **Bench mode in the remote runner.**  `optchain_verify task.json bench
+   --candidate ... --regimes 33554432,8388608 --rounds 3` — warm the cache
+   once, then interleave stock/candidate AOF_BENCH runs r times per regime
+   (same-session interleaving cancels thermal drift; the Follow-up 19
+   harness already proves the pattern).  Returns medians, ranges and the
+   stock-relative ratio per regime.
+2. **Gate in the sequence loop.**  `optchain-sequence --bench-regimes ...`
+   makes the compile_check a compile+bench check: acceptance requires
+   ratio >= 1 - tolerance at EVERY protected regime; a violation feeds back
+   to the agent with the measured numbers ("your candidate regressed 32M
+   by 4.1%; revise or withdraw") — the same feedback loop that already
+   recovered s10's layout failure.  Device runs stay behind the explicit
+   opt-in flag: no flag = compile-only policy, flag = operator-authorized
+   benching.
+3. **Regime selection by noise floor.**  Only regimes whose interleaved
+   ranges are tight can gate: 32M (+-1%) and 8M (+-5%) qualify; the
+   launch-bound tail (4608, +-20% swings) cannot and is excluded from
+   acceptance decisions.  This codifies the Follow-up 19 lesson rather
+   than re-learning it per experiment.
+4. **Auditable verdicts.**  Each boundary stores its bench verdict
+   (regimes, medians, ranges, ratio, accept/reject reason) next to the
+   compile verdict and the claim — the claim-vs-diff audit gains a
+   performance dimension.
+5. **Retro-gating.**  The same bench mode validates any stored snapshot
+   (the five bisect binaries, the two finals) without recompiling:
+   `optchain-validate --bench` becomes the standing arbiter for older
+   experiments.
+
+### What the gate fixes and what it does not
+
+It stops perturbed-worse kernels from entering the lineage and gives the
+agent concrete regression numbers to revise against — the loop can then
+converge toward edits the driver's tuner tolerates (or prove none exist).
+It does not remove the perturbation: if every edit class costs more than
+it saves, the honest output of a gated run is "stock unbeaten", recorded
+per boundary with numbers instead of guessed after the fact.
+
+### Cost
+
+Benching adds ~30-60 s per candidate per regime on A5run (fixture startup
+dominates); a 13-boundary sequence grows by roughly 15-20 minutes worst
+case — small against the 3.5 h sequence itself.  The bench host must have
+the NPU idle and the CANN env; the remote runner already targets exactly
+that host.

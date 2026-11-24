@@ -1,0 +1,743 @@
+"""Per-pass checkpoint chain (optchain) over the captured bishengir-compile pipeline.
+
+The genuine pass-by-pass IR states of the recorded compile are captured by
+re-running the captured bishengir-compile command with IR-print and pass
+statistics flags added (proven byte-neutral on the emitted object), splitting
+the combined output into per-pass dumps, collapsing them into invocations and
+replaying each invocation with bishengir-opt.  Every invocation boundary
+becomes a checkpoint whose state can be accepted as-is, flagged for agent
+review, or replaced by an agent-edited IR.
+
+A checkpoint is validated by finishing the compilation from its state: the
+remaining invocations are replayed (self-advanced, no oracles — the point is
+to prove the checkpoint state is a faithful pipeline intermediate), the state
+after the hivmc-entry pass (reconcile-unrealized-casts) is compiled with the
+recorded hivmc command, and the object sha is compared against the stock
+npubin.  Verdicts: "identity" (byte-identical to stock), "divergent" (compiles
+to a different object) or "invalid" (a replay step or hivmc failed).
+"""
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .roundtrip import patch_compiler_cmd
+
+BANNER_RE = re.compile(r"^// -----// IR Dump After (\S+) \((\S+)\) //----- //\s*$",
+                       re.MULTILINE)
+FUNC_SYM_RE = re.compile(r"(?:func|llvm)\.func(?:\s+\w+)*\s+(@[A-Za-z0-9_]+)")
+TOK_RE = re.compile(r"(%arg\d+|%\d+|\^bb\d+|#loc\d+|#map\d+)")
+ALIAS_DEF_RE = re.compile(r"^#([A-Za-z_]\w*)\d*\s*=\s*(.+)$")
+STATS_MARK = "===---"
+
+OPT_PRINT_FLAGS = (
+    "--mlir-print-ir-after-all",
+    "--mlir-print-ir-after-change",
+    "--mlir-pass-statistics",
+    "--mlir-pass-statistics-display=pipeline",
+)
+
+# passes whose output state hivmc accepts as the final handoff module
+HIVMC_ENTRY_ARGS = ("reconcile-unrealized-casts", "convert-hivm-to-llvm")
+
+# argument-name-triggered option repairs, derived from pass semantics that are
+# independent of the kernel: the canonicalize fragments may be the internal
+# pipeline of inline (banners cannot distinguish the two), and the LLVM
+# conversion uses the bare-pointer calling convention in the driver
+REPAIR_CANDIDATES = {
+    "canonicalize": (
+        "inline{default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4}",
+    ),
+    "convert-hivm-to-llvm": ("use-bare-ptr-memref-call-conv=true",),
+}
+
+# passes the driver executes but whose IR changes never surface under their
+# own banner (the change prints under the NEXT pass's banner or not at all).
+# Keyed by the dump-bearing pass right before which the driver runs them;
+# auto-blockify cannot infer the block budget without the func-core-type
+# attribute this pass assigns.
+INSERT_BEFORE = {
+    "convert-to-hivm-op": ("hivm-infer-func-core-type", ""),
+}
+
+MAX_OPTS_TIMEOUT_S = 600
+
+
+def strip_ir(text: str) -> str:
+    """Drop banner comments and truncate the pass-statistics report."""
+    lines = []
+    for line in text.splitlines():
+        if line.strip().startswith("//"):
+            continue
+        if line.startswith(STATS_MARK):
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def split_dumps(output: str) -> list[dict]:
+    """Split combined compiler output into per-pass dump sections."""
+    dumps = []
+    current = None
+    for line in output.splitlines():
+        match = BANNER_RE.match(line)
+        if match:
+            current = {"pass_class": match.group(1), "arg": match.group(2), "lines": []}
+            dumps.append(current)
+            continue
+        if current is None:
+            continue
+        if line.startswith(STATS_MARK):
+            current = None  # statistics report begins; drop the remainder
+            continue
+        current["lines"].append(line)
+    for dump in dumps:
+        dump["text"] = "\n".join(dump["lines"])
+        dump["sha1"] = hashlib.sha256(dump["text"].encode()).hexdigest()
+    return dumps
+
+
+def func_symbol(text: str) -> str | None:
+    match = FUNC_SYM_RE.search(text)
+    return match.group(1) if match else None
+
+
+def dump_scope(text: str) -> int:
+    """Module dumps may begin with alias definitions; the first top-level op
+    line decides the scope."""
+    for line in text.splitlines():
+        if line.startswith("module"):
+            return 1
+        if line.startswith(("func.func", "llvm.func")):
+            return 2
+    return 2
+
+
+def collapse(dumps: list[dict]) -> list[dict]:
+    """Group dumps into invocations (print-ir-after-change semantics).
+
+    A module-scope dump is one invocation; a run of nested dumps with the same
+    argument and distinct function symbols is one invocation; a repeated
+    symbol starts a new invocation unless the text repeats (fingerprint noise).
+    """
+    invocations: list[dict] = []
+    for dump in dumps:
+        if dump_scope(dump["text"]) == 1:
+            if invocations and invocations[-1]["level"] == 1 \
+                    and dump["sha1"] == invocations[-1]["last_sha"]:
+                continue
+            invocations.append({
+                "arg": dump["arg"], "level": 1, "dumps": [dump],
+                "symbols": set(), "last_sym": None, "last_sha": dump["sha1"],
+            })
+            continue
+        sym = func_symbol(dump["text"]) or "?"
+        if invocations and dump["arg"] == invocations[-1]["arg"] \
+                and invocations[-1]["level"] == 2:
+            last = invocations[-1]
+            if sym == last["last_sym"] and dump["sha1"] == last["last_sha"]:
+                continue
+            if sym not in last["symbols"]:
+                last["dumps"].append(dump)
+                last["symbols"].add(sym)
+                last["last_sym"] = sym
+                last["last_sha"] = dump["sha1"]
+                continue
+        invocations.append({
+            "arg": dump["arg"], "level": 2, "dumps": [dump],
+            "symbols": {sym}, "last_sym": sym, "last_sha": dump["sha1"],
+        })
+    return invocations
+
+
+def func_block(lines: list[str], start: int) -> int:
+    """End line of the op opened at lines[start]: the first line that is
+    exactly '}' at the same indentation (brace counting fails on MLIR's
+    '} {attr}' region-closer lines)."""
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    for k in range(start + 1, len(lines)):
+        stripped = lines[k].strip()
+        if stripped == "}" and (len(lines[k]) - len(lines[k].lstrip())) == indent:
+            return k
+    return len(lines) - 1
+
+
+def extract_func(text: str, sym: str) -> str | None:
+    lines = text.splitlines()
+    starts = [k for k, line in enumerate(lines)
+              if re.search(rf"(?:func|llvm)\.func[^\n]*{re.escape(sym)}\(", line)]
+    if not starts:
+        return None
+    end = func_block(lines, starts[0])
+    return "\n".join(lines[starts[0]:end + 1])
+
+
+def apply_fragment(state: str, frag_text: str) -> str:
+    """Replace (or append) the fragment's function inside the module state."""
+    frag = strip_ir(frag_text)
+    sym = func_symbol(frag)
+    if sym is None:
+        return state
+    lines = state.splitlines()
+    start = None
+    for k, line in enumerate(lines):
+        if re.search(rf"(?:func|llvm)\.func(?:\s+\w+)*\s+{re.escape(sym)}\(", line):
+            start = k
+            break
+    frag_lines = frag.splitlines()
+    if start is None:
+        end = len(lines) - 1
+        while end >= 0 and not lines[end].strip():
+            end -= 1
+        lines = lines[:end] + [""] + frag_lines + [lines[end]]
+        return "\n".join(lines)
+    end = func_block(lines, start)
+    return "\n".join(lines[:start] + frag_lines + lines[end + 1:])
+
+
+def alias_defs(text: str) -> dict[str, str]:
+    """Top-of-module alias definitions (#map = affine_map<...>, #loc = ...)."""
+    defs = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        match = ALIAS_DEF_RE.match(stripped)
+        if match:
+            defs[match.group(1)] = match.group(2)
+        elif stripped.startswith("module"):
+            break
+    return defs
+
+
+def _inline_aliases(lines: list[str], aliases: dict[str, str]) -> list[str]:
+    if not aliases:
+        return lines
+    names = sorted(aliases, key=len, reverse=True)
+    for _ in range(10):
+        changed = False
+        new_lines = []
+        for s in lines:
+            orig = s
+            for name in names:
+                s = re.sub(rf"#{re.escape(name)}(?![\w])", aliases[name], s)
+            new_lines.append(s)
+            changed = changed or s != orig
+        lines = new_lines
+        if not changed:
+            break
+    return lines
+
+
+def canon_lines(text: str, extra_aliases: dict[str, str] | None = None) -> list[str]:
+    lines = [line.strip() for line in strip_ir(text).splitlines()]
+    lines = [line for line in lines if line]
+    aliases = {}
+    body_start = 0
+    for j, s in enumerate(lines):
+        if s.startswith("module"):
+            body_start = j
+            break
+        match = ALIAS_DEF_RE.match(s)
+        if match:
+            aliases[match.group(1)] = match.group(2)
+        else:
+            body_start = j
+            break
+    lines = lines[body_start:]
+    if extra_aliases:
+        for key, value in extra_aliases.items():
+            aliases.setdefault(key, value)
+    lines = _inline_aliases(lines, aliases)
+    ranks: dict[str, str] = {}
+
+    def sub(match):
+        token = match.group(1)
+        if token not in ranks:
+            ranks[token] = f"<{'a' if token.startswith('%arg') else token[0]}{len(ranks)}>"
+        return ranks[token]
+
+    return [TOK_RE.sub(sub, s) for s in lines]
+
+
+def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, str]) -> int:
+    """Canonically renumbered diff size of our output vs the oracle dumps."""
+    total = 0
+    for dump in invocation["dumps"]:
+        if invocation["level"] == 1:
+            ours_part = our_text
+        else:
+            sym = func_symbol(strip_ir(dump["text"]))
+            ours_part = (extract_func(our_text, sym) or "") if sym else our_text
+        a = canon_lines(ours_part, extra_aliases)
+        b = canon_lines(dump["text"], alias_defs(dump["text"]))
+        if a == b:
+            continue
+        import difflib
+        matcher = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
+        for op, i1, i2, j1, j2 in matcher.get_opcodes():
+            if op != "equal":
+                total += max(i2 - i1, j2 - j1)
+    return total
+
+
+def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
+            out_path: Path) -> tuple[bool, str]:
+    """Run one bishengir-opt invocation; retry at the other nesting level when
+    the pass is restricted to func.func (or module)."""
+    body = arg + (f"{{{opts}}}" if opts else "")
+    pipelines = []
+    primary = (f"builtin.module({body})" if level == 1
+               else f"builtin.module(func.func({body}))")
+    alternate = (f"builtin.module(func.func({body}))" if level == 1
+                 else f"builtin.module({body})")
+    pipelines.append(primary)
+    pipelines.append(alternate)
+    env = os.environ.copy()
+    env["PATH"] = str(opt_bin.parent) + os.pathsep + env["PATH"]
+    last_error = ""
+    for pipeline in pipelines:
+        try:
+            proc = subprocess.run(
+                [str(opt_bin), str(state_path), f"-pass-pipeline={pipeline}", "-o", str(out_path)],
+                capture_output=True, text=True, timeout=MAX_OPTS_TIMEOUT_S, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            last_error = f"bishengir-opt timed out after {MAX_OPTS_TIMEOUT_S}s"
+            continue
+        except OSError as exc:
+            return False, f"could not execute bishengir-opt: {exc}"
+        if proc.returncode == 0 and out_path.is_file():
+            return True, ""
+        last_error = ((proc.stderr or "") + (proc.stdout or "")).strip()[-500:]
+    return False, last_error
+
+
+def candidates_for(arg: str, options_table: dict[str, list[str]] | None = None,
+                   occurrence: int = 0) -> list[str]:
+    """Option candidates for the occurrence-th invocation of the pass: the
+    reproducer string's variant for this occurrence first, then bare, then the
+    semantic repairs."""
+    variants = (options_table or {}).get(arg, [])
+    primary = variants[min(occurrence, len(variants) - 1)] if variants else ""
+    candidates = []
+    for opts in (primary, "", *REPAIR_CANDIDATES.get(arg, ())):
+        if opts not in candidates:
+            candidates.append(opts)
+    return candidates
+
+
+def parse_reproducer(text: str) -> dict[str, list[str]]:
+    """Extract {pass_arg: [option variants in execution order]} from a
+    crash-reproducer pipeline string."""
+    match = re.search(r'pipeline: "(.*?)",', text, re.S)
+    if not match:
+        match = re.search(r"pipeline: '(.*?)',", text, re.S)
+    if not match:
+        return {}
+    ordered = []
+    s = match.group(1)
+    i, n = 0, len(s)
+
+    def read_name(i):
+        m = re.match(r"[A-Za-z0-9_.-]+", s[i:])
+        return m.group(0), i + len(m.group(0))
+
+    def parse_block():
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if c in " \n\t,":
+                i += 1
+                continue
+            if c == ")":
+                i += 1
+                return
+            name, i = read_name(i)
+            if i < n and s[i] == "(":
+                i += 1
+                parse_block()
+                continue
+            opts = ""
+            if i < n and s[i] == "{":
+                j = s.index("}", i)
+                opts = s[i + 1:j].strip()
+                i = j + 1
+            ordered.append((name, opts))
+
+    parse_block()
+    table: dict[str, list[str]] = {}
+    for name, opts in ordered:
+        variants = table.setdefault(name, [])
+        if opts not in variants:
+            variants.append(opts)
+    return table
+
+
+def capture_options(command: list[str], input_bytes: bytes, artifacts_dir: Path,
+                    timeout_s: int = 1800) -> dict[str, str]:
+    """Recover the driver's per-pass option construction.
+
+    Runs the captured command with a crash-reproducer flag and an induced
+    failure (zero AI-core count cannot satisfy the blockify budget); the
+    reproducer then contains the failing pass manager's full pipeline string
+    with every pass option.  Kernel-independent: the string is the driver's
+    fixed assembly for the captured flag set.  Returns {} when the induction
+    does not crash.
+    """
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    input_path = artifacts_dir / "kernel.ttadapter.mlir"
+    input_path.write_bytes(input_bytes)
+    patched = patch_compiler_cmd(command, input_path, artifacts_dir / "kernel.o",
+                                 artifacts_dir / "save-temps")
+    patched[:] = [arg for arg in patched if arg != "--mlir-print-ir-after-failure"]
+    repro = artifacts_dir / "reproducer.yaml"
+    insert_at = patched.index("-o")
+    patched.insert(insert_at, f"--mlir-pass-pipeline-crash-reproducer={repro}")
+    for k, arg in enumerate(patched):
+        if arg.startswith("--custom-aic-number="):
+            patched[k] = "--custom-aic-number=0"
+    (artifacts_dir / "cmd.induced.txt").write_text(shlex.join(patched) + "\n")
+    env = os.environ.copy()
+    env["PATH"] = str(Path(patched[0]).parent) + os.pathsep + env["PATH"]
+    try:
+        subprocess.run(patched, capture_output=True, text=True, timeout=timeout_s,
+                       env=env, cwd=str(artifacts_dir))
+    except subprocess.TimeoutExpired:
+        pass
+    if not repro.is_file():
+        return {}
+    table = parse_reproducer(repro.read_text(errors="replace"))
+    # the reproducer describes the INDUCED run: reconcile the perturbed flag
+    # values (custom-aic-number=0) with the genuine captured command's
+    for key in ("custom-aic-number", "custom-aiv-number", "target"):
+        genuine = next((arg.split("=", 1)[1] for arg in command
+                        if arg.startswith(f"--{key}=")), None)
+        if genuine is None:
+            continue
+        for name, variants in table.items():
+            table[name] = [re.sub(rf"{key}=\S*", f"{key}={genuine}", v)
+                           if re.search(rf"{key}=\S+", v) else v for v in variants]
+    (artifacts_dir / "options.json").write_text(json.dumps(table, indent=1))
+    return table
+
+
+@dataclass
+class ChainStep:
+    index: int          # 1-based; state after this invocation
+    arg: str
+    opts: str
+    level: int
+    score: int | None   # canonical diff vs the oracle dumps (0 = faithful);
+                        # None for inserted passes (no oracle)
+    status: str = "accepted"   # accepted | review | edited
+    oracle_files: list[str] = field(default_factory=list)
+    inserted: bool = False
+
+    def meta(self) -> dict:
+        return {
+            "index": self.index, "arg": self.arg, "opts": self.opts,
+            "level": self.level, "score": self.score, "status": self.status,
+            "oracle_files": self.oracle_files, "inserted": self.inserted,
+        }
+
+
+def run_capture(command: list[str], input_bytes: bytes, artifacts_dir: Path,
+                timeout_s: int = 1800) -> str:
+    """Re-run the captured compiler with IR-print/statistics flags added.
+
+    The flags are byte-neutral for the emitted object (verified separately);
+    their combined stdout+stderr carries the per-pass dump sections.
+    """
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    input_path = artifacts_dir / "kernel.ttadapter.mlir"
+    input_path.write_bytes(input_bytes)
+    patched = patch_compiler_cmd(command, input_path, artifacts_dir / "kernel.o",
+                                 artifacts_dir / "save-temps")
+    # --mlir-print-ir-after-failure suppresses the after-all instrumentation
+    patched[:] = [arg for arg in patched if arg != "--mlir-print-ir-after-failure"]
+    insert_at = patched.index("-o")
+    for flag in reversed(OPT_PRINT_FLAGS):
+        patched.insert(insert_at, flag)
+    (artifacts_dir / "cmd.captured.txt").write_text(shlex.join(command) + "\n")
+    (artifacts_dir / "cmd.patched.txt").write_text(shlex.join(patched) + "\n")
+    env = os.environ.copy()
+    env["PATH"] = str(Path(patched[0]).parent) + os.pathsep + env["PATH"]
+    proc = subprocess.run(patched, capture_output=True, text=True, timeout=timeout_s,
+                          env=env, cwd=str(artifacts_dir))
+    (artifacts_dir / "capture.stdout.txt").write_text(proc.stdout)
+    (artifacts_dir / "capture.stderr.txt").write_text(proc.stderr)
+    if not BANNER_RE.search(proc.stdout + proc.stderr):
+        raise RuntimeError(
+            f"capture produced no per-pass dumps (compiler exit {proc.returncode}); "
+            f"see {artifacts_dir / 'capture.stderr.txt'}")
+    return proc.stdout + proc.stderr
+
+
+def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
+                  opt_bin: Path) -> dict:
+    """Build the checkpoint chain: replay every invocation, keep the genuine
+    (oracle-advanced) state after each, score our replay against the oracles."""
+    artifacts = work_dir / "optchain-build"
+    options_table = capture_options(command, input_bytes, artifacts / "options-probe")
+    output = run_capture(command, input_bytes, artifacts)
+    dumps = split_dumps(output)
+    invocations = collapse(dumps)
+    if not invocations:
+        raise RuntimeError("no pass invocations found in the capture output")
+    # expand with the driver's invisible passes (no dumps of their own)
+    expanded = []
+    for invocation in invocations:
+        rule = INSERT_BEFORE.get(invocation["arg"])
+        if rule:
+            expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
+                             "dumps": [], "inserted": True})
+        expanded.append(invocation)
+    invocations = expanded
+
+    steps_dir = artifacts / "steps"
+    steps_dir.mkdir(parents=True, exist_ok=True)
+    state = input_bytes.decode(errors="replace")
+    steps: list[ChainStep] = []
+    occurrences: dict[str, int] = {}
+    for n, invocation in enumerate(invocations, start=1):
+        state_path = steps_dir / f"{n:03d}-in.mlir"
+        state_path.write_text(state)
+        out_path = steps_dir / f"{n:03d}-out.mlir"
+        occurrence = occurrences.get(invocation["arg"], 0)
+        occurrences[invocation["arg"]] = occurrence + 1
+        best = None
+        error = None
+        for opts in candidates_for(invocation["arg"], options_table, occurrence):
+            ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
+                                invocation["level"], out_path)
+            if not ok:
+                continue
+            our_text = out_path.read_text()
+            if invocation.get("inserted"):
+                score = None
+            else:
+                score = invocation_score(our_text, invocation, alias_defs(state))
+            if best is None or score is None or (best[0] is not None and score < best[0]):
+                best = (score, opts, our_text)
+            if score == 0:
+                break
+        if best is None:
+            raise RuntimeError(
+                f"step {n} ({invocation['arg']}): every option candidate failed; "
+                f"last error: {error}")
+        score, opts, _ = best
+        # advance with the genuine oracle: module dumps reset the state,
+        # nested fragments are spliced by symbol; an inserted pass has no
+        # oracle, so the state advances with our own output
+        if invocation.get("inserted"):
+            state = best[2]
+        else:
+            for dump in invocation["dumps"]:
+                if invocation["level"] == 1:
+                    state = strip_ir(dump["text"])
+                else:
+                    state = apply_fragment(state, dump["text"])
+        steps.append(ChainStep(
+            index=n, arg=invocation["arg"], opts=opts, level=invocation["level"],
+            score=score, oracle_files=[d["arg"] for d in invocation["dumps"]],
+            inserted=bool(invocation.get("inserted")),
+        ))
+        (steps_dir / f"{n:03d}-state.mlir").write_text(state)
+
+    chain = {
+        "input_sha256": hashlib.sha256(input_bytes).hexdigest(),
+        "steps": [step.meta() for step in steps],
+        "snapshot_step": snapshot_step(steps),
+        "command": command,
+        "options_source": "reproducer" if options_table else "bare+repairs",
+        "module_attrs": _final_module_attrs(dumps),
+    }
+    return chain
+
+
+def _final_module_attrs(dumps: list[dict]) -> str | None:
+    """The genuine final module-attributes line, harvested from the capture.
+
+    The hivm.*_bitcode link attributes are assigned by driver configuration
+    (no pass materializes them standalone), so the hivmc-entry snapshot is
+    completed with the genuine line before the finishing compile.
+    """
+    for dump in reversed(dumps):
+        if dump_scope(dump["text"]) != 1 or "hivm.aiv_bitcode" not in dump["text"]:
+            continue
+        for line in dump["text"].splitlines():
+            if line.startswith("module attributes {"):
+                return line
+    return None
+
+
+def ensure_module_attrs(state: str, module_attrs: str | None) -> str:
+    """Complete the snapshot's module header with the genuine link attributes."""
+    if not module_attrs or "hivm.aiv_bitcode" in state:
+        return state
+    lines = state.splitlines()
+    for k, line in enumerate(lines):
+        if line.startswith("module attributes {"):
+            lines[k] = module_attrs
+            break
+    return "\n".join(lines)
+
+
+def snapshot_step(steps: list[ChainStep]) -> int:
+    """The 1-based step whose state hivmc accepts as the handoff module."""
+    for step in reversed(steps):
+        if step.arg in HIVMC_ENTRY_ARGS:
+            return step.index
+    return steps[-1].index if steps else 0
+
+
+def _state_bytes(store, name: str) -> bytes:
+    return store.read_any(name)
+
+
+def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
+                  hivmc_cmd: list[str], stock_sha256: str, timeout_s: int = 600) -> dict:
+    """Finish the compilation from a checkpoint state and compare the object.
+
+    Replays the remaining invocations from the checkpoint's state, advancing
+    with our own outputs (no oracles), then compiles the hivmc-entry snapshot
+    with the recorded hivmc command.
+    """
+    chain = store.read_any("optchain/chain")
+    steps = chain["steps"]
+    if step_index < 0 or step_index > len(steps):
+        raise SystemExit(f"step {step_index} out of range (0..{len(steps)})")
+    artifacts = work_dir / "optchain-validate" / f"step-{step_index:03d}"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    state = _state_bytes(store, f"optchain/step-{step_index:03d}.mlir").decode(errors="replace")
+    failed_at = None
+    error = None
+    for meta in steps[step_index:]:
+        state_path = artifacts / "state.mlir"
+        state_path.write_text(state)
+        out_path = artifacts / "state-out.mlir"
+        ok, run_error = run_opt(opt_bin, state_path, meta["arg"], meta["opts"],
+                                meta["level"], out_path)
+        if not ok:
+            failed_at = meta["index"]
+            error = f"bishengir-opt failed at step {meta['index']} ({meta['arg']}): {run_error}"
+            break
+        state = out_path.read_text()
+    verdict = {"step": step_index, "failed_at": failed_at, "error": error}
+    if failed_at is not None:
+        verdict["verdict"] = "invalid"
+        store_current(work_dir, step_index, verdict)
+        return verdict
+    snapshot = ensure_module_attrs(state, chain.get("module_attrs"))
+    snapshot_path = artifacts / "snapshot.mlir"
+    snapshot_path.write_text(snapshot)
+    result = _hivmc_compile(hivmc_cmd, snapshot_path, artifacts / "snapshot.o", timeout_s)
+    verdict.update(result)
+    if result["verdict"] == "failed":
+        verdict["verdict"] = "invalid"
+    elif result.get("sha256") == stock_sha256:
+        verdict["verdict"] = "identity"
+    else:
+        verdict["verdict"] = "divergent"
+    store_current(work_dir, step_index, verdict)
+    return verdict
+
+
+def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: int,
+                  opt_bin: Path, work_dir: Path) -> tuple[str, dict | None]:
+    """Replay steps from_step+1..to_step from a lineage state, self-advancing.
+
+    Returns (state, failed) with failed=None on success, else the failing
+    step's index/arg/error."""
+    work = Path(work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+    state = state_text
+    failed = None
+    for meta in steps:
+        idx = meta["index"]
+        if idx <= from_step or idx > to_step:
+            continue
+        inp = work / "advance-in.mlir"
+        inp.write_text(state)
+        out = work / "advance-out.mlir"
+        ok, error = run_opt(opt_bin, inp, meta["arg"], meta["opts"], meta["level"], out)
+        if not ok:
+            failed = {"failed_at": idx, "arg": meta["arg"], "error": (error or "")[-400:]}
+            break
+        state = out.read_text()
+    return state, failed
+
+
+def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attrs: str | None,
+                 opt_bin: Path, hivmc_cmd: list[str], stock_sha256: str, work_dir: Path,
+                 timeout_s: int = 900) -> dict:
+    """THE acceptance criterion: replay the whole remainder from a candidate
+    state, complete the module header, compile with hivmc and compare the
+    object against the stock npubin."""
+    snapshot_text, failed = advance_chain(steps, state_text, from_step, len(steps),
+                                          opt_bin, work_dir)
+    if failed is not None:
+        return {"verdict": "invalid", **failed}
+    snapshot = ensure_module_attrs(snapshot_text, module_attrs)
+    work = Path(work_dir)
+    snap = work / "finish-snapshot.mlir"
+    snap.write_text(snapshot)
+    result = _hivmc_compile(hivmc_cmd, snap, work / "finish.o", timeout_s)
+    verdict = dict(result)
+    if result["verdict"] == "failed":
+        verdict["verdict"] = "invalid"
+    elif result.get("sha256") == stock_sha256:
+        verdict["verdict"] = "identity"
+    else:
+        verdict["verdict"] = "divergent"
+    verdict["snapshot"] = str(snap)
+    return verdict
+
+
+def store_current(work_dir: Path, step_index: int, verdict: dict):
+    """Persist the validation verdict next to the artifacts for inspection."""
+    path = work_dir / "optchain-validate" / f"step-{step_index:03d}" / "verdict.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(verdict, indent=1))
+
+
+def _hivmc_compile(hivmc_cmd: list[str], module_path: Path, output_path: Path,
+                   timeout_s: int) -> dict:
+    cmd = list(hivmc_cmd)
+    cmd[1] = str(module_path)
+    cmd[cmd.index("-o") + 1] = str(output_path)
+    env = os.environ.copy()
+    env["PATH"] = str(Path(cmd[0]).parent) + os.pathsep + env["PATH"]
+    try:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        return {"verdict": "failed", "error": f"hivmc timed out after {timeout_s}s"}
+    except OSError as exc:
+        return {"verdict": "failed", "error": f"could not execute hivmc: {exc}"}
+    log = ((proc.stderr or "") + (proc.stdout or ""))[-4000:]
+    if proc.returncode != 0 or not output_path.is_file() or output_path.stat().st_size == 0:
+        return {"verdict": "failed", "error": f"hivmc failed (exit {proc.returncode})", "log": log}
+    return {
+        "verdict": "compiled",
+        "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),
+        "log": log,
+    }
+
+
+def status_table(chain: dict) -> str:
+    lines = ["step  arg                                    opts  score  status",
+             "----  -------------------------------------  ----  -----  -------"]
+    for meta in chain["steps"]:
+        score = "-" if meta["score"] is None else str(meta["score"])
+        mark = "*" if meta.get("inserted") else " "
+        lines.append(f"{meta['index']:>4}  {meta['arg']:<37}  "
+                     f"{'yes' if meta['opts'] else '-':<4}  "
+                     f"{score:>5}  {meta['status']}{mark}")
+    lines.append(f"\nsnapshot step: {chain['snapshot_step']} "
+                 f"(hivmc entry; {len(chain['steps'])} steps total; "
+                 "* = driver pass invisible to the dumps, inserted)")
+    return "\n".join(lines)

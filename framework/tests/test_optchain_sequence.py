@@ -1,0 +1,204 @@
+"""Optchain sequence tests: the per-edit acceptance loop over the fake chain."""
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from aof import agent, cli
+from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
+from test_optchain import opt_toolchain, INPUT
+
+POISON = '    "poison.op"() : () -> ()\n'
+FIXED_EDIT = INPUT.replace('    "useless.op"() : () -> ()\n', '    "work.op"() : () -> ()\n')
+
+
+def _prepare(root: Path, stages: str = "ttadapter,hivm") -> Path:
+    fixture = root / "launch.py"
+    fixture.write_text(FIXTURE)
+    tools = opt_toolchain(root)
+    work, status = run_prepare(root, fixture, tools, stages=stages)
+    assert status == 0
+    (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+    shutil.copy2(work / "prepare" / "kernel.ttadapter.mlir",
+                 work / "inputs" / "kernel.ttadapter.mlir")
+    capture_file = root / "capture-output.txt"
+    from test_optchain import CAPTURE_OUTPUT
+    capture_file.write_text(CAPTURE_OUTPUT)
+    os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+    return work
+
+
+def _chat_seq(calls_list):
+    """chat side_effect handing out successive tool-call rounds."""
+    state = {"n": 0}
+
+    def chat(messages, tools):
+        calls = calls_list[min(state["n"], len(calls_list) - 1)]
+        state["n"] += 1
+        return {"tool_calls": calls}, {}
+
+    return chat
+
+
+def _wc(content):
+    return {"function": {"name": "write_file", "arguments": json.dumps(
+        {"path": "candidate.mlir", "content": content})}}
+
+
+def _finish(proposal=True):
+    return {"function": {"name": "finish", "arguments": json.dumps({"proposal": proposal})}}
+
+
+class OptchainSequenceTest(unittest.TestCase):
+    def test_sequence_accepts_verified_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            # agent: apply a benign edit at boundary 2, finish, compiles -> accepted
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2"]), 0)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][1]["status"], "edited")
+            entry = store.read_any("optchain/sequence/s002.json")
+            self.assertTrue(entry["accepted"])
+            self.assertEqual(entry["compile_attempts"], [True])
+            verdict = store.read_any("optchain/final-verdict")
+            self.assertEqual(verdict["verdict"], "identity")
+            self.assertEqual(store.read_any("optchain/lineage-step"), 2)
+
+    def test_sequence_feedback_round_recovers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            # first candidate poisons the chain (fake opt fails on poison),
+            # verification fails, agent revises to a benign edit -> accepted
+            poison_edit = INPUT.replace('"work.op"', '"marked.work.op"').replace(
+                '    "marked.work.op"() : () -> ()',
+                '    "marked.work.op"() : () -> ()\n    "poison.op"() : () -> ()')
+            fixed = INPUT.replace('"work.op"', '"marked.work.op"')
+            calls1 = [_wc(poison_edit), _finish(True)]
+            calls2 = [_wc(fixed), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat",
+                                      side_effect=_chat_seq([calls1, calls2])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "1"]), 0)
+            entry = store.read_any("optchain/sequence/s001.json")
+            self.assertTrue(entry["accepted"])
+            self.assertEqual(entry["compile_attempts"], [False, True])
+
+    def test_sequence_no_proposal_advances_lineage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            calls = [_finish(False)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "1,2"]), 0)
+            self.assertEqual(store.read_any("optchain/lineage-step"), 2)
+            self.assertFalse(store.read_any("optchain/sequence/s001.json")["accepted"])
+            self.assertFalse(store.read_any("optchain/sequence/s002.json")["accepted"])
+            verdict = store.read_any("optchain/final-verdict")
+            self.assertEqual(verdict["verdict"], "identity")
+
+    def test_edit_rollback_on_failed_finish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            broken = root / "broken.mlir"
+            # a module attribute the fake bishengir-opt chokes on downstream
+            broken.write_text(INPUT.replace("func.func @demo_kernel() {",
+                                            'func.func @demo_kernel() {\n    "poison.op"() : () -> ()'))
+            self.assertEqual(
+                cli.main(["optchain-edit", str(work), "--step", "1", "--file", str(broken)]), 1)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][0]["status"], "accepted")
+            self.assertEqual(store.read_any("optchain/step-001.mlir"),
+                             store.read_any("optchain/step-001.genuine.mlir"))
+            verdict = store.read_any("optchain/step-001.validate")
+            self.assertEqual(verdict["verdict"], "invalid")
+            self.assertTrue(verdict.get("rolled_back"))
+
+    def test_evaluate_candidate_from_optchain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2"]), 0)
+            self.assertEqual(cli.main(["evaluate", str(work),
+                                       "--candidate-from-optchain", "--no-run"]), 0)
+            store = read_store(work)
+            revision = next(c.id for c in store.history() if c.label == "evaluate/candidate")
+            result = store.read(revision, "evaluate/candidate/result")
+            self.assertEqual(result["verdict"], "COMPILED")
+            revision = next(c.id for c in store.history() if c.label == "evaluate/candidate")
+            binary_sha = hashlib.sha256(store.read(revision, "evaluate/candidate/kernel.o")).hexdigest()
+            self.assertEqual(binary_sha,
+                             store.read_any("optchain/final-verdict")["sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class OptchainStagePipelineTest(unittest.TestCase):
+    def test_prepare_stage_finish_edit_accept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root, stages="ttadapter,optchain")
+            self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+            store = read_store(work)
+            self.assertEqual(store.read(1, "case")["stages"], ["ttadapter", "optchain"])
+            self.assertEqual(store.read(1, "prepare/hivmc-identity")["status"], "ok")
+
+            # finishing the ttadapter stage re-captures the chain
+            self.assertEqual(cli.main(["stage", str(work), "--finish"]), 0)
+            case = store.read(2, "case")
+            self.assertEqual(case["stage"], "optchain")
+            self.assertIn("stage/optchain-refresh", store.keys(2))
+            self.assertEqual(len(store.read_any("optchain/chain")["steps"]), 3)
+
+            # an optchain editing round: the agent edits the lineage base,
+            # the finish verification gates it, accept promotes it
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat",
+                                      side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["edit", str(work)]), 0)
+            self.assertEqual(cli.main(["accept", str(work)]), 0)
+            accept_rev = next(c.id for c in store.history() if c.label == "accept")
+            info = store.read(accept_rev, "accept/info")
+            self.assertEqual(info["stage"], "optchain")
+            self.assertEqual(info["finish_verdict"]["verdict"], "identity")
+            self.assertEqual(store.read_any("optchain/lineage.mlir"),
+                             store.read_any("optchain/step-000.mlir").replace(b'"work.op"', b'"marked.work.op"'))

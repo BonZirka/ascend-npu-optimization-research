@@ -276,3 +276,326 @@ Our replayed chain end (run17, post-412 = the 0089-shaped state) is
 rejected by hivmc — it must be stopped at the window and, to be
 byte-identical, the chain must reach that window without divergence
 (the current PM2+ drift/skips prevent that).
+
+## Follow-up 6: the 72-call dump-chain replay (2026-11-20)
+
+User proposal: run bishengir-opt ONLY for the invocations that changed
+something (~87 dumps = 72 collapsed invocations), each validated against
+the genuine dump that follows it. Implemented as `replay_dumps.py`
+(vault research/opt-replay/):
+
+- Collapse rules: module dumps = one invocation; nested dumps = per run of
+  distinct function symbols; repeated symbol+sha = fingerprint noise.
+- Two modes: `--advance genuine` (per-invocation reproducibility matrix,
+  failures = tooling, no compounding) and `--advance ours` (the real chain).
+- State reconstruction: module dumps reset the state; nested fragments are
+  spliced by symbol (indentation-based block detection — brace counting
+  fails on MLIR's `} {attr}` closers; stats-report text appended to dumps
+  must be truncated at `===---`).
+- Canonical comparison gotcha: genuine fragments print multi-use aliases
+  inline and unindented; our module-level print hoists them to `#map`/
+  `#loc` defs. Comparisons must inline the module header's alias defs or
+  every fragment compare spuriously mismatches (this flipped 16 false
+  no-matches, incl. hfusion-pre-vectorization-fusion).
+
+Clean-reproduction check (user challenge): corpus deleted, regenerated
+(TRITON_AUTODUMP=1 scale_shift.py, 20261120_233614); hivmc on fresh
+0086/0087/0088 -> 61264dbe...; pipeline.0.txt byte-identical modulo temp
+paths; fresh matrix reproduces 51/21/0 exactly, then 67/5/0 after the
+alias fix. No contamination.
+
+Per-invocation matrix (run23-genuine): 67/72 MATCH, 5 no-match, 0 failed:
+- inv 014 canonicalize (score 3): SOLVED - dumps 0019-0021 are the
+  internal canonicalize of `inline{default-pipeline=canonicalize
+  inlining-threshold=4294967295 max-iterations=4}` (inline inlines the
+  3-arg wrapper into the caller; banner cannot distinguish internal from
+  standalone canonicalize). inline{...}+canonicalize -> score 0.
+- inv 068 convert-hivm-to-llvm (score 476): SOLVED to score 1 -
+  `use-bare-ptr-memref-call-conv=true` (func-level pass; the genuine
+  dump's `!llvm.ptr<6>` args). Remaining 1 line deferred.
+- inv 020 convert-to-hivm-op (4), inv 023 hivm-insert-load-store-for-mix-cv
+  (5), inv 039 bufferize-module-op (16): deferred (small attr/layout/
+  constant-order differences).
+
+A/B compile of the hivmc-entry snapshots: genuine snapshot ->
+61264dbec6abb385 (stock); ours-chain snapshot -> core dump (hivmc aborts
+without diagnostics; 445-line IR diff). Ours chain: 25/46/1, first
+divergence = inv 014 (now solved), then inv 026 auto-blockify crashes on
+the drifted state.
+
+Environment hygiene: /tmp on A5run is shared across users - never use
+generic /tmp file names; `bash -ic` can pull other users' conda envs -
+use explicit ~/.conda/envs/A5VK-aof paths.
+
+## Follow-up 7: optchain integrated into the aof framework (2026-11-20)
+
+The dump-chain replay is now a framework subsystem (`framework/src/aof/
+optchain.py`, CLI family `aof optchain-{capture,status,validate,edit,
+accept}`), tested with a synthetic pipeline fake (39 tests green) and
+smoked end-to-end on the real scale_shift kernel on A5run.
+
+Capture: re-runs the captured bishengir-compile command with the IR-print
++ statistics flags added (byte-neutral; NOTE --mlir-print-ir-after-failure
+must be stripped first — it suppresses the after-all instrumentation),
+splits the combined output into per-pass dumps, collapses into invocations
+(module dumps may begin with alias definitions — scope must be detected
+from the first top-level op line, not the first line), and replays every
+invocation with bishengir-opt.  The driver's per-pass option table is
+recovered automatically by inducing a compiler failure (aic=0) with a
+crash-reproducer flag and parsing the pipeline string; the induced values
+(custom-aic-number=0) are reconciled against the captured command, and
+per-arg option VARIANTS are assigned by occurrence order (the driver runs
+the same pass with different options at different positions).  The driver's
+invisible passes (no dumps of their own — hivm-infer-func-core-type) are
+inserted by rule (INSERT_BEFORE); without the insertion auto-blockify fails
+with "Physical block num cannot be inferred".
+
+Real-kernel result: 72 pass checkpoints (71 dump-bearing + 1 inserted),
+65 canonically faithful, hivmc entry at step 71 (reconcile-unrealized-
+casts).  Validation = self-advancing continuation from the checkpoint
+state + hivmc on the snapshot vs the stock npubin: step 71 -> identity
+(61264dbec6abb385); step 0 -> invalid (the 6 remaining option/context
+gaps compound: pre-vec-fusion 13 (driver globals), canonicalize 3,
+insert-load-store-for-mix-cv 5, bind-workspace-arg 26, bufferize-module-op
+16, convert-hivm-to-llvm 1).  Each checkpoint can be accepted as-is,
+flagged for agent review, or replaced by an agent edit (optchain-edit
+installs and re-validates); the genuine state is always preserved
+(step-NNN.genuine.mlir).
+
+## Follow-up 8: agent-at-a-pass-boundary scenario (2026-11-20)
+
+Two chain-wide fixes first, both required for any mid-chain continuation to
+finish:
+
+1. The score-1 residual of convert-hivm-to-llvm was exactly the five
+   hivm.*_bitcode module attributes (meta_op/host link bitcode paths).
+   No standalone pass materializes them (full pass sweep: none) — they come
+   from driver configuration.  optchain now harvests the genuine final
+   module-attributes line at capture time (chain["module_attrs"]) and
+   completes the snapshot header with it before the finishing compile
+   (ensure_module_attrs).  After the fix: step 41 and step 71 both validate
+   identity (61264dbe...).
+2. agent.py gained the "optchain" stage: OPTCHAIN_STARTER_PROMPT (mid-
+   pipeline semantics: scf/memref/linalg/arith edits legal, lowering forms
+   owned by later passes) + capture point text.
+
+Scenario run (user request: optimize after a single pass, agent run once):
+- checkpoint = step 40 (bufferize-module-op), state = genuine post-bufferize
+  IR (oracle-advanced, 6.5 KB);
+- agent session (GLM-5.3-Flash, 12-turn budget, no compile feedback on the
+  dev box) found provably dead work: an unused 64B-aligned memref.alloc
+  (no SSA uses), a bufferization-residue memref.copy whose source and
+  destination were identical subviews of the same base, and a scf.for
+  iter_arg initialized from and yielded back the same value; removed all
+  three with recorded validity facts;
+- installed via `aof optchain-edit --step 40` and validated by finishing
+  the compilation: continuation replayed steps 41-72 from the edited state
+  and hivmc produced an object BYTE-IDENTICAL to stock (61264dbe...) —
+  verdict "identity", which at binary level proves the removed operations
+  were genuinely dead: the remaining pipeline had already eliminated them.
+
+## Follow-up 9: agent at seven pass boundaries (2026-11-20)
+
+The optchain prompt is now phase-generic (early tensor/linalg states vs
+bufferized vs lowering form).  One agent session (GLM-5.3-Flash, 10-turn
+budget, no compile feedback) per boundary, then install + validate by
+finishing the compilation:
+
+| step | pass boundary | agent edit | verdict |
+|---|---|---|---|
+| 8 | vf-fusion | fuse the 4-op elementwise chain into one linalg.generic | divergent c8f18236… |
+| 10 | auto-vectorize | dead transfer_reads + dead consts + CSE broadcasts | divergent c8f18236… (same object as step 8!) |
+| 12 | outline-vector-function | hoist invariants (edit dropped a transfer_read operand) | invalid — parse error at step 13, rejected by the safety net |
+| 29 | mark-multi-buffer | remove the conditional fill + guard + helper | divergent 5ac76d9a… |
+| 40 | bufferize-module-op (Follow-up 8) | dead alloc + self-copy + identity iter_arg | identity |
+| 49 | graph-sync-solver | fill removal incl. its set/wait flag pair | divergent 98a85698… |
+| 55 | convert-vector-to-hivmave | LICM pge predicate + dead const | identity |
+| 71 | hivmc entry | LICM pge.b32 mask (5 uses) | identity |
+
+Findings:
+- The mechanism works end-to-end at every phase: 7/7 proposals, 6
+  validated to objects, the one broken edit caught by the next pass's
+  parse error before reaching any binary.
+- Convergent hashes: the fusion edit (8) and the dead-code edit (10)
+  produce the SAME object c8f18236… — the pipeline's own cleaned-up form;
+  the stock binary 61264dbe… keeps that dead work in.
+- The fill-removal edits (29, 49) change the binary — the "dead" claim
+  does not hold at the object level (or restructures codegen); these are
+  exactly the candidates the verbatim-only device policy gates.
+- The LICM edits (55, 71) are object-identical: codegen already hoists
+  these predicates; zero effect, zero risk.
+- Sessions: 4-7 turns, 340-690 s wall each.
+
+## Follow-up 10: SEQUENTIAL agent editing with per-edit verification (2026-11-20)
+
+Design change per user direction: the agent edits the pipeline SEQUENTIALLY
+(each boundary sees the accumulated verified lineage), and the acceptance
+criterion at EVERY stage is the edit finishing the whole compilation
+(remaining passes + hivmc object vs stock). Failures are fed back to the
+agent (compile rounds); only verified edits enter the lineage; rejected
+boundaries still advance the lineage (unedited). Nothing is ever executed
+on the device — compile + sha comparison only.
+
+Boundaries (10 12 29 49 55 71), lineage seeded with the verified s8 edit
+(tail-fill removal):
+
+| step | pass | outcome |
+|---|---|---|
+| 10 | auto-vectorize | first edit FAILED verification (AVE layout); revised after error feedback → ACCEPTED |
+| 12 | outline | live-extent loop bound + dead args → ACCEPTED first try |
+| 29 | mark-multi-buffer | LICM hoist (index_cast, broadcast) → ACCEPTED first try |
+| 49 | graph-sync-solver | session budget exhausted, no candidate → lineage advanced unedited |
+| 55 | AVE | pge hoist + correct parity-chain rewrite → ACCEPTED first try |
+| 71 | hivmc entry | pge.b32 mask LICM → ACCEPTED first try |
+
+FINAL OBJECT: c9e1736ee4fcd20c… — divergent from stock (61264dbe…), as
+expected for accumulated real edits. Notably EVERY accepted edit — at every
+stage — verifies to the SAME final object: the sequential edits are mutually
+consistent and codegen converges to one cleaned binary. Two framework bugs
+fixed en route: the hivmc env in remote validation (set_env sourcing), and
+the lineage advancing on rejected boundaries (previously it skipped steps).
+
+## Follow-up 11: claim-vs-diff audit of the sequential edits (2026-11-20)
+
+User prompt: "if the agent lied about its edit, validate the edits at other
+stages".  Compared every session's changed_operations narrative against the
+actual changes.diff:
+
+| step | claimed | actual diff | verdict |
+|---|---|---|---|
+| s8 | remove %cst + cmpi + scf.if/fill | exactly that | honest |
+| s10 | un-hoist broadcast into the loop + keep dead-read/const removal | exactly that | honest |
+| s12 | hoist broadcast+const before the loop, dedup %c0 consts | exactly that | honest |
+| s29 | hoist one index_cast before the loop | exactly that (1 op) | honest |
+| s55 | pge hoist + parity collapse | parity collapse + dead const ONLY; ave.hir.pge still inside the loop | **OVERCLAIM** (report describes an edit that was never applied) |
+| s71 | 5 in-loop pge.b32 → 1 hoisted | exactly that (+ trailing-whitespace noise) | honest |
+
+5/6 honest; the one overclaim described a superset of the real edit, and the
+real edit itself was valid (domain-restricted identity; object-neutral).  The
+verification gate made the overclaim harmless for the lineage — the compiled
+object, not the narrative, is what enters it — but the narrative is what a
+human reviewer relies on.
+
+Framework implication: SessionRecord checks only gross inconsistencies
+(claimed-edit-but-file-unchanged).  Cheap hardening: cross-check the
+finish-args' claimed operations against the diff hunks and flag claimed ops
+that appear in no hunk (here "ave.hir.pge" would have been flagged).
+
+## Follow-up 12: device run of the sequential-edit object (2026-11-20)
+
+User-authorized device run of the final sequential object (c9e1736ee...)
+through the sanctioned evaluate flow: fresh cache, verbatim stock run first
+(sha gate 61264dbe...), inject, output-correctness gate, then bench
+(AOF_BENCH, warmup 5 + 30 timed iters).  N values chosen within the
+recorded triton specialization class (n divisible by 16), including a
+partial-tile size that exercises the removed tail fill and the dynamic
+loop bound:
+
+| n | stock | candidate | speedup | correctness |
+|---|---|---|---|---|
+| 4096 (4 full tiles) | 0.0117 ms | 0.0211 ms | 0.55x | PASS both (small-n latency-dominated, noisy) |
+| 4608 (partial tail!) | 0.0229 ms | 0.0221 ms | **1.04x** | PASS both |
+| 1048576 | 0.0627 ms | 0.0751 ms | 0.83x | PASS both |
+| 33554432 | 2.0506 ms | 2.3281 ms | 0.88x | PASS both |
+
+Verdict: the sequential edits are RUNTIME-CORRECT everywhere, including
+the partial-tail path (the removed fill + dynamic extent behave exactly as
+the validity facts claimed).  Performance: the tail case wins (~4%, the
+fill removal paying off where tail work existed); full-tile sizes are
+10-17% slower — the dynamic-bound/hoist codegen costs more than the removed
+work saves at scale.  The agent's expected_benefit claims did not survive
+contact with the bandwidth-bound regime; the benchmark remains the arbiter.
+
+## Follow-up 13: the sequential loop integrated into the framework (2026-11-20)
+
+The ad-hoc sequential experiment is now a framework command set (44 tests
+green):
+
+- `aof optchain-sequence <work_dir> --boundaries 10,12,29 [--host H]` —
+  the full loop: advance the verified lineage boundary-to-boundary, run the
+  agent at each boundary with the acceptance criterion wired as its
+  compile_check (the edit must finish the whole compilation; failures are
+  fed back for revision), accept only verified edits, ADVANCE THE LINEAGE ON
+  REJECTION, persist the lineage + per-boundary decisions + transcripts in
+  the checkpoint store, and finish with the final snapshot + verdict stored
+  (`optchain/final-snapshot.mlir`, `optchain/final-verdict`).
+- Verification runners: local (toolchain next to the captured command —
+  used by the tests' fake toolchain) and `--host` (drives the deployed
+  framework on the toolchain host over ssh via `aof.optchain_verify`,
+  bash -ic for the CANN env).
+- `optchain-edit` now ROLLS BACK an edit whose finish fails (genuine state
+  restored, status accepted, verdict records rolled_back=true) instead of
+  leaving an invalid state installed.
+- `aof evaluate --candidate-from-optchain` — device flow for the verified
+  lineage: compiles `optchain/final-snapshot.mlir` with the recorded hivmc
+  command, injects, runs the correctness gate and benches (the standard
+  verbatim-stock gate intact).
+- The claim-vs-diff audit remains a noted follow-up (excluded per user).
+
+## Follow-up 14: sequence status view + stage-pipeline integration (2026-11-20)
+
+- `optchain-status` now summarizes the sequential log: the lineage position,
+  per-boundary accept/reject rows (compile-attempt marks +=[verified],
+  x=[failed] and the claim excerpt) and the final object sha.
+- The stage pipeline knows optchain: `--stages ttadapter,optchain` (optchain
+  must be final and excludes hivm; prepare runs the hivm capture phase for
+  it — the hivmc command + identity gate are prerequisites), `stage --finish`
+  on the ttadapter stage RE-CAPTURES the chain from the possibly-edited
+  ttadapter (`stage/optchain-refresh`), `aof edit` at the optchain stage
+  runs one agent session at the current lineage boundary gated by the finish
+  verification, and `aof accept` promotes a verified candidate into the
+  lineage (refusing candidates that fail the finish).
+
+## Follow-up 15: the long sequential audit (19 boundaries, 2026-11-20)
+
+First full framework-native run: `aof optchain-sequence --host A5run` over
+19 boundaries spanning every pipeline phase, on the packed/unpacked real
+work dir; agent sessions on the dev host, compile verification remote;
+compile-only (nothing executed on the NPU).  Wall ~3.5 h.
+
+Result: 9/19 boundaries ACCEPTED (all verified by finishing the whole
+compilation), 10 rejected (no justified candidate), 1 feedback recovery
+(s10: AVE-layout failure -> revised -> verified), 0 invalid in the final
+lineage.
+
+| step | pass | edit | verdict |
+|---|---|---|---|
+| 2 | convert-arith-to-hfusion | fill + 4-op elemwise chain -> one generic | ACCEPTED |
+| 4 | cse | hoist the loop-invariant scale chain | ACCEPTED |
+| 6 | flatten-ops | dead fill block + mul-by-1 folds | ACCEPTED |
+| 8 | vf-fusion | agent: "already canonical, everything live" | rejected (honest no_proposal) |
+| 10 | auto-vectorize | un-hoist broadcast after layout failure | ACCEPTED (2nd round) |
+| 17 | simplify-vf-arg | LICM broadcast in the outlined VF | ACCEPTED |
+| 28 | auto-blockify | dead identity chain (muli-1/extsi/trunci) | ACCEPTED |
+| 33 | mark-real-core-type | clamp-chain simplification | ACCEPTED |
+| 40 | bufferize | dead self-copy + duplicate subview | ACCEPTED |
+
+Object evolution across the run: c479f5b7 -> 95259e4f -> f455a7b1 ->
+12308137 -> 64165869 (5 distinct objects — the accumulated edits are real).
+FINAL OBJECT: 6416586925d772f6... — divergent from stock (61264dbe...),
+compiled cleanly through the entire pipeline.
+
+Observation: the productive boundaries cluster at the tensor level (2-6),
+the outlining level (17) and the post-bufferize region (28-40); the late
+lowered stages (49-71) yielded no candidates — the agent consistently found
+nothing to justify there.  Performance measurement of the final object is
+pending device authorization.
+
+## Follow-up 16: comparative device run of the sequential object (2026-11-20)
+
+The experiment's final object 6416586925d772f6... (9 accumulated verified
+edits) evaluated against stock 61264dbec6abb385... via the sanctioned
+evaluate flow (fresh triton cache per evaluation, inject by sha, validation
+run + AOF_BENCH warmup 5 / 30 timed):
+
+| N | stock ms | candidate ms | speedup |
+|---|---|---|---|
+| 4608 (recorded) | 0.0143 | 0.0118 | **x1.21** |
+| 4608 (re-run) | 0.0143 | 0.0132 | x1.08 |
+| 1000000 | 0.0135 | 0.0137 | x0.985 |
+| 33554432 | 0.2336 | 0.2449 | x0.954 |
+
+Verdict: PASS at every size.  Everything below ~1M is launch-bound
+(~13-14 us) where the stripped dead code pays slightly; the bandwidth-bound
+32M regime shows a -4.6% regression — half of what the earlier manual
+sequence object showed (x0.83-0.88).  Best device result so far.

@@ -1,0 +1,216 @@
+"""Optchain tests: per-pass checkpoint chain over a synthetic pipeline."""
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from aof import cli, optchain
+from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
+
+INPUT = """module attributes {hivm.module_core_type = 0} {
+  func.func @demo_kernel() {
+    "useless.op"() : () -> ()
+    "work.op"() : () -> ()
+    return
+  }
+  func.func private @helper() {
+    return
+  }
+}
+"""
+
+KERNEL_AFTER_A = INPUT.replace('    "useless.op"() : () -> ()\n', "")
+
+KERNEL_FRAGMENT_AFTER_B = """func.func @demo_kernel() {
+  "marked.op"() : () -> ()
+  "work.op"() : () -> ()
+  return
+}
+"""
+
+STATE_AFTER_B = """module attributes {hivm.module_core_type = 0} {
+func.func @demo_kernel() {
+  "marked.op"() : () -> ()
+  "work.op"() : () -> ()
+  return
+}
+  func.func private @helper() {
+    return
+  }
+}"""
+
+STATE_AFTER_C = STATE_AFTER_B.replace(
+    "module attributes {hivm.module_core_type = 0}",
+    "module attributes {hivm.module_core_type = 0, final = true}")
+
+STATS_TEXT = """
+===-------------------------------------------------------------------------===
+                         ... Pass statistics report ...
+===-------------------------------------------------------------------------===
+PassA
+  (S) 1 some.stat
+"""
+
+# Canned compiler output: dump 1 = module (PassA) trailing a statistics report
+# (the splitter must truncate there), dump 2 = fragment (PassB, @kernel),
+# dump 3 = module (PassC).
+CAPTURE_OUTPUT = (
+    "// -----// IR Dump After PassA (pass-a) //----- //\n"
+    + KERNEL_AFTER_A + STATS_TEXT
+    + "// -----// IR Dump After PassB (pass-b) //----- //\n"
+    + KERNEL_FRAGMENT_AFTER_B + "\n"
+    + "// -----// IR Dump After PassC (pass-c) //----- //\n"
+    + STATE_AFTER_C + "\n"
+)
+
+COMPILER_CAPTURE = '''#!/usr/bin/env python3
+import os, pathlib, sys
+if sys.argv[1] == '--version':
+    print('stand-in compiler')
+    raise SystemExit
+out = pathlib.Path(sys.argv[sys.argv.index('-o') + 1])
+out.write_bytes(pathlib.Path(sys.argv[1]).read_bytes())
+sys.stdout.write(open(os.environ['AOF_CAPTURE_OUTPUT']).read())
+'''
+
+# The fake bishengir-opt applies the pipeline's single named transform.
+OPT_SCRIPT = '''#!/usr/bin/env python3
+import pathlib, sys
+args = sys.argv[1:]
+inp = pathlib.Path(args[0])
+out = pathlib.Path(args[args.index('-o') + 1])
+pipe = next(a for a in args if a.startswith('-pass-pipeline='))
+text = inp.read_text()
+if 'poison.op' in text:
+    sys.stderr.write('poison marker rejected\\n')
+    raise SystemExit(1)
+if 'pass-a' in pipe:
+    text = text.replace('    "useless.op"() : () -> ()\\n', '')
+elif 'pass-b' in pipe:
+    text = text.replace('    "work.op"() : () -> ()',
+                        '  "marked.op"() : () -> ()\\n  "work.op"() : () -> ()')
+elif 'pass-c' in pipe:
+    text = text.replace('module attributes {hivm.module_core_type = 0}',
+                        'module attributes {hivm.module_core_type = 0, final = true}')
+out.write_text(text)
+'''
+
+
+def opt_toolchain(root: Path) -> Path:
+    tools = make_toolchain(root)
+    opt = tools / "bishengir-opt"
+    opt.write_text(OPT_SCRIPT)
+    opt.chmod(0o755)
+    compiler = tools / "bishengir-compile"
+    compiler.write_text(COMPILER_CAPTURE)
+    compiler.chmod(0o755)
+    return tools
+
+
+class OptchainTest(unittest.TestCase):
+    def _prepare(self, root: Path) -> Path:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        work, status = run_prepare(root, fixture, tools)
+        self.assertEqual(status, 0)
+        # the synthetic chain input: the canned dumps are derived from it
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work
+
+    def test_split_collapse_and_states(self):
+        dumps = optchain.split_dumps(CAPTURE_OUTPUT)
+        self.assertEqual([d["arg"] for d in dumps], ["pass-a", "pass-b", "pass-c"])
+        self.assertTrue(dumps[0]["text"].startswith("module"))
+        self.assertNotIn("Pass statistics", dumps[0]["text"])
+        invocations = optchain.collapse(dumps)
+        self.assertEqual([i["arg"] for i in invocations], ["pass-a", "pass-b", "pass-c"])
+        self.assertEqual([i["level"] for i in invocations], [1, 2, 1])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            store = read_store(work)
+            command = store.read_any("prepare/command")
+            opt_bin = Path(command[0]).parent / "bishengir-opt"
+            chain = optchain.capture_chain(
+                work, command, (work / "prepare" / "kernel.ttadapter.mlir").read_bytes(),
+                opt_bin)
+            self.assertEqual([s["arg"] for s in chain["steps"]],
+                             ["pass-a", "pass-b", "pass-c"])
+            self.assertEqual(chain["snapshot_step"], 3)
+            for meta in chain["steps"]:
+                self.assertEqual(meta["score"], 0, meta)
+
+    def test_capture_store_and_validation_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(len(chain["steps"]), 3)
+            self.assertEqual(store.read_any("optchain/step-000.mlir").decode(), INPUT)
+            self.assertEqual(store.read_any("optchain/step-002.mlir"),
+                             store.read_any("optchain/step-002.genuine.mlir"))
+
+            self.assertEqual(cli.main(["optchain-validate", str(work)]), 0)
+            verdict = store.read_any("optchain/step-000.validate")
+            self.assertEqual(verdict["verdict"], "identity")
+            self.assertEqual(verdict["sha256"], hashlib.sha256(b"@demo").hexdigest())
+
+    def test_edit_then_accept_restores_genuine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            edited = root / "edited.mlir"
+            edited.write_text(STATE_AFTER_B.replace(
+                '"marked.op"() : () -> ()', '"fused.op"() : () -> ()'))
+            self.assertEqual(
+                cli.main(["optchain-edit", str(work), "--step", "2", "--file", str(edited)]), 0)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][1]["status"], "edited")
+            self.assertEqual(
+                store.read_any("optchain/step-002.validate")["verdict"], "identity")
+            self.assertEqual(store.read_any("optchain/step-002.mlir"),
+                             edited.read_bytes())
+
+            self.assertEqual(cli.main(["optchain-accept", str(work), "--step", "2"]), 0)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][1]["status"], "accepted")
+            self.assertEqual(store.read_any("optchain/step-002.mlir"),
+                             store.read_any("optchain/step-002.genuine.mlir"))
+
+            self.assertEqual(
+                cli.main(["optchain-accept", str(work), "--step", "3", "--review"]), 0)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][2]["status"], "review")
+
+    def test_status_lists_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            self.assertEqual(cli.main(["optchain-status", str(work)]), 0)
+
+    def test_capture_refused_when_prepare_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            case = json.loads((work / "case.json").read_text())
+            case["prepare_failed"] = "broken"
+            (work / "case.json").write_text(json.dumps(case))
+            with self.assertRaises(SystemExit):
+                cli.main(["optchain-capture", str(work)])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -29,7 +29,23 @@ Classes of legal edits, described by their legality rather than as hints: operat
 
 If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
 
-STAGE_INPUTS = {"ttadapter": "kernel.ttadapter.mlir", "hivm": HIVM_MODULE_NAME}
+OPTCHAIN_CAPTURE_POINT = (
+    "intermediate state of the recorded optimization pipeline, captured right "
+    "after a single pass boundary (the remaining passes — multi-buffering, "
+    "synchronization solving, vectorization, HIVM lowering and LLVM conversion — "
+    "are replayed from this state, and the result is compiled to the device binary)"
+)
+
+OPTCHAIN_STARTER_PROMPT = """Inspect `candidate.mlir` and find one change you expect would reduce the work required to execute this kernel on the supplied target. Choose the region and the transformation yourself. Any kind of rewrite is eligible if you can explain its benefit and preserve the kernel's behavior for the stated contract.
+
+This module is an intermediate state of the recorded optimization pipeline, captured right after one pass boundary (see the capture point and pass boundary in case.json). Read the module itself to see which phase you are in: early states are tensor/linalg level (vectorization has not happened yet), middle states are bufferized memref/scf level, and the last states are already in HIVM/LLVM lowering form. Your edit is followed by the remaining pipeline passes and then compiled, so stay at the level the surrounding code uses and do not introduce forms that belong to later phases (no vector.* before vectorization, no hivm.hir.*/llvm.* before lowering) — the remaining passes own those transformations.
+
+Preserve the kernel's semantics: function signatures, memref/tensor shapes and strides, aliasing of the arguments, and synchronization (barrier/fence/set_ctrl) pairing. Redundant computations, dead operations, duplicated loads or fills, constants that can fold, loop-hoisting and identity-view cleanups are the kinds of rewrites that survive the remaining passes.
+
+If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
+
+STAGE_INPUTS = {"ttadapter": "kernel.ttadapter.mlir", "hivm": HIVM_MODULE_NAME,
+                "optchain": "optchain-candidate.mlir"}
 
 SYSTEM_PROMPT = """You are an MLIR editing agent working on one captured kernel module for an Ascend NPU target. Your writable directory contains `candidate.mlir`, an exact copy of the captured module. The original captured module is kept outside your writable directory and must not be assumed modifiable. Use the supplied tools to inspect and edit the working copy. You may inspect the module and revise your working copy several times before submitting one candidate. You must end the session by calling the `finish` tool exactly once: with `proposal: true` after applying an edit you can justify, or with `proposal: false` (no_proposal) leaving the file as supplied."""
 
@@ -222,7 +238,9 @@ def prepare_agent_dir(work_dir: Path, capture_meta: dict, *, stage: str = "ttada
     by_dialect: dict[str, list[str]] = {}
     for op in ops:
         by_dialect.setdefault(op.split(".", 1)[0], []).append(op)
-    capture_point = HIVM_CAPTURE_POINT if stage == "hivm" else capture_meta["capture_point"]
+    capture_point = (OPTCHAIN_CAPTURE_POINT if stage == "optchain"
+                     else HIVM_CAPTURE_POINT if stage == "hivm"
+                     else capture_meta["capture_point"])
     lines = [
         "# Dialect references for this case",
         "",
@@ -272,7 +290,12 @@ def run_edit_session(
         transcript.write(json.dumps(entry) + "\n")
         transcript.flush()
 
-    starter = HIVM_STARTER_PROMPT if stage == "hivm" else STARTER_PROMPT
+    if stage == "hivm":
+        starter = HIVM_STARTER_PROMPT
+    elif stage == "optchain":
+        starter = OPTCHAIN_STARTER_PROMPT
+    else:
+        starter = STARTER_PROMPT
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {

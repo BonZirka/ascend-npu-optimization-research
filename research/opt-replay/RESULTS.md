@@ -629,3 +629,39 @@ Verdicts:
 Composition conclusion per the "no large-N regression" criterion: drop s2
 and s6 from the lineage; stock + s4 (+ the object-neutral s10/s17 and the
 neutral s28/s33) would keep the tail win while restoring ~parity at 8M/32M.
+
+## Follow-up 18: constrained re-run without tensor-level fusion (2026-11-24)
+
+`optchain-sequence --avoid` (new: hard constraint text injected into every
+agent session; 45 tests green) forbidding tensor-level fusion, over
+boundaries 2..40 on a fresh unpack of the genuine chain.
+
+Sequence outcome: s2 REJECTED (the constraint held — no mega-fusion), 9
+more rejections, 3 accepted edits: s6 (flatten-ops region rewrite -> the
+object converged to c9e1736ee..., the same sha as the manual 7-boundary
+run's final), s8 (vf-fusion) and s40 (bufferize, object-neutral).  Final
+object 2006041c740acdc2...
+
+Device comparison (sanctioned flow, full range):
+
+| N | orig-final (s2 family) | constrained-final |
+|---|---|---|
+| 4 | ~1.0-1.1x | 1.163x |
+| 4608 | 1.08-1.21x | **0.808x** |
+| 1M | 0.985x | 0.964x |
+| 8M | 0.737-0.854x | 0.793x |
+| 32M | 0.954-0.968x | 0.955x |
+
+Conclusions:
+- The constraint mechanically works, but the agent's alternative edit mix
+  is strictly worse: the tail win vanished (0.808x vs 1.08-1.21x) and 32M
+  is unchanged (~0.955x, same as every other composition within noise).
+- The s4 hoist's tail win was tied to the s2-fused intermediate state — it
+  does not re-emerge on the genuine pre-s2 form.
+- The ~0.96x at 32M appears across EVERY edited composition (s2 family and
+  no-s2 alike).  Either any hand edit forfeits ~4% at 32M relative to the
+  driver's exactly-tuned stock form, or measurement drift dominates; both
+  finals sit at 0.955-0.968x while stock varies 0.2336-0.2378 ms across
+  sessions.  Repeated interleaved measurement would separate the two.
+- 8M (cache-resident) is hurt by every composition (0.73-0.85x): the stock
+  form's layout is uniquely good there.

@@ -665,3 +665,32 @@ Conclusions:
   sessions.  Repeated interleaved measurement would separate the two.
 - 8M (cache-resident) is hurt by every composition (0.73-0.85x): the stock
   form's layout is uniquely good there.
+
+## Follow-up 19: interleaved measurement — the definitive device verdict (2026-11-24)
+
+Six interleaved rounds of stock / orig-final (64165869) / constrained-final
+(2006041c) per size, one session, medians with ranges (warmup 5 / 30 timed):
+
+| N | stock median | orig-final | constr-final | ranges overlap? |
+|---|---|---|---|---|
+| 33554432 | 0.2354 ms | 0.963x (0.2445) | 0.960x (0.2454) | no — REAL ~4% |
+| 8388608 | 0.0185 ms | 0.808x (0.0229) | 0.787x (0.0235) | no — REAL ~20% |
+| 4608 | 0.0127 ms | 0.992x (0.0128) | 1.016x (0.0125) | yes — NOISE |
+
+Reinterpretation of all prior single-shot device numbers:
+- The 32M regression is REAL and identical (~4%) for both edit families —
+  any hand edit costs it, not s2 specifically.  Stock range
+  [0.2331,0.2373] vs edited [0.2412,0.2462]: disjoint.
+- The 8M hole is REAL and large (~20%) for both compositions.
+- The "tail win" (1.08-1.21x at 4608) was measurement noise: the
+  launch-bound regime swings +-20% between runs; interleaved medians show
+  both finals at 0.99-1.02x, i.e. neutral.
+
+Bottom line for scale_shift: the stock object is unbeaten at every
+size regime that matters.  The agent's edits are real, compile-verified
+IR-level improvements (dead code removal, hoisting, chain simplification),
+but the driver re-tunes its layout/tiling for whatever input it gets, and
+its exact stock schedule is better at the memory- and cache-bound regimes
+than anything the edits induce.  The methodology (verified per-edit
+lineage, sha-exact bisection, interleaved benching) is the deliverable;
+the optimization payoff on this kernel is negative and honestly recorded.

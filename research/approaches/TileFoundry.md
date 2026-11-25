@@ -81,6 +81,8 @@ A recorded agent decision is different evidence from an automated compiler trans
 
 **Candidate adaptation:** expose selected performance facts about existing MLIR rather than immediately building a new compiler or complete hardware simulator.
 
+**Ascend execution resources:** [[research/TileLang-AscendC - Backend and framework relevance|TileLang AscendC/PTO]] and [[research/TileLang-AscendNPU-IR - Backend and framework relevance|TileLang AscendNPU-IR]] provide two distinct backend routes worth studying for a runtime-twin port. The latter exposes generated MLIR and a `bishengir-compile` handoff. These resources do not establish an existing TileFoundry/Ascend integration or provide its missing Ascend target facts; API, toolchain and runtime compatibility still require investigation.
+
 A bounded study could compare direct IR review with the same review supplied with buffer lifetimes, estimated traffic and available parallel work. Keep the model, cases and evaluation contract fixed; count useful checked findings, misleading suggestions, analysis cost and device evaluations. Choose facts recoverable at the selected checkpoint and report missing coverage.
 
 Our observed regressions make fusion/resource tradeoffs a useful starting point. Whether TileFoundry-style facts would have warned about those candidates is still to be tested. See [[questions/Q06 - Metrics for assessing LLVM IR and MLIR improvements]], [[questions/Q08 - Compilation continuation and validation routes]] and [[questions/Q09 - Agent prompt construction and information delivery]].

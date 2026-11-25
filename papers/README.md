@@ -21,7 +21,9 @@ Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analys
 - [[research/TileFoundry - Scope and optimization heuristics|TileFoundry]]: input/output boundaries, implementation-optimization scope, and analyses/heuristics worth studying for Ascend. Source review pinned to commit `178e470`, 2026-11-19; not executed.
 
 - [[research/TileLang - Compiler tools and scheduling|TileLang]]: kernel language, compiler inspection tools, scheduling examples and upstream Ascend 950 backend. Documentation snapshot reviewed on 2026-11-19; not executed.
-- [[research/TileLang-Ascend - Routes and framework relevance|TileLang-Ascend]]: separate AscendC/PTO and MLIR/AscendNPU-IR routes, possible fixture sources and unresolved compatibility requirements. Documentation snapshots reviewed on 2026-11-19; not executed.
+- [[research/TileLang-AscendC - Backend and framework relevance|TileLang AscendC/PTO backend]]: `tile-ai/tilelang-ascend`, source generation and Bisheng/CANN compilation; candidate kernels and implementation references. Source review pinned to `9b5ac50`, 2026-11-25; not executed.
+- [[research/TileLang-AscendNPU-IR - Backend and framework relevance|TileLang AscendNPU-IR backend]]: `tile-ai/tilelang-mlir-ascend`, generated MLIR, `bishengir-compile` handoff and runtime wrapper; candidate additional frontend/capture route. Source review pinned to `be0515e`, 2026-11-25; not executed.
+- [[research/TileLang-Ascend - Routes and framework relevance|TileLang-Ascend route overview]]: links both backend reviews and retains the earlier 2026-11-19 documentation snapshots.
 
 ## Related discussion
 

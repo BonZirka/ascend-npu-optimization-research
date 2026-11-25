@@ -2,7 +2,20 @@
 
 **Resource type:** Ascend kernel-language/compiler projects. **Review:** 2026-11-19, official READMEs and upstream backend guide; not installed or executed.
 
-## Sources and distinct routes
+## Backend-specific source reviews — 2026-11-25
+
+The two routes now have separate resource notes, with selected lowering/runtime source inspected:
+
+| Backend note | Official repository and reviewed revision |
+| --- | --- |
+| [[research/TileLang-AscendC - Backend and framework relevance|AscendC/PTO]] | `tile-ai/tilelang-ascend`, `ascendc_pto`, `9b5ac505c801ce038e31cc8ab6f1f83e14df1497`. |
+| [[research/TileLang-AscendNPU-IR - Backend and framework relevance|MLIR/AscendNPU-IR]] | `tile-ai/tilelang-mlir-ascend`, `main`, `be0515e6d40cfacfcb093b5bd918a34835518a07`. |
+
+These correspond to the `tilelang-ascend-c` and `tilelang-ascend-npu-ir` labels used in discussion. Both remain relevant to [[research/approaches/TileFoundry|TileFoundry]] as candidate execution routes for separately authored TileLang implementations. The MLIR adapter additionally exposes a direct compiler handoff for our framework. Compatibility and device execution have not been tested.
+
+The newer source includes A5/950-specific paths beyond the README's stated A2/A3 tested coverage; the separate notes record that distinction.
+
+## Earlier source snapshots and routes
 
 | Resource snapshot | Documented route and relevance |
 | --- | --- |

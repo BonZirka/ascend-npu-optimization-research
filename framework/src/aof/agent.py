@@ -310,7 +310,8 @@ def run_edit_session(
             for e in ledger) or "- (none yet)"
         starter = (starter
                    + "\n\nDevice performance gate: every accepted candidate is benchmarked "
-                     "on the NPU against stock, interleaved, at these element counts: "
+                     "on the NPU against the same-pipeline no-edit replay baseline "
+                     "(interleaved rounds) at these element counts: "
                    + ", ".join(str(n) for n in regimes)
                    + ". A candidate that is slower than stock by more than the operator's "
                      "tolerance at ANY of them is rejected and the measured stock-relative "

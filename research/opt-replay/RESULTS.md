@@ -757,3 +757,60 @@ dominates); a 13-boundary sequence grows by roughly 15-20 minutes worst
 case — small against the 3.5 h sequence itself.  The bench host must have
 the NPU idle and the CANN env; the remote runner already targets exactly
 that host.
+
+## Follow-up 21: the performance-gated sequence run and the missing control (2026-11-25)
+
+### The gated run
+
+`optchain-sequence --bench-regimes 33554432,8388608 --bench-rounds 3
+--regress-tol 0.02` implemented per Follow-up 20 (bench mode in
+optchain_verify, gate in compile_check with measured-ratio feedback, the
+performance ledger + protected regimes passed structurally into every
+session's case facts).  48 tests green.  Operational findings: the API
+latency required raising --session-budget-s (420s starved sessions to 2
+turns); and the gate note alone changed agent behavior everywhere.
+
+Result over the 13 boundaries: ONE candidate proposed at s2 (compile gate
+caught the known AVE-layout breakage; the agent withdrew with a precise
+explanation), then TWELVE honest no_proposals.  The rejections read like
+our bisection: at s4 "the only removable work is the dead fill, but the
+per-program tile logic computes the clamp from it"; at s6 the agent
+identified the mega-fusion, reasoned about driver re-tuning from the gate
+note, and declined.  The information alone moved the agent to the same
+conclusion the device bisection needed hardware to reach.  No bench gate
+fired because no candidate compiled through — the bench baseline bug below
+was found afterwards.
+
+### The missing control: the no-edit replay object
+
+Checking the run's final state exposed something fundamental: the PURE
+GENUINE lineage (zero edits) finished through our replay pipeline produces
+c8f18236..., NOT the driver stock 61264dbe... — the pipeline's own
+canonical-gap divergence (the 6 recorded score classes: driver globals
+pre-vec-fusion, canonicalize, insert-load-store, bind-workspace-arg,
+bufferize) means every object we ever compiled through the replay differs
+from stock BEFORE any edit.  Bench of the no-edit replay object
+(interleaved, 4 rounds):
+
+| N | stock (driver) | no-edit replay | earlier edited objects |
+|---|---|---|---|
+| 33554432 | 0.2382 ms | 0.970x | 0.955-0.968x |
+| 8388608 | 0.0175 ms | **0.659x** | 0.737-0.854x |
+
+### Reframe
+
+1. The "-4% at 32M for ANY edit" conclusion was WRONG.  The penalty belongs
+   to the REPLAY PIPELINE's gap divergence, which every compiled object
+   carried.  The bisect points all sat at the pipeline baseline (within
+   noise) — s2 was never guilty.
+2. At 8M the edited objects (0.737-0.854x) are all ABOVE the no-edit
+   pipeline baseline (0.659x): the agent's edits RECOVERED 19-31% of the
+   pipeline's own penalty.  The edits were never the problem; they were
+   mitigating our pipeline's weakness.
+3. Therefore: (a) the bench baseline is now the SAME-PIPELINE no-edit
+   replay object (fixed in optchain_verify — the driver-stock sha is
+   recorded as baseline_is_stock when it holds, no longer required);
+   (b) the real blocker for stock-relative claims is closing the 6 gap
+   classes until the genuine replay reproduces the stock object
+   byte-identically (bind-workspace-arg 26 and bufferize 16 score gaps are
+   the biggest); (c) the gate design stands, with its baseline corrected.

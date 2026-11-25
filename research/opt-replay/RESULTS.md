@@ -599,3 +599,161 @@ Verdict: PASS at every size.  Everything below ~1M is launch-bound
 (~13-14 us) where the stripped dead code pays slightly; the bandwidth-bound
 32M regime shows a -4.6% regression — half of what the earlier manual
 sequence object showed (x0.83-0.88).  Best device result so far.
+
+## Follow-up 17: bisection of the sequential object (2026-11-24)
+
+The five distinct boundary objects (each recompiled via the verify runner,
+sha-exact match to the recorded sequence) benched against stock across the
+full size range (sanctioned inject flow, warmup 5 / 30 timed):
+
+| N | s2 arith->hfusion | s4 cse hoist | s6 flatten-ops | s28 blockify | s33 clamp |
+|---|---|---|---|---|---|
+| 4 | 0.944x | 1.000x | **1.145x** | 0.944x | 1.098x |
+| 4608 | 1.000x | **1.086x** | 1.086x | 1.069x | 1.078x |
+| 1M | 0.984x | 0.977x | 0.962x | 0.947x | 1.025x |
+| 8M | **0.847x** | 0.854x | **0.737x** | 0.774x | 0.779x |
+| 32M | **0.964x** | 0.957x | 0.963x | 0.969x | 0.968x |
+
+Verdicts:
+- The 32M regression is introduced BY s2 (the tensor-level fill+elemwise
+  mega-fusion) and never recovers: every later bisect point sits at the
+  same ~0.96x.  s2 changed the layout/vectorization baseline that the
+  whole downstream pipeline inherits.
+- The 8M regime (cache-resident: 25 MB working set, stock only 1.64x the
+  1M time despite 8x data) is hit hardest: -15% from s2 alone, deepening
+  to -26% after s6 (flatten-ops); s28/s33 claw back to -22%.
+- The tail win (+8.6% at 4608) starts at s4 (the cse hoist), not s2 —
+  s2 buys nothing at the tail (1.000x).
+- s6 (flatten-ops) costs a further 13 points at 8M.
+
+Composition conclusion per the "no large-N regression" criterion: drop s2
+and s6 from the lineage; stock + s4 (+ the object-neutral s10/s17 and the
+neutral s28/s33) would keep the tail win while restoring ~parity at 8M/32M.
+
+## Follow-up 18: constrained re-run without tensor-level fusion (2026-11-24)
+
+`optchain-sequence --avoid` (new: hard constraint text injected into every
+agent session; 45 tests green) forbidding tensor-level fusion, over
+boundaries 2..40 on a fresh unpack of the genuine chain.
+
+Sequence outcome: s2 REJECTED (the constraint held — no mega-fusion), 9
+more rejections, 3 accepted edits: s6 (flatten-ops region rewrite -> the
+object converged to c9e1736ee..., the same sha as the manual 7-boundary
+run's final), s8 (vf-fusion) and s40 (bufferize, object-neutral).  Final
+object 2006041c740acdc2...
+
+Device comparison (sanctioned flow, full range):
+
+| N | orig-final (s2 family) | constrained-final |
+|---|---|---|
+| 4 | ~1.0-1.1x | 1.163x |
+| 4608 | 1.08-1.21x | **0.808x** |
+| 1M | 0.985x | 0.964x |
+| 8M | 0.737-0.854x | 0.793x |
+| 32M | 0.954-0.968x | 0.955x |
+
+Conclusions:
+- The constraint mechanically works, but the agent's alternative edit mix
+  is strictly worse: the tail win vanished (0.808x vs 1.08-1.21x) and 32M
+  is unchanged (~0.955x, same as every other composition within noise).
+- The s4 hoist's tail win was tied to the s2-fused intermediate state — it
+  does not re-emerge on the genuine pre-s2 form.
+- The ~0.96x at 32M appears across EVERY edited composition (s2 family and
+  no-s2 alike).  Either any hand edit forfeits ~4% at 32M relative to the
+  driver's exactly-tuned stock form, or measurement drift dominates; both
+  finals sit at 0.955-0.968x while stock varies 0.2336-0.2378 ms across
+  sessions.  Repeated interleaved measurement would separate the two.
+- 8M (cache-resident) is hurt by every composition (0.73-0.85x): the stock
+  form's layout is uniquely good there.
+
+## Follow-up 19: interleaved measurement — the definitive device verdict (2026-11-24)
+
+Six interleaved rounds of stock / orig-final (64165869) / constrained-final
+(2006041c) per size, one session, medians with ranges (warmup 5 / 30 timed):
+
+| N | stock median | orig-final | constr-final | ranges overlap? |
+|---|---|---|---|---|
+| 33554432 | 0.2354 ms | 0.963x (0.2445) | 0.960x (0.2454) | no — REAL ~4% |
+| 8388608 | 0.0185 ms | 0.808x (0.0229) | 0.787x (0.0235) | no — REAL ~20% |
+| 4608 | 0.0127 ms | 0.992x (0.0128) | 1.016x (0.0125) | yes — NOISE |
+
+Reinterpretation of all prior single-shot device numbers:
+- The 32M regression is REAL and identical (~4%) for both edit families —
+  any hand edit costs it, not s2 specifically.  Stock range
+  [0.2331,0.2373] vs edited [0.2412,0.2462]: disjoint.
+- The 8M hole is REAL and large (~20%) for both compositions.
+- The "tail win" (1.08-1.21x at 4608) was measurement noise: the
+  launch-bound regime swings +-20% between runs; interleaved medians show
+  both finals at 0.99-1.02x, i.e. neutral.
+
+Bottom line for scale_shift: the stock object is unbeaten at every
+size regime that matters.  The agent's edits are real, compile-verified
+IR-level improvements (dead code removal, hoisting, chain simplification),
+but the driver re-tunes its layout/tiling for whatever input it gets, and
+its exact stock schedule is better at the memory- and cache-bound regimes
+than anything the edits induce.  The methodology (verified per-edit
+lineage, sha-exact bisection, interleaved benching) is the deliverable;
+the optimization payoff on this kernel is negative and honestly recorded.
+
+## Follow-up 20: design note — accounting for driver re-tuning perturbations (2026-11-24)
+
+### Diagnosis
+
+The interleaved measurement localized the cost precisely: it is not the
+removed work, it is the driver re-tuning its heuristics (blockify sizes,
+AVE layout, tiling) for the perturbed input form.  It hits EVERY edit —
+dead-code removal, hoisting, even semantically-invisible arithmetic
+rewrites (s33-class, measured 0.968x at 32M in the bisection).  Compile-only
+acceptance is blind to it by construction: a candidate that "finishes the
+whole compilation" says nothing about the re-tuning the driver performs
+along the way.
+
+### Proposal: performance-gated acceptance
+
+Move the acceptance criterion from "compiles" to "compiles AND holds the
+protected regimes":
+
+1. **Bench mode in the remote runner.**  `optchain_verify task.json bench
+   --candidate ... --regimes 33554432,8388608 --rounds 3` — warm the cache
+   once, then interleave stock/candidate AOF_BENCH runs r times per regime
+   (same-session interleaving cancels thermal drift; the Follow-up 19
+   harness already proves the pattern).  Returns medians, ranges and the
+   stock-relative ratio per regime.
+2. **Gate in the sequence loop.**  `optchain-sequence --bench-regimes ...`
+   makes the compile_check a compile+bench check: acceptance requires
+   ratio >= 1 - tolerance at EVERY protected regime; a violation feeds back
+   to the agent with the measured numbers ("your candidate regressed 32M
+   by 4.1%; revise or withdraw") — the same feedback loop that already
+   recovered s10's layout failure.  Device runs stay behind the explicit
+   opt-in flag: no flag = compile-only policy, flag = operator-authorized
+   benching.
+3. **Regime selection by noise floor.**  Only regimes whose interleaved
+   ranges are tight can gate: 32M (+-1%) and 8M (+-5%) qualify; the
+   launch-bound tail (4608, +-20% swings) cannot and is excluded from
+   acceptance decisions.  This codifies the Follow-up 19 lesson rather
+   than re-learning it per experiment.
+4. **Auditable verdicts.**  Each boundary stores its bench verdict
+   (regimes, medians, ranges, ratio, accept/reject reason) next to the
+   compile verdict and the claim — the claim-vs-diff audit gains a
+   performance dimension.
+5. **Retro-gating.**  The same bench mode validates any stored snapshot
+   (the five bisect binaries, the two finals) without recompiling:
+   `optchain-validate --bench` becomes the standing arbiter for older
+   experiments.
+
+### What the gate fixes and what it does not
+
+It stops perturbed-worse kernels from entering the lineage and gives the
+agent concrete regression numbers to revise against — the loop can then
+converge toward edits the driver's tuner tolerates (or prove none exist).
+It does not remove the perturbation: if every edit class costs more than
+it saves, the honest output of a gated run is "stock unbeaten", recorded
+per boundary with numbers instead of guessed after the fact.
+
+### Cost
+
+Benching adds ~30-60 s per candidate per regime on A5run (fixture startup
+dominates); a 13-boundary sequence grows by roughly 15-20 minutes worst
+case — small against the 3.5 h sequence itself.  The bench host must have
+the NPU idle and the CANN env; the remote runner already targets exactly
+that host.

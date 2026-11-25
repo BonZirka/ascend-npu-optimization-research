@@ -296,6 +296,30 @@ def run_edit_session(
         starter = OPTCHAIN_STARTER_PROMPT
     else:
         starter = STARTER_PROMPT
+    avoid = capture_meta.get("avoid")
+    if avoid:
+        starter = (starter + "\n\nHard constraint from the operator: " + avoid
+                   + "\nIf a transformation would violate this constraint, choose a different "
+                     "one or return no_proposal.")
+    regimes = capture_meta.get("protected_regimes")
+    if regimes:
+        ledger = capture_meta.get("bench_ledger") or []
+        ledger_lines = "\n".join(
+            f"- s{e['step']} {e['pass']}: "
+            + ", ".join(f"{n}={r:.3f}x" for n, r in sorted(e["ratios"].items(), key=lambda kv: int(kv[0])))
+            for e in ledger) or "- (none yet)"
+        starter = (starter
+                   + "\n\nDevice performance gate: every accepted candidate is benchmarked "
+                     "on the NPU against stock, interleaved, at these element counts: "
+                   + ", ".join(str(n) for n in regimes)
+                   + ". A candidate that is slower than stock by more than the operator's "
+                     "tolerance at ANY of them is rejected and the measured stock-relative "
+                     "ratios are reported back to you. Beware rewrites that change the input "
+                     "form the backend tunes on: the driver re-derives layouts and tiling for "
+                     "whatever IR it receives, and its stock schedule is hard to beat at "
+                     "large and cache-resident sizes. Favor edits that are performance-neutral "
+                     "or target the gate regimes.\n\nPerformance ledger of the edits accepted "
+                     "so far (stock-relative medians, 1.0 = stock):\n" + ledger_lines)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
@@ -388,7 +412,9 @@ def run_edit_session(
         else:
             record.failure = f"turn budget {limits.max_turns} exhausted without finish"
     except Exception as e:
-        record.failure = f"agent failure: {type(e).__name__}: {e}"
+        import traceback
+        record.failure = (f"agent failure: {type(e).__name__}: {e}\n"
+                          + traceback.format_exc()[-1500:])
     finally:
         record.wall_s = time.monotonic() - started
         transcript.close()

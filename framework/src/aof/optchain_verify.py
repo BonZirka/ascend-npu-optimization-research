@@ -1,20 +1,28 @@
 """Remote verification runner for the optchain sequence.
 
-Deployed on the NPU host (PYTHONPATH=<framework>/src); reads a task JSON
-produced by `aof optchain-sequence --host` and either advances a lineage
-state across a boundary range or finishes a candidate (the acceptance
-criterion).  Usage:
+    Deployed on the NPU host (PYTHONPATH=<framework>/src); reads a task JSON
+    produced by `aof optchain-sequence --host` and either advances a lineage
+    state across a boundary range, finishes a candidate (the acceptance
+    criterion) or benches a candidate interleaved with stock (the
+    performance gate).  Usage:
 
     python -m aof.optchain_verify <task.json> advance --from A --to B
     python -m aof.optchain_verify <task.json> finish --from A
+    python -m aof.optchain_verify <task.json> bench --from A --candidate C \
+        --stock S --regimes N1,N2 [--rounds R]
 
 The task JSON carries: steps (chain metas), module_attrs, opt (bishengir-opt
-path), hivmc_cmd, stock_sha256.  For "advance", state/candidate names the
-input lineage file and the advanced state is written next to it as
-<state>.advanced.  For "finish", candidate names the edited state and the
-verdict JSON is printed to stdout.
+path), hivmc_cmd, stock_sha256 and, for bench, {"fixture", "kernel"}.
+For "advance", state/candidate names the input lineage file and the advanced
+state is written next to it as <state>.advanced.  For "finish", candidate
+names the edited state and the verdict JSON is printed to stdout.  For
+"bench", candidate/stock name IR files; both are compiled, then benched in
+interleaved rounds per regime (drift cancels); the measurements JSON is
+printed to stdout.
 """
 import json
+import shutil
+import statistics
 import sys
 from pathlib import Path
 
@@ -49,6 +57,76 @@ def main(argv=None):
                                         task["hivmc_cmd"], task["stock_sha256"], work)
         print(json.dumps(verdict))
         return 0 if verdict["verdict"] in ("identity", "divergent") else 1
+    if mode == "bench":
+        from . import roundtrip
+        regimes = [int(x) for x in opts["regimes"].split(",") if x.strip()]
+        rounds = int(opts.get("rounds", 3))
+        build_root = work / "bench-build"
+        cand_verdict = optchain.finish_chain(
+            steps, Path(opts["candidate"]).read_text(), int(opts["from"]),
+            task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
+            task["stock_sha256"], build_root / "cand")
+        if cand_verdict["verdict"] not in ("identity", "divergent"):
+            print(json.dumps({"ok": False, "error": "candidate compile failed"}))
+            return 1
+        cand_obj = build_root / "cand" / "finish.o"
+        stock_obj = build_root / "stock.o"
+        if not stock_obj.is_file():
+            stock_verdict = optchain.finish_chain(
+                steps, Path(opts["stock"]).read_text(), 0,
+                task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
+                task["stock_sha256"], build_root / "stock")
+            if stock_verdict["verdict"] not in ("identity", "divergent"):
+                print(json.dumps({"ok": False, "error": "stock compile failed"}))
+                return 1
+            if stock_verdict["sha256"] != task["stock_sha256"]:
+                print(json.dumps({"ok": False,
+                                  "error": "stock object sha mismatch: "
+                                           f"{stock_verdict['sha256'][:16]}"}))
+                return 1
+            shutil.move(str(build_root / "stock" / "finish.o"), str(stock_obj))
+        bench_cfg = task["bench"]
+        fixture = Path(bench_cfg["fixture"])
+        kernel = bench_cfg["kernel"]
+        run_root = work / "bench-runs"
+        run_root.mkdir(parents=True, exist_ok=True)
+        out = {"ok": True, "rounds": rounds, "regimes": {}}
+        for n in regimes:
+            runtime = run_root / f"n{n}"
+            runtime.mkdir(parents=True, exist_ok=True)
+            if roundtrip.find_npubin(runtime / "cache", kernel) is None:
+                warm = roundtrip.run_user_file(fixture, run_root, f"warm-n{n}",
+                                               fixture_env={"AOF_BENCH_N": str(n)},
+                                               runtime_dir=runtime)
+                if warm.returncode != 0:
+                    print(json.dumps({"ok": False, "error": f"warm run failed n={n}: "
+                                                            f"{warm.stderr[-200:]}"}))
+                    return 1
+            npubin = roundtrip.find_npubin(runtime / "cache", kernel)
+            stock_bytes = npubin.read_bytes()
+            cand_bytes = cand_obj.read_bytes()
+            samples = {"stock": [], "cand": []}
+            for r in range(rounds):
+                for name, blob in (("stock", stock_bytes), ("cand", cand_bytes)):
+                    npubin.write_bytes(blob)
+                    b = roundtrip.run_user_file(fixture, run_root, f"b-n{n}-r{r}-{name}",
+                                                fixture_env={"AOF_BENCH_N": str(n),
+                                                             "AOF_BENCH": "1"},
+                                                runtime_dir=runtime)
+                    ms = roundtrip.parse_bench_ms(b.stdout)
+                    if ms is None:
+                        print(json.dumps({"ok": False, "error": f"bench parse failed "
+                                                                f"n={n} {name} "
+                                                                f"round={r}"}))
+                        return 1
+                    samples[name].append(ms)
+                npubin.write_bytes(stock_bytes)
+            out["regimes"][str(n)] = {
+                name: {"median": statistics.median(xs), "min": min(xs), "max": max(xs),
+                       "all": xs}
+                for name, xs in samples.items()}
+        print(json.dumps(out))
+        return 0
     raise SystemExit(f"unknown mode {mode!r}")
 
 

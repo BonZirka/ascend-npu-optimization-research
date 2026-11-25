@@ -53,7 +53,97 @@ def _finish(proposal=True):
     return {"function": {"name": "finish", "arguments": json.dumps({"proposal": proposal})}}
 
 
+def _with_fake_bench(ratios_seq):
+    """Patch cli._optchain_runners so the local runners gain a scripted bench closure."""
+    real = cli._optchain_runners
+    if isinstance(ratios_seq, dict):
+        ratios_seq = [ratios_seq]
+
+    def wrapper(work_dir, store, host, remote_python, remote_src, bench=None):
+        advance, finish, chain, stock_sha, stage, _ = real(work_dir, store, None,
+                                                           remote_python, remote_src)
+        scripted = list(ratios_seq)
+
+        def bench(step, candidate_text):
+            ratios = scripted.pop(0) if len(scripted) > 1 else scripted[0]
+            return {"ok": True, "regimes": {
+                n: {"stock": {"median": 1.0}, "cand": {"median": r}} for n, r in ratios.items()}}
+
+        return advance, finish, chain, stock_sha, stage, bench
+
+    return patch.object(cli, "_optchain_runners", side_effect=wrapper)
+
+
 class OptchainSequenceTest(unittest.TestCase):
+    def test_sequence_bench_gate_rejects_regression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            # the candidate compiles, but the bench reports a 32M regression
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, _with_fake_bench({"33554432": 0.958, "8388608": 0.99}), chat:
+                rc = cli.main(["optchain-sequence", str(work), "--boundaries", "2",
+                               "--bench-regimes", "33554432,8388608", "--host", "unused"])
+            self.assertEqual(rc, 0)
+            entry = store.read_any("optchain/sequence/s002.json")
+            self.assertFalse(entry["accepted"])
+            self.assertEqual(entry["compile_attempts"], [False, False])
+            self.assertEqual(entry["bench"]["verdict"], "regress")
+            self.assertEqual(store.read_any("optchain/lineage-step"), 2)
+            chain = store.read_any("optchain/chain")
+            self.assertNotEqual(chain["steps"][1]["status"], "edited")
+
+    def test_sequence_bench_gate_accepts_hold_and_ledgers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            calls2 = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            calls4 = [_wc(INPUT.replace('    "useless.op"() : () -> ()\n', '')), _finish(True)]
+            seen_cases = []
+            real_run = agent.run_edit_session
+
+            def spy_run(work_dir, client, limits, case, compile_check, **kw):
+                seen_cases.append(dict(case))
+                return real_run(work_dir, client, limits, case, compile_check, **kw)
+
+            cfg, chat, spy = (patch.object(agent, "load_provider_config",
+                                           return_value=dict(base_url="u", api_key="k")),
+                              patch.object(agent.ChatClient, "chat",
+                                           side_effect=_chat_seq([calls2, calls4])),
+                              patch.object(agent, "run_edit_session", side_effect=spy_run))
+            with cfg, spy, _with_fake_bench([{"33554432": 0.995, "8388608": 1.0},
+                                             {"33554432": 0.999, "8388608": 1.001}]), chat:
+                rc = cli.main(["optchain-sequence", str(work), "--boundaries", "2,3",
+                               "--bench-regimes", "33554432,8388608", "--host", "unused"])
+            self.assertEqual(rc, 0)
+            entry2 = store.read_any("optchain/sequence/s002.json")
+            entry4 = store.read_any("optchain/sequence/s003.json")
+            self.assertTrue(entry2["accepted"])
+            self.assertTrue(entry4["accepted"])
+            self.assertEqual(entry2["bench"]["verdict"], "hold")
+            # the second session saw the first boundary's bench in its case facts
+            self.assertEqual(seen_cases[1]["bench_ledger"],
+                             [{"step": 2, "pass": seen_cases[1]["bench_ledger"][0]["pass"],
+                               "ratios": {"33554432": 0.995, "8388608": 1.0},
+                               "verdict": "hold"}])
+            self.assertEqual(seen_cases[1]["protected_regimes"], [8388608, 33554432])
+
+    def test_bench_requires_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            with self.assertRaises(SystemExit):
+                cli.main(["optchain-sequence", str(work), "--boundaries", "2",
+                          "--bench-regimes", "33554432"])
+
     def test_sequence_accepts_verified_edits(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

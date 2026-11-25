@@ -71,6 +71,7 @@ def main(argv=None):
             return 1
         cand_obj = build_root / "cand" / "finish.o"
         stock_obj = build_root / "stock.o"
+        baseline_sha = None
         if not stock_obj.is_file():
             stock_verdict = optchain.finish_chain(
                 steps, Path(opts["stock"]).read_text(), 0,
@@ -79,18 +80,22 @@ def main(argv=None):
             if stock_verdict["verdict"] not in ("identity", "divergent"):
                 print(json.dumps({"ok": False, "error": "stock compile failed"}))
                 return 1
-            if stock_verdict["sha256"] != task["stock_sha256"]:
-                print(json.dumps({"ok": False,
-                                  "error": "stock object sha mismatch: "
-                                           f"{stock_verdict['sha256'][:16]}"}))
-                return 1
+            baseline_sha = stock_verdict["sha256"]
             shutil.move(str(build_root / "stock" / "finish.o"), str(stock_obj))
+        # The bench baseline is the SAME-PIPELINE no-edit replay object: the replay
+        # has known canonical-gap divergence from the driver's stock npubin, so
+        # comparing candidates against the driver stock would attribute the
+        # pipeline's own penalty to the edits.  Identity with the driver stock
+        # (task["stock_sha256"]) is recorded when it holds, not required.
+        baseline_sha = stock_verdict["sha256"] if not stock_obj.is_file() else None
         bench_cfg = task["bench"]
         fixture = Path(bench_cfg["fixture"])
         kernel = bench_cfg["kernel"]
         run_root = work / "bench-runs"
         run_root.mkdir(parents=True, exist_ok=True)
-        out = {"ok": True, "rounds": rounds, "regimes": {}}
+        out = {"ok": True, "rounds": rounds, "regimes": {},
+               "baseline_sha256": baseline_sha,
+               "baseline_is_stock": baseline_sha == task["stock_sha256"]}
         for n in regimes:
             runtime = run_root / f"n{n}"
             runtime.mkdir(parents=True, exist_ok=True)

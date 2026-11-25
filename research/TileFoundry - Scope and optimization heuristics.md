@@ -72,3 +72,5 @@ Questions to carry into existing research:
 - After finding a faster implementation, what conditions make its transformation reusable in the compiler? This additional step is central to our purpose and is not supplied by TileFoundry's implementation result alone.
 
 This review supplies reference material and candidate investigations. No analysis, metric or new editing interface is selected by documenting it.
+
+**Companion approach review:** [[research/approaches/TileFoundry]] follows the shared structure used for Hyperloom and CAKE; this note retains the earlier source analysis.

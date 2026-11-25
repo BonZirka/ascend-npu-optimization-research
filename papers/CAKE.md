@@ -183,3 +183,5 @@ Related: [[directions/D04 - Domain-specific agent instructions and context]], [[
 8. **Future harness evolution:** when should a recurring failure become a rule or reusable guidance, and what regression corpus would prevent that rule from excluding valid alternatives?
 
 These questions remain open; the candidate adaptations above have not been selected for implementation.
+
+**Companion approach review:** [[research/approaches/CAKE]] follows the shared structure used for TileFoundry and Hyperloom; this note retains the detailed paper analysis.

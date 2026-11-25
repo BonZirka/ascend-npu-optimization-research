@@ -12,6 +12,10 @@ Each paper has a note following [[templates/Paper]] and a versioned PDF stored i
 
 Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analysis]]. Candidate applications and unresolved questions are recorded in each paper note; inclusion here does not select an implementation approach.
 
+## Structured approach reviews
+
+[[research/approaches/README|TileFoundry, Hyperloom and CAKE]] now have independent reviews using [[templates/Approach Review|one common structure]]. They cover mechanisms, evidence, unresolved questions and candidate Ascend studies for the next internal discussion. These complement the paper and software notes below.
+
 ## Related software
 
 - [[research/TileFoundry - Scope and optimization heuristics|TileFoundry]]: input/output boundaries, implementation-optimization scope, and analyses/heuristics worth studying for Ascend. Source review pinned to commit `178e470`, 2026-11-19; not executed.

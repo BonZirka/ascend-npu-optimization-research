@@ -109,6 +109,114 @@ def opt_toolchain(root: Path) -> Path:
     return tools
 
 
+STATE_AFTER_SPLITX_U = KERNEL_AFTER_A.replace(
+    '    "work.op"() : () -> ()',
+    '    "split.mark"() : () -> ()\n    "work.op"() : () -> ()')
+
+STATE_AFTER_C_U = STATE_AFTER_SPLITX_U.replace(
+    "module attributes {hivm.module_core_type = 0}",
+    "module attributes {hivm.module_core_type = 0, final = true}")
+
+CAPTURE_OUTPUT_U = (
+    "// -----// IR Dump After PassA (pass-a) //----- //\n"
+    + KERNEL_AFTER_A + "\n"
+    + "// -----// IR Dump After SplitX (splitx) //----- //\n"
+    + STATE_AFTER_SPLITX_U + "\n"
+    + "// -----// IR Dump After PassC (pass-c) //----- //\n"
+    + STATE_AFTER_C_U + "\n"
+)
+
+OPT_SCRIPT_U = OPT_SCRIPT.replace(
+    "if 'poison.op' in text:",
+    "if 'splitx' in pipe:\n"
+    "    sys.stderr.write('LLVM ERROR: unsupported op to get out operands\\n')\n"
+    "    raise SystemExit(1)\n"
+    "if 'poison.op' in text:")
+
+
+class OptchainUnreplayableTest(unittest.TestCase):
+    def _prepare(self, root: Path) -> Path:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        (tools / "bishengir-opt").write_text(OPT_SCRIPT_U)
+        work, status = run_prepare(root, fixture, tools)
+        self.assertEqual(status, 0)
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT_U)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work
+
+    def test_capture_marks_unreplayable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual([m["arg"] for m in chain["steps"]],
+                             ["pass-a", "splitx", "pass-c"])
+            mid = chain["steps"][1]
+            self.assertTrue(mid["unreplayable"])
+            self.assertEqual(mid["oracle_state"].strip(), STATE_AFTER_SPLITX_U.strip())
+            self.assertFalse(chain["steps"][0]["unreplayable"])
+
+    def test_advance_crosses_via_oracle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            edited = INPUT.replace('"work.op"', '"edited.op"')
+            state, failed = optchain.advance_chain(
+                chain["steps"], edited, 0, 3, Path(root) / "tools" / "bishengir-opt",
+                work / "adv-u")
+            self.assertIsNone(failed)
+            self.assertEqual(state.strip(), STATE_AFTER_C_U.strip())
+
+    def test_finish_refuses_to_cross_unreplayable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            tools = root / "tools"
+            stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+            verdict = optchain.finish_chain(
+                chain["steps"], INPUT, 0, chain.get("module_attrs"),
+                tools / "bishengir-opt", [str(tools / "hivmc"), "in", "-o", "out.o"],
+                stock_sha, work / "fin-u")
+            self.assertEqual(verdict["verdict"], "invalid")
+            self.assertIn("unreplayable", verdict["error"])
+
+    def test_finish_after_unreplayable_works(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            tools = root / "tools"
+            stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+            verdict = optchain.finish_chain(
+                chain["steps"], STATE_AFTER_SPLITX_U, 2, chain.get("module_attrs"),
+                tools / "bishengir-opt", [str(tools / "hivmc"), "in", "-o", "out.o"],
+                stock_sha, work / "fin-u2")
+            self.assertEqual(verdict["verdict"], "identity")
+
+    def test_sequence_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            with self.assertRaises(SystemExit):
+                cli.main(["optchain-sequence", str(work), "--boundaries", "2"])
+
+
 class OptchainTest(unittest.TestCase):
     def _prepare(self, root: Path) -> Path:
         fixture = root / "launch.py"

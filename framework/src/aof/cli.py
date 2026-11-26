@@ -1182,6 +1182,12 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
     total = len(chain["steps"])
     if boundaries[0] < 1 or boundaries[-1] > total:
         raise SystemExit(f"boundaries must be within 1..{total}")
+    unreplayable = [m["index"] for m in chain["steps"] if m.get("unreplayable")]
+    if unreplayable and boundaries[0] <= max(unreplayable):
+        raise SystemExit(
+            f"edit boundaries must lie after unreplayable pass step "
+            f"{max(unreplayable)} ({next(m['arg'] for m in chain['steps'] if m['index'] == max(unreplayable))}); "
+            f"candidates cannot be verified across it")
 
     try:
         lineage = store.read_any("optchain/lineage.mlir").decode(errors="replace")

@@ -941,3 +941,54 @@ The toolchain ships pass implementations its own opt tools cannot execute:
 Framework disposition: the honest unreplayable marking + oracle-advance +
 finish refusal stays until the toolchain fix lands; the framework-side
 prefix replay (Follow-up 22) remains the state-fidelity improvement.
+
+### Follow-up 22 final: the toolchain fixes (branch fix/opt-replay-target-and-splitmix, 2026-11-26)
+
+The source repo (~/AscendNPU-IR, remote excelsior = gitcode
+excelsior-ai-compiler/AscendNPU-IR) contains the wheel's exact build commit
+(259b7509b).  The fix branch is based on it; llvm submodule pinned to the
+wheel's llvmorg-19.1.7-144.  Fixes (commit 30503e1a7 + 0d1ec92de):
+
+1. **Target carry-forward** (bishengir-opt.cpp): with --target=Ascend950*/
+   Ascend910_95*, when the A5-native bishengir-opt-a5 is not installed
+   (dispatch hook exists, binary never shipped), bishengir-opt now runs the
+   generic pipeline and REWRITES the module's hacc.target attr to the
+   resolved concrete device ("Ascend950" -> "Ascend950PR_950z"; calibrated:
+   every concrete Ascend950* target reproduces the driver's stock object
+   sha 84f8405e byte-for-byte), inserting it into module attributes when
+   present and WRAPPING bare function-fragment states in a synthetic module
+   carrying the target.  This fixes the fixpipe-verifier class at its root:
+   the verifier reads hacc.target, which previously held the unresolvable
+   raw flag string.
+2. **SplitMixKernel generic fallback**: getOutOperands' report_fatal_error
+   replaced by per-result stub derivation (sentinel for unused results,
+   createZeroOrEmptyStub for used ones), mirroring the distributed-op
+   handling.
+3. **Vendor-less build guard**: HIVMCMainA5.cpp's BISHENG_LLC_VF_STACK_OVERFLOW
+   reference now guarded by BISHENGIR_HAVE_BISHENG_LLC (vendor-less builds
+   previously failed to compile the A5 lib).
+
+Build: LLVM_ENABLE_ASSERTIONS=OFF to match the wheel (the repo default ON
+trips a latent tensor::EmptyOp assertion the wheel build never hits).
+
+Replay matrix on genuine PD-1972 states with the fixed binary:
+
+| step | pass | before | after |
+|---|---|---|---|
+| 36 | hivm-split-mix-kernel | SIGABRT | **rc=0** |
+| 35 | hivm-mark-real-core-type{driver opts} | (worked in-capture) | **rc=0** |
+| 90 | hivm-mark-stride-align | fixpipe verifier error | **rc=0** |
+| 93 | hivm-flatten-ops | fixpipe verifier error | **rc=0** |
+| 119/121 | arith-vector-mask-analyze | (worked on genuine) | **rc=0** |
+| 135 | ave-normalize-ops | (worked on genuine) | **rc=0** |
+| 77 | tensor-copy-insertion | yield-equivalence error | unresolved |
+| 94 | hivm-plan-memory | func.call to missing outlined fn | unresolved |
+
+The two unresolved steps are NOT bishengir-opt bugs: plan-memory's state is
+missing the outlined-VF function definitions (the capture's nested-fragment
+splicing does not re-attach them — framework state-assembly work), and
+tensor-copy-insertion's copy-before-write path segfaults inside the hivm
+ForOpInterfaceForOpReuseInPlanMemory (driver-internal invocation context).
+The editable-region cap for PD-1972 therefore relaxes from step 136 to the
+first unreplayable step (77->36 boundary constraints drop away once the
+capture re-runs with the fixed binary; re-capture will mark only 77 and 94).

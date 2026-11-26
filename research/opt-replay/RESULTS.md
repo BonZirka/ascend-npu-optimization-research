@@ -886,3 +886,58 @@ machinery already covers it, score 9.)
 3. **Framework (in place today)**: unreplayable marking + oracle-advance +
    finish refusal across unreplayable boundaries — honest and auditable;
    the capture, verification and gate flows stay correct.
+
+### Follow-up 22 addendum: the "substitute the driver" path is fully exhausted (2026-11-26)
+
+Directive: make the replay use compile's pass implementations instead of
+opt's.  Every avenue tested:
+
+1. **bishengir-compile (wheel + CANN builds)**: fixed internal pipeline;
+   rejects `-pass-pipeline` outright; rejects mid-pipeline states
+   (--only-run-hivm-pipeline on a mid-hivm state: "redefinition of symbol
+   ... backup" — it re-runs the hivm segment from its start).
+2. **hivmc / hivmc-a5 (CANN)**: fixed conversion-window pipeline; no
+   pipeline interface ("--mlir-pass-pipeline" was a grep artifact of the
+   crash-reproducer flags).
+3. **Segment replay via opt** (the invisible no-change pass
+   hivm-insert-infer-workspace-size-func sits between the last dump and
+   split-mix; replaying that string segment verbatim): split-mix still
+   SIGABRTs on the wheel build.
+4. **CANN's bishengir-opt (different build, 2025-11-14) via the a5
+   dispatch** (symlink bishengir-opt-a5): the "unsupported op" crashes
+   DISAPPEAR — the CANN opt's pass implementations are compatible — but
+   every invocation now dies at the fixpipe op VERIFIER before any pass
+   runs.
+
+### The final blocker, precisely
+
+`'hivm.hir.fixpipe' op dst=UB is only supported on Ascend950!` fires at
+INPUT VERIFICATION for any state containing fixpipe ops.  The module
+alREADY carries the target (`hacc.target = #hacc.target<"Ascend950">` in
+its attributes), yet the verifier does not read it.  The verifier reads a
+target context that only bishengir-compile's driver initialization
+establishes; neither the --target flag (dispatched away), invoking under
+the a5 name, nor the CANN/wheel build difference establishes it.  No
+verification bypass flag exists in either opt build.
+
+### Conclusions for the toolchain report
+
+The toolchain ships pass implementations its own opt tools cannot execute:
+
+1. The fixpipe verifier should read the target from the module's
+   hacc.target attribute (it is present in every post-cache-module-target
+   state) — one-line semantic fix, unblocks ALL opt-based replay
+   immediately.
+2. bishengir-opt should initialize the same target context as
+   bishengir-compile (or genuinely ship bishengir-opt-a5 — the dispatch
+   hook exists in both the wheel and CANN builds; the binary does not).
+3. The wheel's bishengir-opt carries stale split-mix/tensor-copy-insertion
+   implementations relative to both the wheel compile and the CANN opt
+   (SIGABRT vs clean run on identical IR).
+4. No binary exposes (state, pipeline-segment) execution — the natural
+   interface for any replay-based tooling.  --only-run-hivm-pipeline is
+   the closest but re-runs the segment from its start.
+
+Framework disposition: the honest unreplayable marking + oracle-advance +
+finish refusal stays until the toolchain fix lands; the framework-side
+prefix replay (Follow-up 22) remains the state-fidelity improvement.

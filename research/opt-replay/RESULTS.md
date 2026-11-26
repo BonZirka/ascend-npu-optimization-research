@@ -814,3 +814,75 @@ from stock BEFORE any edit.  Bench of the no-edit replay object
    classes until the genuine replay reproduces the stock object
    byte-identically (bind-workspace-arg 26 and bufferize 16 score gaps are
    the biggest); (c) the gate design stands, with its baseline corrected.
+
+## Follow-up 22: unreplayable-pass root cause analysis (PD-1972, 2026-11-26)
+
+PD-1972's capture hit 7 unreplayable steps (36, 77, 90, 93, 119, 121, 135
+out of 153 checkpoints; 108 canonically faithful).  Diagnosed each at both
+nesting levels on OUR replayed state AND on the GENUINE driver state
+(extracted from the capture stderr dump sections immediately preceding each
+banner).  Also ruled out and corrected two earlier hypotheses:
+
+- NOT threading: --mlir-disable-threading changes nothing (all SIGABRTs
+  persist).
+- NOT a wholesale "opt is broken": three of the seven passes REPLAY
+  CLEANLY on the genuine state.
+
+### The evidence per step (correct nesting level, genuine state)
+
+| step | pass | genuine state | class |
+|---|---|---|---|
+| 36 | hivm-split-mix-kernel | LLVM ERROR: unsupported op to get out operands (SIGABRT) | A: pass build mismatch |
+| 77 | tensor-copy-insertion | verifier: "Yield operand #0 is not equivalent to the corresponding iter bbArg" | A: pass build mismatch |
+| 90 | hivm-mark-stride-align | verifier: "'hivm.hir.fixpipe' op dst=UB is only supported on Ascend950/Ascend960!" | B: target context missing |
+| 93 | hivm-flatten-ops | same fixpipe verifier error | B: target context missing |
+| 119 | arith-vector-mask-analyze | **rc=0 — replays cleanly** | C: state fidelity |
+| 121 | arith-vector-mask-analyze | **rc=0 — replays cleanly** | C: state fidelity |
+| 135 | ave-normalize-ops | **rc=0 — replays cleanly** | C: state fidelity |
+
+(mark-real-core-type, step 35, is NOT unreplayable: it crashes bare but
+replays with its driver options from the reproducer table — the option
+machinery already covers it, score 9.)
+
+### Root causes
+
+- **Class C (state fidelity)**: the pass is fine; OUR per-pass replayed
+  state diverged from the driver's by that point, and the pass crashes on
+  the divergence.  Root cause is the replay method itself, not the pass.
+- **Class B (target context)**: the fixpipe op verifier queries the target
+  device.  bishengir-compile sets it from --target=Ascend950; bishengir-opt
+  ACCEPTS --target (the enum with Ascend950 is in its --help) but
+  dispatches to a bishengir-opt-a5 sub-binary that the wheel does not
+  ship.  A symlink stand-in dispatches but keeps the generic verifier,
+  which still cannot see the target.  The IR itself carries the target
+  spec (dlti attrs); the verifier just does not read it.
+- **Class A (pass build mismatch)**: opt's implementations of split-mix
+  and tensor-copy-insertion differ from compile's — the opt build either
+  hits an unhandled A5-regbase op (SIGABRT) or checks a precondition
+  instead of satisfying it (tensor-copy-insertion's whole job is inserting
+  copies to MAKE yields equivalent, yet the opt build reports the
+  inequivalence as an error).  The compile binary ("merged native A5
+  regbase pipeline") runs these passes fine on the same IR.
+
+### Proposed fixes
+
+1. **Toolchain (the design fix)**: ship the target-native opt —
+   bishengir-opt-a5 — matching bishengir-compile's pass registry and
+   verifiers.  The dispatch hook already exists in bishengir-opt (it
+   exec's bishengir-opt-a5 when --target is passed; only the binary is
+   missing).  This closes classes A and B at the root.  Alternative
+   toolchain fixes: make the fixpipe verifier read the target from the
+   IR's dlti attrs (class B) and rebuild opt's passes from compile's
+   sources (class A).
+2. **Framework (next improvement)**: prefix replay — advance states by
+   replaying the reproducer's exact pipeline STRING (one bishengir-opt
+   invocation per prefix/suffix segment, the driver's own nesting and
+   options) instead of per-pass reconstruction.  This fixes class C by
+   construction (states are the driver's own) and shrinks class A/B
+   exposure to the truly driver-bound passes.  The reproducer string
+   covers the pipeline through convert-tensor-to-hivm; the late AVE region
+   would need a late-crash reproducer (inducible by feeding a state that
+   fails there).
+3. **Framework (in place today)**: unreplayable marking + oracle-advance +
+   finish refusal across unreplayable boundaries — honest and auditable;
+   the capture, verification and gate flows stay correct.

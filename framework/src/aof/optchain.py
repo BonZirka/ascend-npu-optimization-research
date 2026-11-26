@@ -436,13 +436,19 @@ class ChainStep:
     status: str = "accepted"   # accepted | review | edited
     oracle_files: list[str] = field(default_factory=list)
     inserted: bool = False
+    unreplayable: bool = False
+    oracle_state: str = ""     # the genuine state after an unreplayable step
 
     def meta(self) -> dict:
-        return {
+        meta = {
             "index": self.index, "arg": self.arg, "opts": self.opts,
             "level": self.level, "score": self.score, "status": self.status,
             "oracle_files": self.oracle_files, "inserted": self.inserted,
+            "unreplayable": self.unreplayable,
         }
+        if self.unreplayable:
+            meta["oracle_state"] = self.oracle_state
+        return meta
 
 
 def run_capture(command: list[str], input_bytes: bytes, artifacts_dir: Path,
@@ -525,6 +531,25 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
                 best = (score, opts, our_text)
             if score == 0:
                 break
+        if best is None and not invocation.get("inserted"):
+            # The driver runs some passes through internal context plain
+            # bishengir-opt cannot reproduce (e.g. hivm-split-mix-kernel's
+            # AIC/AIV split crashes standalone even on the genuine state).
+            # Record the step as unreplayable and advance with the oracle.
+            for dump in invocation["dumps"]:
+                if invocation["level"] == 1:
+                    state = strip_ir(dump["text"])
+                else:
+                    state = apply_fragment(state, dump["text"])
+            (steps_dir / f"{n:03d}-state.mlir").write_text(state)
+            steps.append(ChainStep(
+                index=n, arg=invocation["arg"], opts="", level=invocation["level"],
+                score=None, oracle_files=[d["arg"] for d in invocation["dumps"]],
+                inserted=False, unreplayable=True, oracle_state=state,
+            ))
+            print(f"[aof] step {n} ({invocation['arg']}): unreplayable via bishengir-opt "
+                  f"({str(error)[:120]}); oracle-advanced")
+            continue
         if best is None:
             raise RuntimeError(
                 f"step {n} ({invocation['arg']}): every option candidate failed; "
@@ -661,6 +686,9 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
         idx = meta["index"]
         if idx <= from_step or idx > to_step:
             continue
+        if meta.get("unreplayable"):
+            state = meta["oracle_state"]
+            continue
         inp = work / "advance-in.mlir"
         inp.write_text(state)
         out = work / "advance-out.mlir"
@@ -678,6 +706,13 @@ def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attr
     """THE acceptance criterion: replay the whole remainder from a candidate
     state, complete the module header, compile with hivmc and compare the
     object against the stock npubin."""
+    crossed = [m["index"] for m in steps
+               if m.get("unreplayable") and m["index"] > from_step]
+    if crossed:
+        return {"verdict": "invalid",
+                "error": (f"candidate verification would cross unreplayable pass "
+                          f"step {crossed[0]} ({next(m['arg'] for m in steps if m['index'] == crossed[0])}); "
+                          f"edit boundaries must lie after it")}
     snapshot_text, failed = advance_chain(steps, state_text, from_step, len(steps),
                                           opt_bin, work_dir)
     if failed is not None:

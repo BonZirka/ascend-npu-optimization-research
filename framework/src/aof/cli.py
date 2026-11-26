@@ -159,6 +159,9 @@ def parse_args(argv=None):
     p_oc_seq.add_argument("--bench-env-cmd", default=None,
                           help="command sourced before the remote bench (e.g. the CANN "
                                "set_env.sh on the toolchain host)")
+    p_oc_seq.add_argument("--bench-env-key", default="AOF_BENCH_N",
+                          help="fixture env variable carrying the regime size "
+                               "(default AOF_BENCH_N; e.g. AOF_M for a GEMM fixture)")
     p_oc_seq.add_argument("--host", default=None,
                           help="run the compile verification on this ssh host (the toolchain host); "
                                "without it the verification runs locally next to the captured command")
@@ -1056,7 +1059,8 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         if not fixture.is_file():
             raise SystemExit(f"bench gating needs the fixture in the work dir: {fixture}")
         remote_task["bench"] = {"fixture": f"{stage}/{fixture.name}",
-                                "kernel": case_meta["kernel_name"]}
+                                "kernel": case_meta["kernel_name"],
+                                "env_key": bench.get("env_key", "AOF_BENCH_N")}
     subprocess.run(["ssh", host, f"mkdir -p {stage}"], check=True, timeout=60)
     task_local = work_dir / "optchain-sequence-task.json"
     task_local.write_text(json.dumps(remote_task))
@@ -1161,7 +1165,8 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
         bench_cfg = {"regimes": sorted({int(x) for x in args.bench_regimes.split(",")
                                         if x.strip()}),
                      "rounds": args.bench_rounds, "tol": args.regress_tol,
-                     "env_cmd": args.bench_env_cmd}
+                     "env_cmd": args.bench_env_cmd,
+                     "env_key": args.bench_env_key}
         if not bench_cfg["regimes"]:
             raise SystemExit("--bench-regimes requires at least one element count")
     advance, finish, chain, stock_sha, _stage, bench_runner = _optchain_runners(

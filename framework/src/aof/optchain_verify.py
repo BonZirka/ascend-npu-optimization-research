@@ -91,9 +91,11 @@ def main(argv=None):
         bench_cfg = task["bench"]
         fixture = Path(bench_cfg["fixture"])
         kernel = bench_cfg["kernel"]
+        env_key = bench_cfg.get("env_key", "AOF_BENCH_N")
         run_root = work / "bench-runs"
         run_root.mkdir(parents=True, exist_ok=True)
         out = {"ok": True, "rounds": rounds, "regimes": {},
+               "env_key": env_key,
                "baseline_sha256": baseline_sha,
                "baseline_is_stock": baseline_sha == task["stock_sha256"]}
         for n in regimes:
@@ -101,7 +103,7 @@ def main(argv=None):
             runtime.mkdir(parents=True, exist_ok=True)
             if roundtrip.find_npubin(runtime / "cache", kernel) is None:
                 warm = roundtrip.run_user_file(fixture, run_root, f"warm-n{n}",
-                                               fixture_env={"AOF_BENCH_N": str(n)},
+                                               fixture_env={env_key: str(n)},
                                                runtime_dir=runtime)
                 if warm.returncode != 0:
                     print(json.dumps({"ok": False, "error": f"warm run failed n={n}: "
@@ -115,7 +117,7 @@ def main(argv=None):
                 for name, blob in (("stock", stock_bytes), ("cand", cand_bytes)):
                     npubin.write_bytes(blob)
                     b = roundtrip.run_user_file(fixture, run_root, f"b-n{n}-r{r}-{name}",
-                                                fixture_env={"AOF_BENCH_N": str(n),
+                                                fixture_env={env_key: str(n),
                                                              "AOF_BENCH": "1"},
                                                 runtime_dir=runtime)
                     ms = roundtrip.parse_bench_ms(b.stdout)

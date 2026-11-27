@@ -1009,6 +1009,10 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
     case_meta = json.loads((work_dir / "case.json").read_text())
     command, input_path, opt_bin, _, _ = _optchain_context(work_dir, store)
+    if getattr(args, "opt_binary", None):
+        opt_bin = Path(args.opt_binary).expanduser()
+        if not opt_bin.is_file():
+            raise SystemExit(f"--opt-binary not found: {opt_bin}")
     input_bytes = input_path.read_bytes()
     print(f"[aof] optchain capture: re-running the captured compiler with IR-print flags "
           f"({len(optchain.OPT_PRINT_FLAGS)} flags added)")

@@ -113,6 +113,12 @@ def parse_args(argv=None):
     p_oc_cap = sub.add_parser("optchain-capture",
                               help="capture the per-pass bishengir-opt chain as checkpoints")
     p_oc_cap.add_argument("work_dir", type=Path)
+    p_oc_cap.add_argument("--opt-binary", default=None,
+                          help="bishengir-opt binary to replay with (default: next to "
+                               "the captured compiler)")
+    p_oc_cap.add_argument("--target", default=None,
+                          help="pass --target=VALUE to every bishengir-opt invocation "
+                               "so IR-level verifiers see the driver's target")
 
     p_oc_status = sub.add_parser("optchain-status",
                                  help="show the captured pass chain, scores and statuses")
@@ -842,7 +848,7 @@ def _refresh_hivm_module(work_dir: Path, store: CheckpointStore, tx: Transaction
 
 
 def _refresh_optchain_chain(work_dir: Path, store: CheckpointStore, tx: Transaction,
-                            captured_command: list[str]):
+                            captured_command: list[str], args=None):
     """Re-capture the per-pass chain from the finished ttadapter-stage IR."""
     summary = agent_summary(work_dir)
     if summary is not None and summary.get("has_candidate"):
@@ -852,12 +858,15 @@ def _refresh_optchain_chain(work_dir: Path, store: CheckpointStore, tx: Transact
         source = work_dir / "inputs" / "kernel.ttadapter.mlir"
         provenance = "unedited ttadapter input"
     opt_bin = Path(captured_command[0]).parent / "bishengir-opt"
+    if args is not None and getattr(args, "opt_binary", None):
+        opt_bin = Path(args.opt_binary).expanduser()
     if not opt_bin.is_file():
         raise SystemExit(f"bishengir-opt not found next to the captured compiler ({opt_bin}); "
                          "run the stage transition on the toolchain host")
     print(f"[aof]   re-capturing the pass chain from {provenance}")
     input_bytes = source.read_bytes()
-    chain = optchain.capture_chain(work_dir, captured_command, input_bytes, opt_bin)
+    chain = optchain.capture_chain(work_dir, captured_command, input_bytes, opt_bin,
+                                   target=getattr(args, "target", None) if args else None)
     _store_optchain_chain(tx, work_dir, chain, input_bytes)
     tx.put("stage/optchain-refresh", {
         "provenance": provenance,
@@ -1003,7 +1012,8 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
     input_bytes = input_path.read_bytes()
     print(f"[aof] optchain capture: re-running the captured compiler with IR-print flags "
           f"({len(optchain.OPT_PRINT_FLAGS)} flags added)")
-    chain = optchain.capture_chain(work_dir, command, input_bytes, opt_bin)
+    chain = optchain.capture_chain(work_dir, command, input_bytes, opt_bin,
+                                   target=getattr(args, "target", None))
     with store.transaction("optchain", fresh=True, carry=OPTCHAIN_CARRY) as tx:
         tx.put("case", case_meta)
         _store_optchain_chain(tx, work_dir, chain, input_bytes)

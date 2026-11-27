@@ -54,6 +54,7 @@ REPAIR_CANDIDATES = {
         "inline{default-pipeline=canonicalize inlining-threshold=4294967295 max-iterations=4}",
     ),
     "convert-hivm-to-llvm": ("use-bare-ptr-memref-call-conv=true",),
+    "tensor-copy-insertion": ("allow-return-allocs-from-loops=true",),
 }
 
 # passes the driver executes but whose IR changes never surface under their
@@ -285,7 +286,7 @@ def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, s
 
 
 def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
-            out_path: Path) -> tuple[bool, str]:
+            out_path: Path, target: str | None = None) -> tuple[bool, str]:
     """Run one bishengir-opt invocation; retry at the other nesting level when
     the pass is restricted to func.func (or module)."""
     body = arg + (f"{{{opts}}}" if opts else "")
@@ -300,9 +301,13 @@ def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
     env["PATH"] = str(opt_bin.parent) + os.pathsep + env["PATH"]
     last_error = ""
     for pipeline in pipelines:
+        cmd = [str(opt_bin), str(state_path)]
+        if target:
+            cmd.append(f"--target={target}")
+        cmd += [f"-pass-pipeline={pipeline}", "-o", str(out_path)]
         try:
             proc = subprocess.run(
-                [str(opt_bin), str(state_path), f"-pass-pipeline={pipeline}", "-o", str(out_path)],
+                cmd,
                 capture_output=True, text=True, timeout=MAX_OPTS_TIMEOUT_S, env=env,
             )
         except subprocess.TimeoutExpired:
@@ -484,7 +489,7 @@ def run_capture(command: list[str], input_bytes: bytes, artifacts_dir: Path,
 
 
 def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
-                  opt_bin: Path) -> dict:
+                  opt_bin: Path, target: str | None = None) -> dict:
     """Build the checkpoint chain: replay every invocation, keep the genuine
     (oracle-advanced) state after each, score our replay against the oracles."""
     artifacts = work_dir / "optchain-build"
@@ -519,7 +524,7 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
         error = None
         for opts in candidates_for(invocation["arg"], options_table, occurrence):
             ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
-                                invocation["level"], out_path)
+                                invocation["level"], out_path, target)
             if not ok:
                 continue
             our_text = out_path.read_text()

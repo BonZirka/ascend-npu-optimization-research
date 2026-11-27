@@ -1091,23 +1091,23 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
     subprocess.run(["ssh", host, f"mkdir -p {stage}"], check=True, timeout=60)
     task_local = work_dir / "optchain-sequence-task.json"
     task_local.write_text(json.dumps(remote_task))
-    subprocess.run(["rsync", "-q", str(task_local), f"{host}:{stage_rsync}/task.json"], check=True,
-                   timeout=120)
+    subprocess.run(["rsync", "-qz", str(task_local), f"{host}:{stage_rsync}/task.json"], check=True,
+                   timeout=1800)
     if bench:
-        subprocess.run(["rsync", "-q", str(fixture), f"{host}:{stage_rsync}/{fixture.name}"],
-                       check=True, timeout=120)
+        subprocess.run(["rsync", "-qz", str(fixture), f"{host}:{stage_rsync}/{fixture.name}"],
+                       check=True, timeout=1800)
         stock_local = work_dir / "optchain-sequence-stock.mlir"
         stock_local.write_text(store.read_any("optchain/step-000.mlir").decode(errors="replace"))
-        subprocess.run(["rsync", "-q", str(stock_local), f"{host}:{stage_rsync}/stock.mlir"],
-                       check=True, timeout=120)
+        subprocess.run(["rsync", "-qz", str(stock_local), f"{host}:{stage_rsync}/stock.mlir"],
+                       check=True, timeout=1800)
     verify_timeout = 1800
 
     def advance(prev, step, lineage_text):
         local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_text(lineage_text)
-        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage_rsync}/lineage.mlir"],
-                       check=True, timeout=120)
+        subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/lineage.mlir"],
+                       check=True, timeout=1800)
         remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
                       f"aof.optchain_verify {stage}/task.json advance --from {prev} "
                       f"--to {step} --state {stage}/lineage.mlir'")
@@ -1126,8 +1126,8 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         local = work_dir / "optchain-sequence" / f"cand-{step:03d}.mlir"
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_text(candidate_text)
-        subprocess.run(["rsync", "-q", str(local), f"{host}:{stage_rsync}/candidate.mlir"],
-                       check=True, timeout=120)
+        subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/candidate.mlir"],
+                       check=True, timeout=1800)
         remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
                       f"aof.optchain_verify {stage}/task.json finish --from {step} "
                       f"--candidate {stage}/candidate.mlir'")
@@ -1138,7 +1138,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         if verdict["verdict"] in ("identity", "divergent"):
             snap_local = work_dir / "optchain-sequence" / f"snap-{step:03d}.mlir"
             subprocess.run(["scp", "-q", f"{host}:" + verdict["snapshot"], str(snap_local)],
-                           check=True, capture_output=True, timeout=120)
+                           check=True, capture_output=True, timeout=1800)
             verdict["snapshot"] = str(snap_local)
         return verdict
 
@@ -1152,8 +1152,8 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
             local = work_dir / "optchain-sequence" / f"bcand-{step:03d}.mlir"
             local.parent.mkdir(parents=True, exist_ok=True)
             local.write_text(candidate_text)
-            subprocess.run(["rsync", "-q", str(local), f"{host}:{stage_rsync}/bcandidate.mlir"],
-                           check=True, timeout=120)
+            subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/bcandidate.mlir"],
+                           check=True, timeout=1800)
             regimes = ",".join(str(n) for n in bench["regimes"])
             remote_cmd = (f"bash -ic '{env_prefix}export PYTHONPATH={remote_src}; "
                           f"{remote_python} -m aof.optchain_verify {stage}/task.json bench "

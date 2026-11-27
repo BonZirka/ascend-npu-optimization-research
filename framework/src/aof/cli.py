@@ -1055,10 +1055,10 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
             raise SystemExit(f"bishengir-opt not found next to the captured compiler: {opt_bin}")
         seq_dir = work_dir / "optchain-sequence"
 
-        def advance(prev, step, lineage_text):
+        def advance(prev, step, lineage_text, reanchor=True):
             state, failed = optchain.advance_chain(chain["steps"], lineage_text, prev, step,
                                                    opt_bin, seq_dir / f"adv-{step:03d}",
-                                                   target)
+                                                   target, reanchor)
             return (None, failed) if failed else (state, None)
 
         def finish(step, candidate_text):
@@ -1102,15 +1102,16 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
                        check=True, timeout=1800)
     verify_timeout = 5400
 
-    def advance(prev, step, lineage_text):
+    def advance(prev, step, lineage_text, reanchor=True):
         local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_text(lineage_text)
         subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/lineage.mlir"],
                        check=True, timeout=1800)
+        reanchor_arg = "" if reanchor else " --reanchor 0"
         remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
                       f"aof.optchain_verify {stage}/task.json advance --from {prev} "
-                      f"--to {step} --state {stage}/lineage.mlir'")
+                      f"--to {step} --state {stage}/lineage.mlir{reanchor_arg}'")
         proc = subprocess.run(["ssh", host, remote_cmd],
                               capture_output=True, text=True, timeout=verify_timeout)
         out = proc.stdout.strip().splitlines()
@@ -1243,7 +1244,7 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
     bench_ledger = []
     bench_by_step = {}
     for step in boundaries:
-        advanced, failed = advance(prev, step, lineage)
+        advanced, failed = advance(prev, step, lineage, reanchor=not accepted_edits)
         if failed is not None:
             print(f"[aof] step {step}: lineage advance FAILED at {failed.get('failed_at')} "
                   f"({failed.get('arg')}): {str(failed.get('error'))[:160]}")

@@ -44,7 +44,8 @@ def main(argv=None):
         state = Path(opts["state"]).read_text()
         advanced, failed = optchain.advance_chain(steps, state, int(opts["from"]),
                                                   int(opts["to"]), opt_bin, work,
-                                                  target)
+                                                  target,
+                                                  reanchor=opts.get("reanchor", "1") != "0")
         if failed is not None:
             print(json.dumps({"ok": False, **failed}))
             return 1

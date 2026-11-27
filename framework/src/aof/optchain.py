@@ -692,8 +692,8 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
 
 
 def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: int,
-                  opt_bin: Path, work_dir: Path,
-                  target: str | None = None) -> tuple[str, dict | None]:
+                  opt_bin: Path, work_dir: Path, target: str | None = None,
+                  reanchor: bool = True) -> tuple[str, dict | None]:
     """Replay steps from_step+1..to_step from a lineage state, self-advancing.
 
     Returns (state, failed) with failed=None on success, else the failing
@@ -720,10 +720,10 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
         # Re-anchor on the genuine pipeline state after each step (the capture
         # does the same): pass outputs are semantically equal to the oracle
         # dumps but textually different, and some passes are spelling-sensitive
-        # (observed SIGSEGV on the chained-output spelling).  Only the base
-        # lineage uses this; the candidate replay in finish_chain chains pass
-        # outputs so edits propagate.
-        if meta.get("oracle_state"):
+        # (observed SIGSEGV on the chained-output spelling).  Only the UNEITDED
+        # base lineage may re-anchor — an edited lineage must chain pass outputs
+        # or the re-anchoring would silently discard the edits.
+        if reanchor and meta.get("oracle_state"):
             state = meta["oracle_state"]
         else:
             state = out.read_text()

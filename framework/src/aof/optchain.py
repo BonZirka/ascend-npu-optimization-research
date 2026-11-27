@@ -264,6 +264,16 @@ def canon_lines(text: str, extra_aliases: dict[str, str] | None = None) -> list[
     return [TOK_RE.sub(sub, s) for s in lines]
 
 
+def _normalize_target(text: str) -> str:
+    """Collapse the hacc.target device spelling for comparison: the replay
+    states carry the resolved concrete device (the verifier needs it) while
+    the oracle dumps keep the driver's raw aggregate flag; both spellings
+    denote the same target."""
+    import re
+    return re.sub(r'hacc.target = #hacc.target<"[^"]*">',
+                  'hacc.target = #hacc.target<TARGET>', text)
+
+
 def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, str]) -> int:
     """Canonically renumbered diff size of our output vs the oracle dumps."""
     total = 0
@@ -273,8 +283,8 @@ def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, s
         else:
             sym = func_symbol(strip_ir(dump["text"]))
             ours_part = (extract_func(our_text, sym) or "") if sym else our_text
-        a = canon_lines(ours_part, extra_aliases)
-        b = canon_lines(dump["text"], alias_defs(dump["text"]))
+        a = canon_lines(_normalize_target(ours_part), extra_aliases)
+        b = canon_lines(_normalize_target(dump["text"]), alias_defs(dump["text"]))
         if a == b:
             continue
         import difflib

@@ -314,6 +314,10 @@ def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
         cmd = [str(opt_bin), str(state_path)]
         if target:
             cmd.append(f"--target={target}")
+        # Deterministic replay: the pass pipelines are not thread-safe for
+        # every driver pass (observed intermittent SIGSEGV in
+        # hfusion-remove-mask-from-unaligned-reduction-loop under load).
+        cmd.append("--mlir-disable-threading")
         cmd += [f"-pass-pipeline={pipeline}", "-o", str(out_path)]
         try:
             proc = subprocess.run(

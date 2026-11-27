@@ -1067,3 +1067,51 @@ Consequences:
    four oracle-anchored steps are non-replayable, and the boundary guard
    uses max(unreplayable) — with re-capture the boundaries span the whole
    chain minus those anchor points.
+
+## Follow-up 24: the PD-1972 editing-agent experiment (compile-only, 2026-11-27)
+
+The first full sequence run on the GEMM-class kernel, on the fixed replay
+toolchain (byte-identical baseline).  10 boundaries in the post-anchor AVE/
+lowering region (124..161); per-edit acceptance = finishing the whole
+remaining compilation (38+ passes + hivmc); **no device runs** (compile
+only — the fixture never launched, per the operator's standing directive).
+
+Result: **8 of 10 boundaries ACCEPTED (verified)**, 2 honest rejections at
+the final conversion passes (160 lower-affine, 161 reconcile).  Two
+feedback recoveries inside the loop (s130: the gate caught a compile
+error, the agent fixed it; s136: the gate caught a verifier failure, fixed
+again).  The accepted edits (from the status ledger):
+
+| step | pass | edit |
+|---|---|---|
+| 124 | convert-arith-to-hivmave | dead code in the mix_aiv inner scf.for |
+| 130 | ave-process-vsstb | revised after compile failure |
+| 136 | annotation-lowering | revised after verifier failure |
+| 142 | analyze-vector-layout | hoisted loop-invariant computation |
+| 148 | ave-normalize-ops | per-arg13-loop iteration cleanup |
+| 152 | hivm-mark-disable-load | removed redundant loads |
+| 156 | hoist-vstas | mix_aic scf.for cleanup |
+| 158 | lower-affine | deleted three static constructs in mix_aic |
+
+Object evolution: 65c8a8a5 (124) -> 38a04b76 (130) -> 4de22db7 (136) ->
+2bdfa247 (142) -> 65c8a8a5 (148) -> 65c8a8a5 (152) -> 82bc13bd (156) ->
+bbe19ddd (158).  FINAL OBJECT: bbe19dddcbcff28c — divergent from stock
+(84f8405e), compiled cleanly through the remaining pipeline; performance
+measurement intentionally NOT run (compile-only experiment).
+
+Operational bugs found and fixed during the run:
+- the sequence's remote verify passed target positionally into
+  finish_chain's timeout_s slot (TypeError, 193ebc0);
+- the advance's per-step oracle re-anchoring silently discarded accumulated
+  edits (the first run's final lineage came out genuine/identity despite 8
+  accepted edits); advance_chain now takes reanchor=, the sequence sets it
+  false once edits exist (25e21fc), and the stored lineage was restored to
+  the honest s158 candidate;
+- --mlir-disable-threading for deterministic replay (an intermittent
+  SIGSEGV in hfusion-remove-mask-from-unaligned-reduction-loop made runs
+  non-reproducible, 01298d1);
+- rsync -qz + generous timeouts (the task.json carries per-step oracle
+  states, ~10 MB over a slow link, 43f67f5).
+
+The claim-vs-diff audit for the 8 accepted edits is pending; transcripts
+and changes.diff are stored per boundary in the work dir.

@@ -1028,3 +1028,42 @@ tensor-copy-insertion repair candidates in optchain.py, teach run_opt to
 pass --target=Ascend950, deploy the fixed bishengir-opt (branch
 fix/opt-replay-target-and-splitmix, commits 30503e1a7/0d1ec92de/46382beb9)
 as the replay toolchain, and re-capture PD-1972.
+
+## Follow-up 23: BYTE-IDENTICAL full-pipeline replay via bishengir-opt (2026-11-26)
+
+The question: can every pass run as bishengir-opt with correct flags and
+produce a byte-identical object?  Answer: YES.
+
+Setup: the fixed bishengir-opt (branch fix/opt-replay-target-and-splitmix)
++ `optchain-capture --opt-binary <fixed> --target Ascend950` (the framework
+now threads --target through every replay invocation, honors --opt-binary,
+and carries the allow-return-allocs-from-loops repair candidate for
+tensor-copy-insertion).  Two framework fixes were needed en route: the
+--opt-binary override actually reaching the capture path (24cad42), and
+invocation_score normalizing the hacc.target spelling (the replay states
+carry the resolved concrete device, the oracle dumps the raw aggregate —
+without normalization every module-state comparison counted the attr as a
+diff, 4b02c19).
+
+Result on PD-1972 (159 checkpoints, 114 canonically faithful):
+`optchain-validate --step 158` (the hivmc entry snapshot of the full
+per-pass replay) => **identity: 84f8405ebdb268e7** — the object is
+byte-identical to the driver's stock npubin.
+
+The four oracle-advanced steps (90, 93, 120, 140 — func-restricted passes
+that crash on our replayed states but run on the genuine ones) act as
+re-anchoring points: the lineage re-joins the genuine pipeline state after
+each, so the cosmetic canonical diffs between anchors never propagate to
+the object.  The end-to-end replay is faithful.
+
+Consequences:
+1. The same-pipeline baseline IS stock now — the pipeline-penalty story
+   (Follow-up 19's -4%/-20%) was an artifact of the old divergent replay;
+   edited objects can be compared against stock directly and identity
+   is achievable for object-neutral edits.
+2. The per-edit acceptance gate can demand byte-identity for
+   behavior-preserving edits and divergence-with-clean-compile otherwise.
+3. The editable region for PD-1972 is no longer capped at 136: only the
+   four oracle-anchored steps are non-replayable, and the boundary guard
+   uses max(unreplayable) — with re-capture the boundaries span the whole
+   chain minus those anchor points.

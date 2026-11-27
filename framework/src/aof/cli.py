@@ -1100,7 +1100,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         stock_local.write_text(store.read_any("optchain/step-000.mlir").decode(errors="replace"))
         subprocess.run(["rsync", "-qz", str(stock_local), f"{host}:{stage_rsync}/stock.mlir"],
                        check=True, timeout=1800)
-    verify_timeout = 1800
+    verify_timeout = 5400
 
     def advance(prev, step, lineage_text):
         local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"

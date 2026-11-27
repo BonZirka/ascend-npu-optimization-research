@@ -57,7 +57,7 @@ def main(argv=None):
         verdict = optchain.finish_chain(steps, candidate, int(opts["from"]),
                                         task.get("module_attrs"), opt_bin,
                                         task["hivmc_cmd"], task["stock_sha256"], work,
-                                        target)
+                                        target=target)
         print(json.dumps(verdict))
         return 0 if verdict["verdict"] in ("identity", "divergent") else 1
     if mode == "bench":
@@ -68,7 +68,7 @@ def main(argv=None):
         cand_verdict = optchain.finish_chain(
             steps, Path(opts["candidate"]).read_text(), int(opts["from"]),
             task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-            task["stock_sha256"], build_root / "cand", target)
+            task["stock_sha256"], build_root / "cand", target=target)
         if cand_verdict["verdict"] not in ("identity", "divergent"):
             print(json.dumps({"ok": False, "error": "candidate compile failed"}))
             return 1
@@ -79,7 +79,7 @@ def main(argv=None):
             stock_verdict = optchain.finish_chain(
                 steps, Path(opts["stock"]).read_text(), 0,
                 task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-                task["stock_sha256"], build_root / "stock", target)
+                task["stock_sha256"], build_root / "stock", target=target)
             if stock_verdict["verdict"] not in ("identity", "divergent"):
                 print(json.dumps({"ok": False, "error": "stock compile failed"}))
                 return 1

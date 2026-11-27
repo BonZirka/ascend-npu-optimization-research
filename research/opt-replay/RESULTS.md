@@ -992,3 +992,39 @@ ForOpInterfaceForOpReuseInPlanMemory (driver-internal invocation context).
 The editable-region cap for PD-1972 therefore relaxes from step 136 to the
 first unreplayable step (77->36 boundary constraints drop away once the
 capture re-runs with the fixed binary; re-capture will mark only 77 and 94).
+
+### Follow-up 22 correction: 77 and 94 resolved (2026-11-26)
+
+Two entries in the replay matrix above were test artifacts, and both are
+now fixed:
+
+- **Step 94 (hivm-plan-memory) was never an opt bug**: my manual test used
+  the RAW dump fragment (a func-scope MarkMultiBuffer print) instead of the
+  capture's ASSEMBLED state (steps/094-in.mlir, which contains the outlined
+  mix_aiv function definition — the fragment splicing works correctly), and
+  ran bare options.  The capture itself replays plan-memory fine with its
+  driver options from the options table.
+- **Step 77 (tensor-copy-insertion) root cause found and fixed**: the
+  default analysis mode's scf.for verifyAnalysis rejects the hivm
+  anchor/backup IR form ("Yield operand #0 is not equivalent to the
+  corresponding iter bbArg") because loop-yielded allocs are not accepted
+  by the strict equivalence analysis.  The replay invocation needs
+  `tensor-copy-insertion{allow-return-allocs-from-loops=true}` — with it
+  the pass runs clean (rc=0) on the assembled state; the driver's late
+  region must pass the same option (the late pipeline string was never in
+  the reproducer).  A secondary finding: copy-before-write=true segfaults
+  in ForOpInterfaceForOpReuseInPlanMemory::resolveConflicts (reads
+  unpopulated alias sets); guarded in the toolchain branch (46382beb9).
+
+With this, ALL SEVEN previously-unreplayable PD-1972 steps have working
+replays: 36 via the split-mix stub fallback, 90/93 via the target
+carry-forward, 119/121/135 via genuine-state fidelity, 94 via correct
+options (was never broken), 77 via allow-return-allocs-from-loops.
+
+Remaining framework work to unlock the full editable region (the
+boundaries are now only capped by genuinely driver-internal passes if any
+surface at re-capture): add allow-return-allocs-from-loops=true to the
+tensor-copy-insertion repair candidates in optchain.py, teach run_opt to
+pass --target=Ascend950, deploy the fixed bishengir-opt (branch
+fix/opt-replay-target-and-splitmix, commits 30503e1a7/0d1ec92de/46382beb9)
+as the replay toolchain, and re-capture PD-1972.

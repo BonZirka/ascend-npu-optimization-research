@@ -172,6 +172,10 @@ def parse_args(argv=None):
                           help="pass --target=VALUE to every bishengir-opt replay "
                                "invocation (advance/finish/bench), matching the "
                                "captured compiler's target")
+    p_oc_seq.add_argument("--opt-binary", default=None,
+                          help="bishengir-opt binary for the replay (a path on the "
+                               "--host when hosting remotely; default: next to the "
+                               "captured compiler)")
     p_oc_seq.add_argument("--host", default=None,
                           help="run the compile verification on this ssh host (the toolchain host); "
                                "without it the verification runs locally next to the captured command")
@@ -1036,7 +1040,7 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
 
 def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
                       remote_python: str, remote_src: str, bench: dict | None = None,
-                      target: str | None = None):
+                      target: str | None = None, opt_binary: str | None = None):
     """Verification runners for the sequence: advance a lineage across
     boundaries and finish a candidate (the acceptance criterion).  Local mode
     runs the toolchain next to the captured command; --host mode drives the
@@ -1066,10 +1070,12 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
 
     stage = f"$HOME/aof-sequence/{work_dir.name}"
     stage_rsync = f"aof-sequence/{work_dir.name}"  # rsync expands no $HOME
+    remote_opt = (str(Path(opt_binary).expanduser()) if opt_binary
+                  else str(Path(command[0]).parent / "bishengir-opt"))
     remote_task = {
         "steps": chain["steps"],
         "module_attrs": chain.get("module_attrs"),
-        "opt": str(Path(command[0]).parent / "bishengir-opt"),
+        "opt": remote_opt,
         "hivmc_cmd": hivmc_cmd,
         "stock_sha256": stock_sha,
         "target": target,
@@ -1192,7 +1198,7 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
             raise SystemExit("--bench-regimes requires at least one element count")
     advance, finish, chain, stock_sha, _stage, bench_runner = _optchain_runners(
         work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg,
-        getattr(args, "target", None))
+        getattr(args, "target", None), getattr(args, "opt_binary", None))
     bench_check = None
     if bench_cfg:
         def bench_check(step, candidate_text):

@@ -465,7 +465,7 @@ class ChainStep:
             "oracle_files": self.oracle_files, "inserted": self.inserted,
             "unreplayable": self.unreplayable,
         }
-        if self.unreplayable:
+        if self.oracle_state:
             meta["oracle_state"] = self.oracle_state
         return meta
 
@@ -588,7 +588,7 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
         steps.append(ChainStep(
             index=n, arg=invocation["arg"], opts=opts, level=invocation["level"],
             score=score, oracle_files=[d["arg"] for d in invocation["dumps"]],
-            inserted=bool(invocation.get("inserted")),
+            inserted=bool(invocation.get("inserted")), oracle_state=state,
         ))
         (steps_dir / f"{n:03d}-state.mlir").write_text(state)
 
@@ -717,7 +717,16 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
         if not ok:
             failed = {"failed_at": idx, "arg": meta["arg"], "error": (error or "")[-400:]}
             break
-        state = out.read_text()
+        # Re-anchor on the genuine pipeline state after each step (the capture
+        # does the same): pass outputs are semantically equal to the oracle
+        # dumps but textually different, and some passes are spelling-sensitive
+        # (observed SIGSEGV on the chained-output spelling).  Only the base
+        # lineage uses this; the candidate replay in finish_chain chains pass
+        # outputs so edits propagate.
+        if meta.get("oracle_state"):
+            state = meta["oracle_state"]
+        else:
+            state = out.read_text()
     return state, failed
 
 
@@ -734,7 +743,10 @@ def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attr
                 "error": (f"candidate verification would cross unreplayable pass "
                           f"step {crossed[0]} ({next(m['arg'] for m in steps if m['index'] == crossed[0])}); "
                           f"edit boundaries must lie after it")}
-    snapshot_text, failed = advance_chain(steps, state_text, from_step, len(steps),
+    # Candidate replay: chain pass outputs (no oracle re-anchoring) so the
+    # edit propagates through every remaining pass.
+    saved_states = [{**m, "oracle_state": ""} for m in steps]
+    snapshot_text, failed = advance_chain(saved_states, state_text, from_step, len(steps),
                                           opt_bin, work_dir, target)
     if failed is not None:
         return {"verdict": "invalid", **failed}

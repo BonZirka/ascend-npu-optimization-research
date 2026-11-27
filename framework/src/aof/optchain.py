@@ -688,7 +688,8 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
 
 
 def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: int,
-                  opt_bin: Path, work_dir: Path) -> tuple[str, dict | None]:
+                  opt_bin: Path, work_dir: Path,
+                  target: str | None = None) -> tuple[str, dict | None]:
     """Replay steps from_step+1..to_step from a lineage state, self-advancing.
 
     Returns (state, failed) with failed=None on success, else the failing
@@ -707,7 +708,8 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
         inp = work / "advance-in.mlir"
         inp.write_text(state)
         out = work / "advance-out.mlir"
-        ok, error = run_opt(opt_bin, inp, meta["arg"], meta["opts"], meta["level"], out)
+        ok, error = run_opt(opt_bin, inp, meta["arg"], meta["opts"], meta["level"], out,
+                            target)
         if not ok:
             failed = {"failed_at": idx, "arg": meta["arg"], "error": (error or "")[-400:]}
             break
@@ -717,7 +719,7 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
 
 def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attrs: str | None,
                  opt_bin: Path, hivmc_cmd: list[str], stock_sha256: str, work_dir: Path,
-                 timeout_s: int = 900) -> dict:
+                 timeout_s: int = 900, target: str | None = None) -> dict:
     """THE acceptance criterion: replay the whole remainder from a candidate
     state, complete the module header, compile with hivmc and compare the
     object against the stock npubin."""
@@ -729,7 +731,7 @@ def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attr
                           f"step {crossed[0]} ({next(m['arg'] for m in steps if m['index'] == crossed[0])}); "
                           f"edit boundaries must lie after it")}
     snapshot_text, failed = advance_chain(steps, state_text, from_step, len(steps),
-                                          opt_bin, work_dir)
+                                          opt_bin, work_dir, target)
     if failed is not None:
         return {"verdict": "invalid", **failed}
     snapshot = ensure_module_attrs(snapshot_text, module_attrs)

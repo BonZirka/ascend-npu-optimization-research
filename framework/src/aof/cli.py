@@ -168,6 +168,10 @@ def parse_args(argv=None):
     p_oc_seq.add_argument("--bench-env-key", default="AOF_BENCH_N",
                           help="fixture env variable carrying the regime size "
                                "(default AOF_BENCH_N; e.g. AOF_M for a GEMM fixture)")
+    p_oc_seq.add_argument("--target", default=None,
+                          help="pass --target=VALUE to every bishengir-opt replay "
+                               "invocation (advance/finish/bench), matching the "
+                               "captured compiler's target")
     p_oc_seq.add_argument("--host", default=None,
                           help="run the compile verification on this ssh host (the toolchain host); "
                                "without it the verification runs locally next to the captured command")
@@ -1031,7 +1035,8 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
 
 
 def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
-                      remote_python: str, remote_src: str, bench: dict | None = None):
+                      remote_python: str, remote_src: str, bench: dict | None = None,
+                      target: str | None = None):
     """Verification runners for the sequence: advance a lineage across
     boundaries and finish a candidate (the acceptance criterion).  Local mode
     runs the toolchain next to the captured command; --host mode drives the
@@ -1048,13 +1053,14 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
 
         def advance(prev, step, lineage_text):
             state, failed = optchain.advance_chain(chain["steps"], lineage_text, prev, step,
-                                                   opt_bin, seq_dir / f"adv-{step:03d}")
+                                                   opt_bin, seq_dir / f"adv-{step:03d}",
+                                                   target)
             return (None, failed) if failed else (state, None)
 
         def finish(step, candidate_text):
             return optchain.finish_chain(chain["steps"], candidate_text, step,
                                          chain.get("module_attrs"), opt_bin, hivmc_cmd,
-                                         stock_sha, seq_dir / f"fin-{step:03d}")
+                                         stock_sha, seq_dir / f"fin-{step:03d}", target)
 
         return advance, finish, chain, stock_sha, None, None
 
@@ -1066,6 +1072,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         "opt": str(Path(command[0]).parent / "bishengir-opt"),
         "hivmc_cmd": hivmc_cmd,
         "stock_sha256": stock_sha,
+        "target": target,
     }
     if bench:
         case_meta = json.loads((work_dir / "case.json").read_text())
@@ -1184,7 +1191,8 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
         if not bench_cfg["regimes"]:
             raise SystemExit("--bench-regimes requires at least one element count")
     advance, finish, chain, stock_sha, _stage, bench_runner = _optchain_runners(
-        work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg)
+        work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg,
+        getattr(args, "target", None))
     bench_check = None
     if bench_cfg:
         def bench_check(step, candidate_text):

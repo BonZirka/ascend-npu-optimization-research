@@ -39,10 +39,12 @@ def main(argv=None):
     work = Path(task_path).parent
     opt_bin = Path(task["opt"])
     steps = task["steps"]
+    target = task.get("target")
     if mode == "advance":
         state = Path(opts["state"]).read_text()
         advanced, failed = optchain.advance_chain(steps, state, int(opts["from"]),
-                                                  int(opts["to"]), opt_bin, work)
+                                                  int(opts["to"]), opt_bin, work,
+                                                  target)
         if failed is not None:
             print(json.dumps({"ok": False, **failed}))
             return 1
@@ -54,7 +56,8 @@ def main(argv=None):
         candidate = Path(opts["candidate"]).read_text()
         verdict = optchain.finish_chain(steps, candidate, int(opts["from"]),
                                         task.get("module_attrs"), opt_bin,
-                                        task["hivmc_cmd"], task["stock_sha256"], work)
+                                        task["hivmc_cmd"], task["stock_sha256"], work,
+                                        target)
         print(json.dumps(verdict))
         return 0 if verdict["verdict"] in ("identity", "divergent") else 1
     if mode == "bench":
@@ -65,7 +68,7 @@ def main(argv=None):
         cand_verdict = optchain.finish_chain(
             steps, Path(opts["candidate"]).read_text(), int(opts["from"]),
             task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-            task["stock_sha256"], build_root / "cand")
+            task["stock_sha256"], build_root / "cand", target)
         if cand_verdict["verdict"] not in ("identity", "divergent"):
             print(json.dumps({"ok": False, "error": "candidate compile failed"}))
             return 1
@@ -76,7 +79,7 @@ def main(argv=None):
             stock_verdict = optchain.finish_chain(
                 steps, Path(opts["stock"]).read_text(), 0,
                 task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-                task["stock_sha256"], build_root / "stock")
+                task["stock_sha256"], build_root / "stock", target)
             if stock_verdict["verdict"] not in ("identity", "divergent"):
                 print(json.dumps({"ok": False, "error": "stock compile failed"}))
                 return 1

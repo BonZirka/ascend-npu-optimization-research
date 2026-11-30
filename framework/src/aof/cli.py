@@ -1278,6 +1278,8 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
     cfg = agent.load_provider_config(args.opencode_config, args.provider)
     client = agent.ChatClient(cfg["base_url"], cfg["api_key"], args.model, limits)
 
+    gss_idx = next((m["index"] for m in chain["steps"]
+                    if "gss" in m["arg"] or "graph-sync" in m["arg"]), None)
     accepted_edits = []
     bench_ledger = []
     bench_by_step = {}
@@ -1328,6 +1330,21 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
             ok = verdict["verdict"] in ("identity", "divergent")
             if ok:
                 error = f"compiles; object {verdict.get('sha256', '')[:16]} (stock {verdict_sha[:16]})"
+                if gss_idx is not None and step >= gss_idx:
+                    sg = optchain.sync_gate(advanced, candidate_path.read_text())
+                    bench_by_step.setdefault(step, {})["sync_gate"] = sg
+                    if sg["verdict"] == "stall":
+                        ok = False
+                        error = ("SYNCHRONIZATION GATE: the edit can stall the device "
+                                 "(orphaned wait: " + str(sg["orphans"][:2]) + ") — "
+                                 "fix the edit so every wait keeps its set, or withdraw")
+                    elif sg["verdict"] == "removed":
+                        ok = False
+                        error = ("SYNCHRONIZATION GATE: the edit removed synchronization "
+                                 "operations (" + str(sg["removed"][:2]) + ") — restore them "
+                                 "or withdraw; removals break device clearance")
+                    else:
+                        error += "; sync gate hold"
                 if bench_check is not None:
                     b = bench_check(step, candidate_path.read_text())
                     bench_by_step[step] = b

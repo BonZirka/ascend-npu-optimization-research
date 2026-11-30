@@ -943,3 +943,95 @@ def status_table(chain: dict) -> str:
                  f"(hivmc entry; {len(chain['steps'])} steps total; "
                  "* = driver pass invisible to the dumps, inserted)")
     return "\n".join(lines)
+
+def sync_gate(base_text: str, candidate_text: str) -> dict:
+    """Static synchronization-structure gate for an edited state.
+
+    Compares the sync-op multiset of the candidate against the base state it
+    was derived from, across both sync spellings (the hivm.hir forms used
+    before lowering and the hivm.intr.* forms after it):
+
+    - verdict "removed": the candidate lost sync operations the base had
+      (device-unsafe: race risks; blocks the device-clearance condition);
+    - verdict "stall": the candidate increased orphaned-wait potential
+      (a WAIT whose SET counterpart is gone spins forever — the edit must
+      be fixed or retracted);
+    - verdict "hold": the sync structure is preserved or strengthened.
+
+    The per-key multiset comparison is delta-only: keys that the GENUINE
+    pipeline itself keeps unbalanced (e.g. one SET consumed by several
+    loop-carried WAITs) are judged by the candidate-vs-base delta, not by
+    absolute balance, so genuine pipeline forms do not false-positive.
+    """
+    from collections import Counter, defaultdict
+
+    def profile(text: str) -> Counter:
+        c: Counter = Counter()
+        for ln in text.splitlines():
+            m = re.search(r"hivm\.hir\.(sync_block_set|sync_block_wait)\s*(\[[^\]]*\])", ln)
+            if m:
+                flag = re.search(r"flag = (\d+)", ln)
+                c[("hir", m.group(1), m.group(2), flag.group(1) if flag else "")] += 1
+                continue
+            m = re.search(r"hivm\.hir\.pipe_barrier\s*(\[[^\]]*\])", ln)
+            if m:
+                c[("hir", "pipe_barrier", m.group(1), "")] += 1
+                continue
+            m = re.search(r'"hivm\.intr\.[^"]+"\(\) <\{([^}]*)\}>', ln)
+            if m:
+                body = m.group(1)
+                kind = ("SET" if "SET." in ln else "WAIT" if "WAIT." in ln
+                        else "BARRIER" if "BARRIER" in ln else None)
+                if kind in ("SET", "WAIT"):
+                    eid = re.search(r"event_id = (\d+)", body)
+                    sp = re.search(r"set_pipe = (\d+)", body)
+                    wp = re.search(r"wait_pipe = (\d+)", body)
+                    sid = re.search(r"sync_id = (\d+)", body)
+                    pipe = re.search(r"pipe = (\d+)", body)
+                    if eid and sp and wp:
+                        c[("ev", kind, eid.group(1), sp.group(1), wp.group(1))] += 1
+                    elif sid and pipe:
+                        c[("intra", kind, sid.group(1), pipe.group(1))] += 1
+                    else:
+                        c[("ev?", kind, body[:48])] += 1
+                elif kind == "BARRIER":
+                    pipe = re.search(r"pipe = (\d+)", body)
+                    c[("barrier", pipe.group(1) if pipe else body[:40])] += 1
+        return c
+
+    base = profile(base_text)
+    cand = profile(candidate_text)
+
+    removed = []
+    for key in sorted(base, key=str):
+        if cand.get(key, 0) < base[key]:
+            removed.append({"key": str(key), "base": base[key],
+                            "candidate": cand.get(key, 0)})
+
+    # orphaned-wait potential per pairing group (everything but the kind)
+    def group_counts(counter):
+        g = defaultdict(lambda: {"SET": 0, "WAIT": 0})
+        for key, n in counter.items():
+            if key[0] == "ev" and key[1] in ("SET", "WAIT"):
+                g[(key[2], key[3], key[4])][key[1]] += n
+            elif key[0] == "intra" and key[1] in ("SET", "WAIT"):
+                g[(key[2], key[3])][key[1]] += n
+            elif key[0] == "hir" and key[1] in ("sync_block_set", "sync_block_wait"):
+                g[("hir",) + key[2:]]["SET" if key[1].endswith("set") else "WAIT"] += n
+        return g
+
+    gb, gc = group_counts(base), group_counts(cand)
+    orphans = []
+    for gkey in sorted(set(gb) | set(gc), key=str):
+        wb, sb = gb.get(gkey, {"SET": 0, "WAIT": 0})["WAIT"], gb.get(gkey, {"SET": 0, "WAIT": 0})["SET"]
+        wc, sc = gc.get(gkey, {"SET": 0, "WAIT": 0})["WAIT"], gc.get(gkey, {"SET": 0, "WAIT": 0})["SET"]
+        if (wc - sc) > (wb - sb):
+            orphans.append({"group": str(gkey), "base_wait_minus_set": wb - sb,
+                            "candidate_wait_minus_set": wc - sc})
+
+    verdict = "hold"
+    if orphans:
+        verdict = "stall"
+    elif removed:
+        verdict = "removed"
+    return {"verdict": verdict, "removed": removed[:8], "orphans": orphans[:8]}

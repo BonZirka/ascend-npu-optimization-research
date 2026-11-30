@@ -366,6 +366,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
 # ---- group-replay fixtures: grouppass fails standalone, succeeds in the
 # comma-group with pass-a (the analyze-vector-layout class) ----
 STATE_AFTER_GROUP = KERNEL_AFTER_A.replace(
@@ -478,3 +479,41 @@ class GroupReplayTest(unittest.TestCase):
             except SystemExit as e:
                 raise
             self.assertEqual(guard, 0)
+
+class SyncGateTest(unittest.TestCase):
+    BASE = (
+        "module attributes {} {\n"
+        "  hivm.hir.sync_block_set[<VECTOR>, <PIPE_V>] flag = 0\n"
+        "  hivm.hir.sync_block_wait[<VECTOR>, <PIPE_V>] flag = 0\n"
+        "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+        "}"
+    )
+
+    def test_hold_on_identical(self):
+        self.assertEqual(optchain.sync_gate(self.BASE, self.BASE)["verdict"], "hold")
+
+    def test_removed_on_wait_removal(self):
+        cand = self.BASE.replace("  hivm.hir.sync_block_wait[<VECTOR>, <PIPE_V>] flag = 0\n", "")
+        self.assertEqual(optchain.sync_gate(self.BASE, cand)["verdict"], "removed")
+
+    def test_removed_on_barrier_removal(self):
+        cand = self.BASE.replace("  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n", "")
+        self.assertEqual(optchain.sync_gate(self.BASE, cand)["verdict"], "removed")
+
+    def test_stall_on_orphan_wait(self):
+        cand = self.BASE + "  hivm.hir.sync_block_wait[<VECTOR>, <PIPE_V>] flag = 1\n"
+        self.assertEqual(optchain.sync_gate(self.BASE, cand)["verdict"], "stall")
+
+    def test_intrinsics_event_pairing(self):
+        base = (
+            "\"hivm.intr.hivm.SET.INTRA.BLOCKI.mode\"() <{event_id = 0 : i64, "
+            "set_pipe = 3 : i64, wait_pipe = 4 : i64}> : () -> ()\n"
+            "\"hivm.intr.hivm.WAIT.INTRA.BLOCKI.mode\"() <{event_id = 0 : i64, "
+            "set_pipe = 3 : i64, wait_pipe = 4 : i64}> : () -> ()\n"
+        )
+        self.assertEqual(optchain.sync_gate(base, base)["verdict"], "hold")
+        cand = base.replace(
+            "\"hivm.intr.hivm.WAIT.INTRA.BLOCKI.mode\"() <{event_id = 0 : i64, "
+            "set_pipe = 3 : i64, wait_pipe = 4 : i64}> : () -> ()\n", "")
+        self.assertEqual(optchain.sync_gate(base, cand)["verdict"], "removed")
+

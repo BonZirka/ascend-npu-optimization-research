@@ -88,3 +88,39 @@ TLA-mode backend re-derives its own pipelining).
 - `state-130.mlir` — the sample input (the capture's oracle state at the
   ave-process-vsstb boundary).
 - `lifted_kernel.py` — the lifted @tla.jit kernel (the generated artifact).
+
+## Update: runnable-form lifter (compile-gate session)
+
+`lift_ave_to_tla.py` now emits *runnable* Python (pseudo-APIs eliminated):
+scalar GM plumbing -> `tl.load/store` on args and `tla.simd.vlds/vsts` on
+buffer views, UB bookkeeping allocas -> plain variables (init taken from the
+first store for type-consistent reassignment), `pointer_cast(o):memref<..,cc>`
+-> `tla.alloc_buffer(space="l0c")` (`cbuf`->`l1`), `nd2nz` -> `tla.copy`,
+UB->UB DMA -> register round-trip, `mmadL1` -> `tla.cube.mmad(a,b,acc,
+clear_accum=flag)`.  VF inlining got brace-depth for/yield handling, per-site
+SSA renaming (`vfN_` prefix) and bracket-aware signature parsing.
+
+`compile_check.py` runs the offline compile gate (`triton.compile` on
+TLASTSource, target `Ascend950PR_9579`, no device execution).
+
+Gate result: the AIC half traces through the frontend; the run currently
+stops in the AIV half at a **genuine TLA expressibility gap**: a 4x8x8 tile
+of a 4x17x8x1 UB buffer (subview preserving source pitch 136) cannot be
+rank-dropped — `tla.reshape` demands a row-major pitch, `tla.view` on a
+buffer source is rank-preserving, and `tla.subview` has no rank-drop.
+Related findings from the gate iterations:
+
+- masks: `pge` strided predicates (`VL32`) have **no public construction**
+  (`_all_mask` is rejected by the frontend whitelist, `vdup` rejects int1);
+  pge results are emitted as `None` (all-true default) and mask-selects over
+  them are elided — precision approximation, documented inline.
+- `vdup`/`vbrc` need the element dtype; buffers can't flow through `select`
+  (double-buffered CC buffer choice emitted as a static pick).
+- triton forbids `return` inside loops (scheduler early exits elided);
+  variables may not change type across reassignment (i64 vs i32 bookkeeping
+  unified by taking the init from the first store).
+- space spellings: the alloc API takes enum values (`l0c`/`l1`), not the IR
+  spellings (`cc`/`cbuf`).
+
+Coverage at commit c75fa3e: 15 documented LIFT-GAP comments remain; the
+kernel is valid Python and imports cleanly.

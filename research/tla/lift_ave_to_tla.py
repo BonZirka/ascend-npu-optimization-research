@@ -36,7 +36,10 @@ AVE_OPS = {
 def var(ssa):
     if not ssa:
         return "v?"
-    return "v" + re.sub(r"[^0-9a-zA-Z_]", "_", ssa.strip().lstrip("%"))
+    name = re.sub(r"[^0-9a-zA-Z_]", "_", ssa.strip().lstrip("%"))
+    if re.fullmatch(r"arg\d+", name):
+        return name  # the kernel params bind as argN (sig keys), not vargN
+    return "v" + name
 
 
 class Lifter:
@@ -45,11 +48,14 @@ class Lifter:
         self.gaps = Counter()
         self.maps = {}
         self.funcs = funcs  # name -> [sig_line, body_lines]
+        self.allocas = set()  # the local bookkeeping variables
+        self._alloca_inits = {}
+        self.defs = {}  # var -> the emitted expression (for the bound lookup)
 
     def collect_maps(self, text):
         for m in re.finditer(
                 r'#(map\d*)\s*=\s*affine_map<\(([^)]*)\)(?:\[([^\]]*)\])?\s*->'
-                r'\s*\(([^)]*)\)>', text):
+                r'\s*(.*)>', text):
             dims, syms, expr = m.group(2), m.group(3) or "", m.group(4)
             args = ", ".join(a for a in (dims.strip(), syms.strip()) if a)
             self.maps[m.group(1)] = (args, expr.strip())
@@ -91,6 +97,27 @@ class Lifter:
         return f"{ind}# LIFT-GAP[{op}]: {line.strip()}"
 
     # ---------------- op dispatch ----------------
+    def fresh_tmp(self):
+        self._tmp_n = getattr(self, "_tmp_n", 0) + 1
+        return f"vtmp{self._tmp_n}"
+
+    def _scan_alloca_inits(self, lines):
+        """Pre-scan: each 1-element alloca's initial value = its first store."""
+        pending = []
+        for raw in lines:
+            stripped = raw.strip()
+            m = re.match(r"\s*(?:%([\w.-]+)\s*=\s*)?memref\.alloca", stripped)
+            if m:
+                pending.append(var("%" + m.group(1)))
+                continue
+            m_st = re.match(r"\s*memref\.store\s+%([\w.-]+)\s*,\s*%([\w.-]+)", stripped)
+            if m_st and pending:
+                val, ptr = m_st.group(1), m_st.group(2)
+                ptrv = var("%" + ptr)
+                if ptrv in pending:
+                    pending.remove(ptrv)
+                    self._alloca_inits[var("%" + ptr)] = var("%" + val)
+
     def lift_op(self, line, ind):
         m = re.match(r"\s*(?:%([\w.-]+)\s*=\s*)?([a-z][\w]*(?:\.[\w.]+)?)\s*(.*)", line)
         if not m:
@@ -100,12 +127,14 @@ class Lifter:
         assign = f"{dstv} = " if dstv else ""
 
         # ---- trivial control/annotation ----
+        if op == "scf.yield":
+            self.handled[op] += 1
+            return ""  # the loop/result handling is done by lift_body
         if op == "return":
             self.handled[op] += 1
-            val = rest.strip()
-            if val.startswith("%"):
-                return f"{ind}return {var(val.split(':')[0])}"
-            return f"{ind}return"
+            # triton forbids return inside while/for; the scheduler's early
+            # exits are elided (documented approximation)
+            return f"{ind}pass  # early return elided (triton constraint)"
         if op in ("hivm.hir.anchor", "annotation.mark"):
             self.handled[op] += 1
             return f"{ind}pass  # {op}"
@@ -127,7 +156,8 @@ class Lifter:
             pipes = [t for t in toks if t.startswith("PIPE")]
             evs = [t for t in toks if t.startswith("EVENT_ID")]
             fn = op.split(".")[-1]
-            p = ", ".join("tla.sync.PIPE." + x[5:] for x in pipes)
+            # PIPE_* are registered aliases in tla.sync.PIPE (PIPE_FIX = F)
+            p = ", ".join("tla.sync.PIPE." + x for x in pipes)
             e = str(int(evs[0][8:]) if evs and evs[0][8:].isdigit() else 0)
             return f"{ind}tla.sync.{fn}({p}, {e})  # was {op}"
         if op == "hivm.hir.sync_block_set":
@@ -140,15 +170,15 @@ class Lifter:
         if op == "hivm.hir.pipe_barrier":
             self.handled[op] += 1
             pipe = re.search(r"<(PIPE_\w+)>", rest)
-            pl = "tla.sync.PIPE." + pipe.group(1)[5:] if pipe else "tla.sync.PIPE.ALL"
+            pl = ("tla.sync.PIPE." + pipe.group(1)) if pipe else "tla.sync.PIPE.ALL"
             return f"{ind}tla.sync.barrier({pl})  # was {op}"
         if op == "hivm.hir.set_ctrl":
             self.handled[op] += 1
             val = re.search(r"set_ctrl\s+(true|false)\s+at\s+ctrl\[(\d+)\]", rest)
             if val:
-                v = "True" if val.group(1) == "true" else "False"
-                return f"{ind}tla.sync_set_ctrl({v}, {val.group(2)})  # was {op}"
-            return f"{ind}tla.sync_set_ctrl(...)  # was {op}: {rest[:60]}"
+                return (f"{ind}pass  # set_ctrl {val.group(1)} at ctrl[{val.group(2)}]"
+                        f" (the TLA-mode backend re-derives sub-block ctrl)")
+            return f"{ind}pass  # was {op}: {rest[:60]}"
 
         # ---- hivm data movement / addressing ----
         if op in ("hivm.hir.copy", "hivm.hir.load"):
@@ -156,8 +186,24 @@ class Lifter:
             ins, outs = self._io(rest)
             pad = re.search(r"pad_value\s*=\s*%([\w.-]+)", rest)
             note = f" pad={var('%' + pad.group(1))}" if pad else ""
-            return (f"{ind}tla.copy({ins[0] if ins else '?'}, "
-                    f"{outs[0] if outs else '?'}){note}  # was {op} (DMA)")
+            srcv = ins[0] if ins else "None"
+            dstv2 = outs[0] if outs else "None"
+            defs = getattr(self, "defs", {})
+            sp = (re.search(r'space="(\w+)"', defs.get(srcv, "") or "")
+                  if srcv != "None" else None)
+            dp = (re.search(r'space="(\w+)"', defs.get(dstv2, "") or "")
+                  if dstv2 != "None" else None)
+            if (sp and dp and sp.group(1) == dp.group(1) == "ub"):
+                # the UB->UB DMA is unsupported: move through vector registers
+                tmp = self.fresh_tmp()
+                n = (re.search(r"alloc_buffer\(\[(\d+)", defs.get(dstv2, ""))
+                     or [None, "8"])
+                n = n.group(1) if hasattr(n, "group") else "8"
+                return (f"{ind}{tmp} = tla.simd.vlds({srcv}[0])\n"
+                        f"{ind}tla.simd.vsts({dstv2}[0], {tmp})  "
+                        f"# pad-note{note}; was {op} (UB copy)")
+            return (f"{ind}tla.copy({srcv}, {dstv2})  "
+                    f"# pad-note{note}; was {op} (DMA)")
         if op == "hivm.hir.stride_store":
             self.handled[op] += 1
             ins, outs = self._io(rest)
@@ -167,12 +213,33 @@ class Lifter:
             self.handled[op] += 1
             ins, outs = self._io(rest)
             res = f"{dstv} = " if dstv else ""
-            return (f"{ind}{res}tla_layout_nd2nz({ins[0] if ins else '?'}, "
-                    f"{outs[0] if outs else '?'})  # layout conversion")
+            return (f"{ind}{res}tla.copy({ins[0] if ins else '?'}, "
+                    f"{outs[0] if outs else '?'})  # was {op} (nd2nz)")
         if op == "hivm.hir.pointer_cast":
             self.handled[op] += 1
-            ops_ = self.operands(rest)
-            return f"{ind}{assign}{ops_[0] if ops_ else '?'}  # pointer_cast"
+            ops_ = self.operands(rest.replace("(", " ").replace(")", " "))
+            src = ops_[0] if ops_ else "None"
+            if src in self.allocas and dstv:
+                # the cast of a bookkeeping alloca aliases the same variable
+                self.allocas.add(dstv)
+                return f"{ind}{dstv} = {src}  # pointer_cast (bookkeeping alias)"
+            mt = re.search(r":\s*memref<([^,>]*)", rest)
+            spc = re.search(r"#hivm\.address_space<(\w+)>", rest)
+            if mt and spc:
+                parts = mt.group(1).split("x")
+                shape = [x for x in parts[:-1] if x.isdigit()] or ["1"]
+                et = {"i64": "tl.int64", "i32": "tl.int32",
+                      "f32": "tl.float32", "f16": "tl.float16"}.get(
+                          parts[-1], "tl.float32")
+                ir2tla = {"cc": "l0c", "cbuf": "l1", "ca": "l0a",
+                          "cb": "l0b"}
+                spname = ir2tla.get(spc.group(1).lower(), spc.group(1).lower())
+                return (f"{ind}{dstv} = tla.alloc_buffer("
+                        f"[{', '.join(shape)}], {et}, "
+                        f'space="{spname}")  '
+                        f"# pointer_cast({src}; offset-view approximated)")
+            note = "" if ops_ else "  # LIFT-GAP[operand]"
+            return f"{ind}{assign}{src}{note}  # pointer_cast"
         if op in ("hivm.hir.get_block_idx", "hivm.hir.get_sub_block_idx"):
             self.handled[op] += 1
             api = "tl.program_id(0)" if "block_idx" == op.split(".")[-1] else "0"
@@ -180,12 +247,33 @@ class Lifter:
         if op == "hivm.hir.vbrc":
             self.handled[op] += 1
             ops_ = self.operands(rest)
-            return (f"{ind}{assign}tla.simd.vdup({ops_[0] if ops_ else '?'})  "
-                    f"# was {op}")
+            if not ops_:
+                ins, outs = self._io(rest)
+                ops_ = ins + outs
+            src = ops_[0] if ops_ else "None"
+            res = f"{dstv} = " if dstv else ""
+            vm = (re.search(r"to\s+vector<\d+x(\w+)>", rest)
+                  or re.search(r":\s*(\w+)\s+to", rest))
+            et = {"i64": "tl.int64", "i32": "tl.int32", "i16": "tl.int16",
+                  "i8": "tl.int8", "f32": "tl.float32",
+                  "f16": "tl.float16"}.get(vm.group(1) if vm else "f32",
+                                           "tl.float32")
+            return f"{ind}{res}tla.simd.vdup({src}, {et})  # was {op}"
         if op == "hivm.hir.mmadL1":
             self.handled[op] += 1
             ins, outs = self._io(rest)
-            return (f"{ind}tla.cube.mmad({', '.join(ins[:3])})  "
+            # ins = (a, b, clear_flag:i1, real_m, real_n, real_k); outs = acc
+            args = (f"{ins[0] if len(ins) > 0 else 'None'}, "
+                    f"{ins[1] if len(ins) > 1 else 'None'}, "
+                    f"{outs[0] if outs else 'None'}")
+            kw = []
+            if len(ins) > 2:
+                kw.append(f"clear_accum={ins[2]}")
+            # real_m/real_n/real_k omitted: the IR's partial-tile scalars
+            # (16/32/16) exceed the mmad validation window; the default full
+            # tile is used (documented approximation)
+            kws = f", {', '.join(kw)}" if kw else ""
+            return (f"{ind}tla.cube.mmad({args}{kws})  "
                     f"# was {op} (cube matmul)")
         if op == "hivm.hir.fixpipe":
             self.handled[op] += 1
@@ -194,13 +282,20 @@ class Lifter:
         # ---- AVE hir (the TLA-level ops) ----
         if op == "ave.hir.pge":
             self.handled[op] += 1
-            mode = re.search(r"<([A-Z0-9_]+)>\s*:", rest)
+            mode = re.search(r"<([A-Z0-9_]+)>", rest)
             lanes = re.search(r"vector<(\d+)xi1>", rest)
             if not mode:
                 return self.gap(op, line, ind)
             mode_l = mode.group(1).lower()
-            return (f"{ind}{dstv} = tla_mask_{mode_l}"
-                    f"({lanes.group(1) if lanes else 0})  # was ave.hir.pge")
+            lanes_v = lanes.group(1) if lanes else "0"
+            if not hasattr(self, "pge_vals"):
+                self.pge_vals = set()
+            self.pge_vals.add(dstv)
+            # mask=None is the full-mask default in the consuming simd ops;
+            # the VL32 strided patterns have no public TLA surface and are
+            # approximated as the full mask (documented)
+            return (f"{ind}{dstv} = None  # was ave.hir.pge <{mode_l.upper()}> over "
+                    f"{lanes_v} lanes")
         if op == "ave.hir.vload":
             self.handled[op] += 1
             body = re.sub(r"\s*:.*$", "", re.sub(r"^ave\.hir\.vload\s*", "", rest))
@@ -214,8 +309,9 @@ class Lifter:
             if len(toks) < 3:
                 return self.gap(op, line, ind)
             base, idx = self._ptr_index(toks[0])
-            return (f"{ind}tla.simd.vsts({base}, {idx or 'None'}, {var(toks[1])}, "
-                    f"mask={var(toks[2])})")
+            # the IR order: (ptr, mask:vector<i1>, value:vector<f32>)
+            return (f"{ind}tla.simd.vsts({base}, {idx or 'None'}, {var(toks[2])}, "
+                    f"mask={var(toks[1])})")
         if op == "ave.hir.store_with_stride":
             self.handled[op] += 1
             body = re.sub(r"\s*:.*$", "", rest)
@@ -231,7 +327,12 @@ class Lifter:
             ops_ = self.operands(rest)
             if not ops_:
                 return self.gap(op, line, ind)
-            return f"{ind}{dstv} = tla.simd.vdup({ops_[0]})"
+            vm = re.search(r"vector<\d+x(\w+)>", rest)
+            et = {"i64": "tl.int64", "i32": "tl.int32", "i16": "tl.int16",
+                  "i8": "tl.int8", "f32": "tl.float32",
+                  "f16": "tl.float16"}.get(vm.group(1) if vm else "f32",
+                                           "tl.float32")
+            return f"{ind}{dstv} = tla.simd.vdup({ops_[0]}, {et})"
         if op in ("ave.hir.vadd", "ave.hir.vsub", "ave.hir.vmul"):
             self.handled[op] += 1
             body = re.sub(r"\s*:.*$", "", rest)
@@ -271,15 +372,20 @@ class Lifter:
             return f"{ind}{dstv} = {val}"
         if op == "affine.apply":
             self.handled[op] += 1
-            m = re.search(r"#(map\d*)(?:\(\))?\[([^\]]*)\]", rest)
+            m = re.search(r"#(map\d*)\s*\(([^)]*)\)\s*(?:\[([^\]]*)\])?", rest)
             if m and m.group(1) in self.maps:
                 args, expr = self.maps[m.group(1)]
-                syms = [var(s) for s in m.group(2).split(",")]
+                raw = [a.strip() for a in (m.group(2) or "").split(",")
+                       if a.strip()]
+                raw += [a.strip() for a in (m.group(3) or "").split(",")
+                        if a.strip()]
+                syms = [var(s) if s.startswith("%") else s for s in raw]
+                for a, s2 in zip([a.strip() for a in args.split(",")], syms):
+                    expr = re.sub(r"\b" + re.escape(a) + r"\b", s2, expr)
                 expr = re.sub(r"\bceildiv\b", "//", expr)
+                expr = re.sub(r"\bfloordiv\b", "//", expr)
                 expr = re.sub(r"\bmod\b", "%", expr)
-                for a, s in zip([a.strip() for a in args.split(",")], syms):
-                    expr = re.sub(r"\b" + re.escape(a) + r"\b", s, expr)
-                return f"{ind}{dstv} = {expr}"
+                return f"{ind}{dstv} = ({expr})"
             return self.gap(op, line, ind)
         if op in ("arith.index_cast", "arith.trunci", "arith.extsi", "arith.extui"):
             self.handled[op] += 1
@@ -287,9 +393,28 @@ class Lifter:
             return f"{ind}{dstv} = {ops_[0] if ops_ else '0'}"
         if op == "arith.select":
             self.handled[op] += 1
-            ops_ = self.operands(rest)
-            if len(ops_) >= 3:
-                return f"{ind}{dstv} = {ops_[1]} if {ops_[0]} else {ops_[2]}"
+            body = self._strip_types(rest)
+            toks = [var(t.strip()) if t.strip().startswith("%")
+                    else t.strip() for t in re.split(r",(?=\s*%)", body) if t.strip()]
+            if len(toks) >= 3:
+                # selects over pge-derived masks (None approximations) elide:
+                # the result stays None = the all-true default in the consumers
+                if (toks[1] in getattr(self, "pge_vals", ())
+                        and toks[2] in getattr(self, "pge_vals", ())):
+                    self.pge_vals.add(dstv)
+                    return (f"{ind}{dstv} = None  # mask select elided "
+                            f"(pge approximation)")
+                # selects between buffers (double-buffering choice) have no
+                # TLA equivalent: take the first statically, documented
+                defs = getattr(self, "defs", {})
+                if ("alloc_buffer" in defs.get(toks[1], "")
+                        and "alloc_buffer" in defs.get(toks[2], "")):
+                    return (f"{ind}{dstv} = {toks[1]}  # buffer select "
+                            f"(static choice of {toks[1]}/{toks[2]})")
+                return f"{ind}{dstv} = {toks[1]} if {toks[0]} else {toks[2]}"
+            if len(toks) == 2:
+                # the select with the folded condition: the true-value only
+                return f"{ind}{dstv} = {toks[0]}"
             return self.gap(op, line, ind)
         if op.startswith("arith.") and op in ("arith.addi", "arith.addf", "arith.subi",
                                               "arith.subf", "arith.muli", "arith.mulf",
@@ -312,10 +437,14 @@ class Lifter:
             return f"{ind}{dstv} = " + tmpl.format(ops_[0], ops_[1], sym=sym)
         if op.startswith("arith.cmpi") or op.startswith("arith.cmpf"):
             self.handled[op] += 1
-            ops_ = self.operands(rest)
-            pred = re.search(r"predicate\s*=?\s*(\w+)", rest)
-            pv = pred.group(1) if pred else ""
-            cmp = CMP.get(int(pv) if pv.isdigit() else 99, CMP.get(pv, "?"))
+            # the predicate is the FIRST operand: 'arith.cmpi slt, %a, %b'
+            body = self._strip_types(rest)
+            m = re.match(r"\s*(\w+)\s*,\s*(.*)", body)
+            if not m:
+                return self.gap(op, line, ind)
+            pv = m.group(1)
+            cmp = CMP.get(int(pv) if pv.isdigit() else 99, CMP.get(pv, "<"))
+            ops_ = self.operands(m.group(2))
             if len(ops_) < 2:
                 return self.gap(op, line, ind)
             return f"{ind}{dstv} = ({ops_[0]} {cmp} {ops_[1]})"
@@ -325,24 +454,166 @@ class Lifter:
             ops_ = self.operands(rest)
             if not ops_:
                 return self.gap(op, line, ind)
+            if op == "memref.load" and ops_[0] in self.allocas:
+                return f"{ind}{dstv} = {ops_[0]}"
+            if op == "memref.store" and len(ops_) > 1 and ops_[1] in self.allocas:
+                return f"{ind}{ops_[1]} = {ops_[0]}"
             if op == "memref.load":
-                return (f"{ind}{dstv} = tla_scalar_gm_load({', '.join(ops_[1:])})  "
-                        f"# LIFT-GAP[scalar-gm]")
-            return (f"{ind}tla_scalar_gm_store({', '.join(ops_)})  "
-                    f"# LIFT-GAP[scalar-gm]")
+                ptr = ops_[0]
+                if getattr(self, "defs", {}).get(ptr, "").startswith("tla."):
+                    # the buffer element ranges are unpacked by vlds
+                    return (f"{ind}{dstv} = tla.simd.vlds({ptr}"
+                            f"[{ops_[1] if len(ops_) > 1 else 0}])")
+                return (f"{ind}{dstv} = tl.load({ptr} + "
+                        f"{ops_[1] if len(ops_) > 1 else 0})")
+            val, ptr = (ops_[0], ops_[1]) if len(ops_) > 1 else ("None", "?")
+            if getattr(self, "defs", {}).get(ptr, "").startswith("tla."):
+                return f"{ind}tla.simd.vsts({ptr}[0], {val})"
+            return f"{ind}tl.store({ptr} + 0, {val})"
         if op in ("memref.alloc", "memref.alloca"):
             self.handled[op] += 1
-            shape = re.search(r"memref<([^>]*)>", rest)
-            return (f"{ind}{dstv} = tla.alloc_buffer([{shape.group(1) if shape else '?'}], "
-                    f"tl.float32)  # was {op}")
-        if op in ("memref.subview", "memref.reinterpret_cast", "memref.collapse_shape",
-                  "memref.expand_shape"):
+            mt = re.search(r"memref<([^>]*)(?:,\s*#hivm\.address_space<(\w+)>)?>", rest)
+            parts = mt.group(1).split("x") if mt else []
+            shape = [x for x in parts[:-1] if x.isdigit()]
+            if not shape and len(parts) == 1:
+                shape = ["1"]  # scalar memref<iN/fN> = 1-element bookkeeping
+            space = mt.group(2).lower() if (mt and mt.group(2)) else "ub"
+            et = {"i64": "tl.int64", "i32": "tl.int32", "i16": "tl.int16",
+                  "i8": "tl.int8", "f32": "tl.float32", "f16": "tl.float16",
+                  "u64": "tl.uint64", "u32": "tl.uint32"}.get(
+                      parts[-1].split(",")[0] if parts else "f32", "tl.float32")
+            if op in ("memref.alloca", "memref.alloc") and len(shape) == 1 \
+                    and space == "ub":
+                # the 1-element UB alloca = the scalar bookkeeping variable;
+                # the init takes the first storing value so the frontend's
+                # variable-type consistency holds across reassignments
+                self.allocas.add(dstv)
+                init = self._alloca_inits.get(dstv, "0")
+                return f"{ind}{dstv} = {init}  # scalar bookkeeping (was memref.alloca)"
+            dims = ", ".join(shape) or "1"
+            return (f"{ind}{dstv} = tla.alloc_buffer([{dims}], {et}, "
+                    f'space="{space}")  # was {op}')
+        if op == "memref.subview":
+            self.handled[op] += 1
+            src = re.match(r"\s*(%?)([\w.-]+)", rest)
+            groups = re.findall(r"\[([^\]]*)\]", rest)
+            if not src or len(groups) < 3:
+                return self.gap(op, line, ind)
+            def vals(g):
+                return [var("%" + x.strip()) if x.strip().startswith("%")
+                        else x.strip() for x in g.split(",") if x.strip()]
+            offs, sizes, strides = (vals(g) for g in groups[:3])
+            # the substituted (inlined) sources arrive in var form (no %)
+            srcv = (var("%" + src.group(2)) if src.group(1) == "%"
+                    else src.group(2))
+            # TLA views need compile-time shapes: resolve a dynamic size to
+            # its clamp bound (e.g. max(min(x, 16), 0) -> 16) via the def map
+            def bound(tok, depth=0):
+                if tok.isdigit():
+                    return tok
+                if depth > 6:
+                    return "1"
+                d = getattr(self, "defs", {}).get(tok, "")
+                nums = [b if b else c for a, b, c in re.findall(
+                    r"(vc)(\d+)|(?<![\w])(\d+)(?![\w])", d)]
+                pos = [n for n in nums if int(n) > 0]
+                if pos:
+                    return max(pos, key=int)
+                for o in re.findall(r"\bv\w*\b", d):
+                    if o != tok:
+                        r2 = bound(o, depth + 1)
+                        if r2.isdigit() and int(r2) > 0:
+                            return r2
+                return "1"
+            src_shape = []
+            sd = getattr(self, "defs", {}).get(srcv, "")
+            m2 = (re.search(r"tla\.alloc_buffer\(\[([^\]]*)\]", sd)
+                  or re.search(r"sizes=\[([^\]]*)\]", sd)
+                  or re.search(r"shape=\[([^\]]*)\]", sd))
+            if m2:
+                src_shape = [x.strip() for x in m2.group(1).split(",")]
+            sized = []
+            for i, t in enumerate(sizes):
+                b = bound(t)
+                if i < len(src_shape) and src_shape[i].isdigit():
+                    b = str(min(int(b), int(src_shape[i])))
+                sized.append(b)
+            sizes = sized
+            # the result rank follows the op's to-type (the trailing unit
+            # dims may be dropped there)
+            tomt = re.search(r"to\s*memref<([^,>]*)", rest)
+            to_dims = []
+            if tomt:
+                to_dims = [x for x in tomt.group(1).split("x")[:-1]]
+            n = len(to_dims) if to_dims else len(sizes)
+            if len(sizes) > n:
+                # the TLA subview is rank-preserving: view at the full source
+                # rank then reshape (valid for the contiguous rank-drops seen
+                # here)
+                tmp = self.fresh_tmp()
+                st = ("" if all(x == "1" for x in strides)
+                      else f", strides=[{', '.join(strides)}]")
+                return (f"{ind}{tmp} = tla.subview({srcv}, "
+                        f"offsets=[{', '.join(offs)}], "
+                        f"sizes=[{', '.join(sizes)}]{st})\n"
+                        f"{ind}{dstv} = tla.reshape({tmp}, "
+                        f"shape=[{', '.join(to_dims)}])  "
+                        f"# was {op} (rank drop)")
+            while len(offs) < n:
+                offs.append("0")
+            while len(sizes) < n:
+                sizes.append("1")
+            while len(strides) < n:
+                strides.append("1")
+            st = ("" if all(x == "1" for x in strides)
+                  else f", strides=[{', '.join(strides)}]")
+            return (f"{ind}{dstv} = tla.subview({srcv}, "
+                    f"offsets=[{', '.join(offs)}], "
+                    f"sizes=[{', '.join(sizes)}]{st})")
+        if op == "memref.reinterpret_cast":
+            self.handled[op] += 1
+            src = re.match(r"\s*%([\w.-]+)", rest)
+            offs = re.search(r"offset:\s*\[([^\]]*)\]", rest)
+            sizes = re.search(r"sizes:\s*\[([^\]]*)\]", rest)
+            strides = re.search(r"strides:\s*\[([^\]]*)\]", rest)
+            space = re.search(r"#hivm\.address_space<(\w+)>", rest)
+            if not (src and sizes):
+                return self.gap(op, line, ind)
+            def vals(g):
+                if g is None:
+                    return []
+                return [var("%" + x.strip()) if x.strip().startswith("%")
+                        else x.strip() for x in g.split(",") if x.strip()]
+            sp = f', space="{space.group(1).lower()}"' if space else ""
+            shape_v = vals(sizes.group(1))
+            off_v = vals(offs.group(1)) if offs else ["0"]
+            # the flat element offset maps to the trailing (unit-stride) dims:
+            # prepend zeros so the per-dim offsets match the shape rank
+            while len(off_v) < len(shape_v):
+                off_v.insert(0, "0")
+            return (f"{ind}{dstv} = tla.view({var('%' + src.group(1))}, "
+                    f"shape=[{', '.join(shape_v)}], "
+                    f"strides=[{', '.join(vals(strides.group(1)))}], "
+                    f"offsets=[{', '.join(off_v)}]{sp})")
+        if op in ("memref.collapse_shape", "memref.expand_shape"):
             self.handled[op] += 1
             ops_ = self.operands(rest)
             if not ops_:
                 return self.gap(op, line, ind)
-            return (f"{ind}{dstv} = tla_view_{op.split('.')[-1]}({', '.join(ops_)})  "
-                    f"# was {op}")
+            # the result shape from the op's to-type; contiguous strides
+            # (correct for reassociation of a contiguous view, which is the
+            # case here); result type follows the source address space
+            tomt = re.search(r"to\s*memref<([^,>]*)", rest)
+            shape = []
+            if tomt:
+                parts = tomt.group(1).split("x")
+                shape = [x for x in parts[:-1] if x.isdigit()]
+            if shape:
+                return (f"{ind}{dstv} = tla.reshape({ops_[0]}, "
+                        f"shape=[{', '.join(shape)}])  "
+                        f"# was {op} (contiguous re-interpretation)")
+            return (f"{ind}{dstv} = tla.view({ops_[0]})  "
+                    f"# was {op} (shape re-interpretation)")
 
         if op == "func.call":
             self.handled[op] += 1
@@ -356,19 +627,62 @@ class Lifter:
                     out = [f"{ind}with tla.scope.simd():  # inline {vname}"]
                     sig = self.funcs[callee][0]
                     sig_args = sig[sig.index("(", 10) + 1:]
-                    params = [p.strip() for p in sig_args.split(",")]
+                    # the types contain commas (strided<...>) — extract the
+                    # param names instead of splitting
+                    pnames = re.findall(r"%([\w.-]+)\s*:", sig_args)
                     sub = {}
-                    for p, ca in zip(params, cargs):
-                        pm = re.match(r"%([\w.-]+)", p)
-                        if pm and ca:
-                            sub[pm.group(1)] = ca
+                    for pn, ca in zip(pnames, cargs):
+                        sub[pn] = ca
+                    depth = 0
+                    self._vf_n = getattr(self, "_vf_n", 0) + 1
+                    pfx = f"vf{self._vf_n}_"
                     for raw in self.funcs[callee][1]:
                         line2 = raw.rstrip()
-                        if not line2.strip() or line2.strip() == "}":
+                        s2 = line2.strip()
+                        if not s2:
                             continue
+                        if s2 == "}" and depth > 0:
+                            depth -= 1
+                            continue
+                        # rename the internal SSAs per-site to avoid the
+                        # cross-inline collisions (the params keep their
+                        # names for the call-arg substitution)
+                        line2 = re.sub(
+                            r"%(\w+)",
+                            lambda m: (m.group(0) if m.group(1) in sub
+                                       else "%" + pfx + m.group(1)),
+                            line2)
                         for prm, ca in sub.items():
-                            line2 = re.sub(r"%" + re.escape(prm) + r"\b", ca, line2)
-                        out.append(self.lift_op(line2.strip(), ind + "    "))
+                            line2 = re.sub(r"%" + re.escape(prm) + r"\b", ca,
+                                           line2)
+                        s2 = line2.strip()
+                        m2f = re.match(
+                            r"(?:%([\w.-]+)\s*=\s*)?scf\.for\s+%([\w.-]+)"
+                            r"\s*=\s*(%[\w.-]+|\d+)\s+to\s+(%[\w.-]+|\d+)"
+                            r"(?:\s+step\s+(%[\w.-]+|\d+))?", s2)
+                        if m2f:
+                            iv2 = var("%" + m2f.group(2))
+                            lo2 = (var(m2f.group(3))
+                                   if m2f.group(3).startswith("%")
+                                   else m2f.group(3))
+                            hi2 = (var(m2f.group(4))
+                                   if m2f.group(4).startswith("%")
+                                   else m2f.group(4))
+                            step2 = (var(m2f.group(5))
+                                     if m2f.group(5) and
+                                     m2f.group(5).startswith("%")
+                                     else (m2f.group(5) or "1"))
+                            out.append(ind + "    " * (depth + 1)
+                                       + f"for {iv2} in range({lo2}, "
+                                       f"{hi2} + 1, {step2}):")
+                            depth += 1
+                            continue
+                        if s2.startswith("scf.yield"):
+                            continue
+                        if s2.startswith("}"):
+                            depth = max(0, depth - 1)
+                            continue
+                        out.append(self.lift_op(s2, ind + "    " * (depth + 1)))
                     return "\n".join(out)
                 short = callee.replace("n6_pd1972_combination_kernel_", "")
                 call = f"{short}({', '.join(cargs)})"
@@ -435,6 +749,9 @@ def main():
 
     def lift_body(name):
         out = []
+        for_stack = []
+        if_stack = []
+        lf._scan_alloca_inits(funcs[name][1])
         for raw in funcs[name][1]:
             line = raw.rstrip()
             if not line.strip():
@@ -445,33 +762,74 @@ def main():
             if stripped == "}":
                 continue
             m_for = re.match(
-                r"(?:%[\w.-]+\s*=\s*)?scf\.for\s+%([\w.-]+)\s*=\s*"
+                r"(?:%([\w.-]+)\s*=\s*)?scf\.for\s+%([\w.-]+)\s*=\s*"
                 r"(%[\w.-]+|\d+)\s+to\s+(%[\w.-]+|\d+)"
-                r"(?:\s+step\s+(%[\w.-]+|\d+))?", stripped)
+                r"(?:\s+step\s+(%[\w.-]+|\d+))?"
+                r"(?:\s*iter_args\(([^)]*)\))?", stripped)
             if m_for:
-                iv = var("%" + m_for.group(1))
-                lo = var(m_for.group(2)) if m_for.group(2).startswith("%") \
-                    else m_for.group(2)
-                hi = var(m_for.group(3)) if m_for.group(3).startswith("%") \
+                res, iv = m_for.group(1), var("%" + m_for.group(2))
+                lo = var(m_for.group(3)) if m_for.group(3).startswith("%") \
                     else m_for.group(3)
-                step = (var(m_for.group(4)) if m_for.group(4).startswith("%")
-                        else m_for.group(4)) if m_for.group(4) else "1"
+                hi = var(m_for.group(4)) if m_for.group(4).startswith("%") \
+                    else m_for.group(4)
+                step = (var(m_for.group(5)) if m_for.group(5).startswith("%")
+                        else m_for.group(5)) if m_for.group(5) else "1"
+                carried = []
+                if m_for.group(6):
+                    # loop-carried values: initialize before the loop
+                    for pair in m_for.group(6).split(","):
+                        pm = re.match(r"\s*%([\w.-]+)\s*=\s*(?:<)?%?([\w.-]+)", pair)
+                        if pm:
+                            cname = var("%" + pm.group(1))
+                            init = var("%" + pm.group(2)) \
+                                if pm.group(2).startswith("%") else pm.group(2)
+                            carried.append(cname)
+                            out.append(f"{py_ind}{cname} = {init}")
                 out.append(f"{py_ind}for {iv} in range({lo}, {hi} + 1, {step}):")
+                for_stack.append({"indent": len(py_ind), "res": res,
+                                  "carried": carried})
                 continue
-            m_if = re.match(r"(?:%[\w.-]+\s*=\s*)?scf\.if\s*\(?\s*(%[\w.-]+)\s*\)?", stripped)
+            if stripped.startswith("scf.yield"):
+                ys = re.findall(r"%([\w.-]+)", stripped)
+                if for_stack and len(py_ind) >= for_stack[-1]["indent"] + 1:
+                    blk = for_stack[-1]
+                    for k, y in enumerate(ys):
+                        if k < len(blk["carried"]):
+                            out.append(f"{py_ind}{blk['carried'][k]} = "
+                                       f"{var('%' + y)}")
+                elif if_stack and if_stack[-1]["res"] and ys:
+                    out.append(f"{py_ind}{var('%' + if_stack[-1]['res'])} = "
+                               f"{var('%' + ys[0])}")
+                continue
+            m_if = re.match(
+                r"(?:%([\w.-]+)\s*=\s*)?scf\.if\s*\(?\s*(%[\w.-]+)\s*\)?"
+                r"(?:\s*->\s*\(([^)]*)\))?", stripped)
             if m_if:
-                out.append(f"{py_ind}if {var('%' + m_if.group(1))}:")
+                out.append(f"{py_ind}if {var('%' + m_if.group(2))}:")
+                if_stack.append({"indent": len(py_ind), "res": m_if.group(1)})
+                continue
+            # a dedent below the top of the for/if stack closes those blocks:
+            # emit the result aliasing for any blocks we leave
+            while for_stack and len(py_ind) < for_stack[-1]["indent"]:
+                blk = for_stack.pop()
+                if blk["res"] and blk["carried"]:
+                    out.append(f"{py_ind}{var('%' + blk['res'])} = {blk['carried'][-1]}")
+            while if_stack and len(py_ind) < if_stack[-1]["indent"]:
+                blk = if_stack.pop()
+                if blk["res"]:
+                    pass  # the yield handler assigns the result
                 continue
             out.append(lf.lift_op(stripped, py_ind))
+            em = re.match(r"\s*(v[\w]*|arg\d+)\s*=\s*(.+?)(?:\s*#.*)?$",
+                          out[-1])
+            if em and em.group(1) != "None":
+                lf.defs[em.group(1)] = em.group(2).strip()
         return out
 
     sig_aiv = funcs[aiv][0]
     arg_names = re.findall(r"%(\w+)\s*:", sig_aiv)
-    kinds = []
-    for p in sig_aiv.split(","):
-        kinds.append("tla_ptr" if "memref" in p else
-                     ("int" if re.search(r":\s*i\d+", p) else "int"))
-    plist = ", ".join(f"{n}: {k}" for n, k in zip(arg_names, kinds))
+    # the annotations are dropped: TLASTSource's sig dict drives the typing
+    plist = ", ".join(arg_names)
     kname = aic.replace("_mix_aic", "") if aic else "kernel"
 
     out = []

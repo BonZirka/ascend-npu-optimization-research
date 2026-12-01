@@ -584,3 +584,39 @@ class SyncGateCouplingTest(unittest.TestCase):
         )
         v = optchain.sync_gate(base, cand)
         self.assertEqual(v["verdict"], "hold")
+
+class SyncGateCallWrapperTest(unittest.TestCase):
+    """Late-pipeline states outline device ops into always_inline helpers;
+    the real base156->s156 case removed the barriers around the outlined
+    broadcast call (func.call @set_l1_2d_float)."""
+
+    BASE = (
+        "  hivm.hir.wait_flag[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]\n"
+        "  %cast = memref.cast %x : memref<512xf32, cbuf> to memref<?xf32, cbuf>\n"
+        "  func.call @set_l1_2d_float(%13, %cast) : (f32, memref<?xf32, cbuf>) -> ()\n"
+        "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+        "} {hivm.unlikely_condition}\n"
+    )
+
+    def test_coupled_call_wrapped_removal_allowed(self):
+        cand = "  hivm.hir.nd2nz ins(%g) outs(%b2)\n"
+        v = optchain.sync_gate(self.BASE, cand)
+        self.assertEqual(v["verdict"], "coupled")
+        self.assertEqual(v["removed"], [])
+        self.assertEqual(v["coupled"][0]["guarded_ops"], ["call:set_l1_2d_float"])
+
+    def test_naked_removal_when_call_survives(self):
+        cand = (
+            "  %cast = memref.cast %x : memref<512xf32, cbuf> to memref<?xf32, cbuf>\n"
+            "  func.call @set_l1_2d_float(%13, %cast) : (f32, memref<?xf32, cbuf>) -> ()\n"
+        )
+        v = optchain.sync_gate(self.BASE, cand)
+        self.assertEqual(v["verdict"], "removed")
+
+    def test_declaration_alone_is_not_a_device_op(self):
+        cand = (
+            "  func.func private @set_l1_2d_float(f32, memref<?xf32, cbuf>) "
+            "attributes {hacc.always_inline}\n"
+        )
+        v = optchain.sync_gate(self.BASE, cand)
+        self.assertEqual(v["verdict"], "coupled")

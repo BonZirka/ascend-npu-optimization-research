@@ -968,12 +968,14 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
     absolute balance, so genuine pipeline forms do not false-positive.
 
     Guarded-op coupling (anti-false-positive): a hir sync op guards the
-    nearest device op (a hivm.hir.<m> line that is not itself a sync op) —
-    pipe_barrier and sync_block_set order the preceding op, set_flag,
-    wait_flag and sync_block_wait guard the following op.  A removed sync
-    key counts as coupled iff EVERY removed occurrence's guarded op lost
-    instances in the candidate; keys with no discoverable guard stay
-    conservative (naked).
+    nearest device op — a hivm.hir.<m> line that is not itself a sync op,
+    or a func.call site (late-pipeline states outline device ops into
+    always_inline helpers) — pipe_barrier and sync_block_set order the
+    preceding op, set_flag, wait_flag and sync_block_wait guard the
+    following op.  A removed sync key counts as coupled iff EVERY removed
+    occurrence's guarded op lost instances in the candidate; keys with no
+    discoverable guard or partially-coupled removals stay conservative
+    (naked).
     """
     from collections import Counter, defaultdict
 
@@ -1042,6 +1044,12 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
             d = re.search(r"hivm\.hir\.(\w+)", ln)
             if d and d.group(1) not in hir_sync and occ is not None:
                 occ.append((ln_no, None, d.group(1)))
+                continue
+            # late-pipeline states outline device ops into always_inline
+            # helpers; their call sites are the guarded ops then
+            dc = re.search(r"func\.call\s+@(\w+)", ln)
+            if dc and occ is not None:
+                occ.append((ln_no, None, "call:" + dc.group(1)))
         return c
 
     occ: list = []
@@ -1099,8 +1107,12 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
     elif removed:
         gm = guarded_map(occ)
         dev_base = Counter(m for _, _, m in occ if m is not None)
-        dev_cand = Counter(m for m in re.findall(r"hivm\.hir\.(\w+)", candidate_text)
-                           if m not in hir_sync)
+        dev_cand = Counter()
+        for m in re.findall(r"hivm\.hir\.(\w+)", candidate_text):
+            if m not in hir_sync:
+                dev_cand[m] += 1
+        for name in re.findall(r"func\.call\s+@(\w+)", candidate_text):
+            dev_cand["call:" + name] += 1
         for key in removed:
             entry = {"key": str(key), "base": base[key], "candidate": cand.get(key, 0)}
             guards = [g for g in gm.get(key, []) if g]

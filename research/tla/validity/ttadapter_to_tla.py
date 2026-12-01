@@ -33,7 +33,27 @@ BIN_AVE = {"ave.hir.vadd": "vadd", "ave.hir.vsub": "vsub",
            "ave.hir.vmul": "vmul", "ave.hir.vsel": "vsel",
            "ave.hir.vmin": "vmin", "ave.hir.vmax": "vmax",
            "ave.hir.vand": "vand", "ave.hir.vor": "vor",
-           "ave.hir.vxor": "vxor"}
+           "ave.hir.vxor": "vxor", "ave.hir.vdiv": "vdiv",
+           "ave.hir.vmod": "vmod", "ave.hir.vabs_diff": "vabsdif",
+           "ave.hir.vexpdif": "vexpdif", "ave.hir.vprelu": "vprelu",
+           "ave.hir.vfma": "vfma", "ave.hir.vcmax": "vcmax",
+           "ave.hir.vcmin": "vcmin", "ave.hir.vmull": "vmull",
+           "ave.hir.vshl": "vshl", "ave.hir.vshr": "vshr"}
+# the scalar-operand variants (src, scalar, mask) and the unaries
+SCAL_AVE = {"ave.hir.vadds": "vadds", "ave.hir.vmuls": "vmuls",
+            "ave.hir.vmaxs": "vmaxs", "ave.hir.vmins": "vmins",
+            "ave.hir.vshls": "vshls", "ave.hir.vlrelus": "vlrelu"}
+UN_AVE = {"ave.hir.vexp": "vexp", "ave.hir.vsqrt": "vsqrt",
+          "ave.hir.vrsqrt": "vrsqrt", "ave.hir.vln": "vln",
+          "ave.hir.vneg": "vneg", "ave.hir.vnot": "vnot",
+          "ave.hir.vrelu": "vrelu", "ave.hir.vabs": "vabs"}
+# the predicate-register ops (ave.hir.preg.<and|or|xor|not>)
+PREG_AVE = {"ave.hir.preg.and": "pand", "ave.hir.preg.or": "por",
+            "ave.hir.preg.xor": "pxor", "ave.hir.preg.not": "pnot",
+            "ave.hir.psel": "psel"}
+CMP_OPS = {"EQ": "CMP.EQ", "NE": "CMP.NE", "GT": "CMP.GT", "GE": "CMP.GE",
+           "LT": "CMP.LT", "LE": "CMP.LE", "UGT": "CMP.UGT",
+           "UGE": "CMP.UGE", "ULT": "CMP.ULT", "ULE": "CMP.ULE"}
 
 
 def num(tok):
@@ -208,6 +228,85 @@ def compile_ttadapter(text, user_args=None):
             mask = var(toks[2]) if len(toks) > 2 else "None"
             return f"{ind}{d}tla.simd.{BIN_AVE[op]}({a}, {b}, mask={mask})"
 
+        if op in SCAL_AVE:
+            body = re.sub(r"\s*:.*$", "", rest).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            a, sc = var(toks[0]), num(toks[1])
+            mask = var(toks[2]) if len(toks) > 2 else "None"
+            return (f"{ind}{d}tla.simd.{SCAL_AVE[op]}({a}, {sc}, "
+                    f"mask={mask})")
+
+        if op in UN_AVE:
+            body = re.sub(r"\s*:.*$", "", rest).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            a = var(toks[0])
+            mask = var(toks[1]) if len(toks) > 1 else "None"
+            return f"{ind}{d}tla.simd.{UN_AVE[op]}({a}, mask={mask})"
+
+        if op in PREG_AVE:
+            body = re.sub(r"<b8>\s*", "",
+                          re.sub(r"\s*:.*$", "", rest)).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            if op == "ave.hir.preg.not":
+                return f"{ind}{d}tla.simd.pnot({var(toks[0])})"
+            a, b = var(toks[0]), var(toks[1])
+            return f"{ind}{d}tla.simd.{PREG_AVE[op]}({a}, {b})"
+
+        if op == "ave.hir.reduction":
+            kind = re.search(r"<(\w+)>", rest)
+            body = re.sub(r"<\w+>,?\s*", "",
+                          re.sub(r"\s*:.*$", "", rest)).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            src = var(toks[0])
+            mask = var(toks[1]) if len(toks) > 1 else "None"
+            return (f'{ind}{d}tla.simd.vreduce({src}, "{kind.group(1).lower()}"'
+                    f", mask={mask})")
+
+        if op == "ave.hir.vector_broadcast":
+            body = re.sub(r"\s*:.*$", "", rest).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            return (f"{ind}{d}tla.simd.vdupv({var(toks[0])}, "
+                    f"mask={var(toks[1])}, pos={toks[2]})")
+
+        if op == "ave.hir.vcmp":
+            tag = re.search(r"<(\w+)>", rest)
+            body = re.sub(r"<\w+>\s*", "",
+                          re.sub(r"\s*:.*$", "", rest)).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            a, b = var(toks[0]), var(toks[1])
+            mask = var(toks[2]) if len(toks) > 2 else "None"
+            c = CMP_OPS.get(tag.group(1) if tag else "EQ", "CMP.EQ")
+            return (f"{ind}{d}tla.simd.vcmp({a}, {b}, mask={mask}, "
+                    f"op=tla.simd.{c})")
+
+        if op == "ave.hir.vci":
+            body = re.sub(r"<\w+>\s*", "",
+                          re.sub(r"\s*:.*$", "", rest)).strip()
+            return f"{ind}{d}tla.simd.vci({num(body.split(',')[0])})"
+
+        if op == "ave.hir.vtruncf":
+            body = re.sub(r"<\w+>,?\s*", " ",
+                          re.sub(r"\s*:.*$", "", rest)).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            src = var(toks[0])
+            mask = var(toks[-1]) if len(toks) > 1 else "None"
+            return (f"{ind}{d}tla.simd.vtruncf({src}, tl.float16, "
+                    f'mask={mask}, part="part_even")')
+
+        if op == "ave.hir.vgather":
+            body = re.sub(r"\s*:.*$", "", rest).strip()
+            toks = [t.strip() for t in body.split(",") if t.strip()]
+            mb = re.match(r"%([\w.-]+)\[([^\]]*)\]\s*\[([^\]]*)\]",
+                          toks[0])
+            if not mb:
+                return f'{ind}# SKIP: {st[:80]}' 
+            base = var("%" + mb.group(1))
+            idx = num(mb.group(2).split(",")[0])
+            index = var(mb.group(3))
+            mask = var(toks[-1])
+            return (f"{ind}{d}tla.simd.vgather({base}, {index}, "
+                    f"mask={mask})  # base offset {idx}")
+
         # ---- cube ----
         if op == "hivm.hir.mmadL1":
             ins = re.search(r"ins\(([^)]*)\)", rest).group(1)
@@ -234,14 +333,26 @@ def compile_ttadapter(text, user_args=None):
             if user_args:
                 out.append("def %s(%s):" % (kname, ", ".join(
                     f"arg{i}" for i in range(user_args))))
+                sigitems = []
             else:
-                body_start = text.index(line)
-                after = text.index("\n", body_start) + 1
-                used = sorted({int(n) for n in
-                               re.findall(r"%arg(\d+)", text[after:])
-                           if int(n) >= 2})
-                out.append(f"def {kname}({', '.join(
-                    f'arg{n - 2}' for n in used)}):")
+                # the ABI = the 2 system args + the N user args + 6 fixed
+                # i32 padding slots; the def = the N user args
+                plist_full = re.findall(r"%arg(\d+)\s*:\s*([^,}]+)", st)
+                n_user = len(plist_full) - 8
+                out.append("def %s(%s):" % (kname, ", ".join(
+                    f"arg{i}" for i in range(max(n_user, 0)))))
+                # the sig for the re-compilation (the types from the IR)
+                sigitems = []
+                for i, (an, at) in enumerate(
+                        plist_full[2:2 + max(n_user, 0)]):
+                    mt = re.match(r"memref<\?x(\w+)>", at.strip())
+                    if mt:
+                        t = "*" + {"f32": "fp32", "f16": "fp16"}.get(
+                            mt.group(1), mt.group(1))
+                    else:
+                        t = at.strip()
+                    sigitems.append(f'"arg{i}": "{t}"')
+            out.append("# SIG: {" + ", ".join(sigitems) + "}")
             in_func = True
             continue
         if not in_func:

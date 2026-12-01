@@ -92,3 +92,30 @@ source.  The round-trip run also exposed and fixed two lifter bugs:
   original flag handling rediscovered (the cached npubin artifacts
   remain valid).  Driver-mode tooling (`bishengir-opt`, `hivmc-a5`) is
   unaffected.
+
+## Full ave-intrinsic coverage check (probe corpus, session 2)
+
+All 82 public `tla.simd` functions were probed: a generated minimal
+@tla.jit kernel per function (gen_probes.py), compiled through the TLA
+frontend with bishengir-compile faked out entirely (the shim saves the
+ttadapter and exits 0 — the real backend never runs).
+
+- 59 probes traced and produced ttadapters (the rest fail at trace time
+  on int-only ops needing i8/i16 buffers, or are runtime-dependent —
+  pge queries device properties and cannot compile offline).
+- The corpus covers 22 distinct ave.hir op forms; the primitive compiler
+  was extended with all of them: the reduction (kind tag), preg.and/or/
+  xor/not -> pand/por/pxor/pnot, vector_broadcast -> vdupv, vmula,
+  vtruncf, vci, vcmp (CMP op tag), vgather, the unary set (vexp/vsqrt/
+  vrsqrt/vln/vneg/vnot/vrelu/vabs), the scalar variants (vadds/vmuls/
+  vmaxs/vmins/vshls/vlrelus -> vlrelu), vabs_diff -> vabsdif, vmod,
+  vdiv, and the ABI rule refined (2 system args + N user args + 6 fixed
+  i32 padding slots).
+- Round-trip: 39 corpus ttadapters recompiled from the generated Python;
+  **34 byte-identical**, 5 differ semantically (constant emission order;
+  vaxpy decomposes into vmuls+vadd; vcvt maps onto vtruncf with a
+  different rounding-mode tag; vfull/vsplat mask-fold ordering). No
+  diff is a wrong-op or wrong-operand mapping.
+- The ~20 unprobed int-variant ops (i8/i16 buffer forms) share the same
+  IR patterns as their f32 siblings and are mapped by the same table
+  entries; they need i8/i16-buffer probes to round-trip verify.

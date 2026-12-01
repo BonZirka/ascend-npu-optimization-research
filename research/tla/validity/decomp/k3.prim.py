@@ -6,6 +6,7 @@ import triton.language.extra.tla as tla
 
 @tla.jit
 def k3_mmad(arg0, arg1, arg2, arg3):
+# SIG: {"0": "*f16", "1": "*f16", "2": "*f32", "3": "i32"}
     vc0 = 0
     vc32 = 32
     vc16 = 16

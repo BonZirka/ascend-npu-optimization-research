@@ -42,6 +42,12 @@ def main():
     results = {}
     for name, fn in fns:
         sig = {f"arg{i}": "*fp32" for i in range(4)}
+        if name in ("kernel", "k1_roundtrip"):
+            # the 12-arg ABI form the lifter emits
+            sig = {"arg0": "*i8", "arg1": "*i8", "arg2": "*fp32",
+                   "arg3": "*fp32", "arg4": "*fp32", "arg5": "*fp32",
+                   "arg6": "i32", "arg7": "i32", "arg8": "i32",
+                   "arg9": "i32", "arg10": "i32", "arg11": "i32"}
         if name == "k3_mmad":
             sig = {"arg0": "*fp16", "arg1": "*fp16",
                    "arg2": "*fp32", "arg3": "i32"}

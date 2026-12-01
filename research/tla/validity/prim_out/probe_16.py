@@ -1,0 +1,17 @@
+"""Auto-generated from ttadapter MLIR (ttadapter_to_tla.py)."""
+import triton
+import triton.language as tl
+import triton.language.extra.tla as tla
+
+
+@tla.jit
+def probe_vci(arg0):
+# SIG: {"arg0": "*fp32"}
+    vc0 = 0
+    vc0_i32 = 0
+    with tla.scope.simd():
+        valloc = tla.alloc_buffer([64], tl.float32, space="ub")
+        v0 = tla.simd.vci(vc0_i32)
+        v1 = None  # was ave.hir.pge <ALL>
+        tla.simd.vsts(valloc, [vc0], v0, mask=v1)
+

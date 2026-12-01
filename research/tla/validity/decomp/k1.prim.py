@@ -6,6 +6,7 @@ import triton.language.extra.tla as tla
 
 @tla.jit
 def k1_vadd(arg0, arg1, arg2, arg3):
+# SIG: {"0": "*f32", "1": "*f32", "2": "*f32", "3": "*f32"}
     vc0 = 0
     with tla.scope.simd():
         vreinterpret_cast = tla.view(arg0, shape=[64], strides=[1], offsets=[vc0])

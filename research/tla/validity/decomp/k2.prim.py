@@ -6,6 +6,7 @@ import triton.language.extra.tla as tla
 
 @tla.jit
 def k2_scale(arg0, arg1, arg2, arg3):
+# SIG: {"0": "*f32", "1": "*f32", "2": "*f32", "3": "*f32"}
     vc0 = 0
     vcst = 2.0
     with tla.scope.simd():

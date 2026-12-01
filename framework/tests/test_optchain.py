@@ -517,3 +517,70 @@ class SyncGateTest(unittest.TestCase):
             "set_pipe = 3 : i64, wait_pipe = 4 : i64}> : () -> ()\n", "")
         self.assertEqual(optchain.sync_gate(base, cand)["verdict"], "removed")
 
+class SyncGateCouplingTest(unittest.TestCase):
+    def test_coupled_barrier_removal_allowed(self):
+        base = (
+            "  hivm.hir.vbrc ins(%cst : f32) outs(%b : memref<512xf32, cbuf>)\n"
+            "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+            "  hivm.hir.nd2nz ins(%g) outs(%b2)\n"
+        )
+        cand = "  hivm.hir.nd2nz ins(%g) outs(%b2)\n"
+        v = optchain.sync_gate(base, cand)
+        self.assertEqual(v["verdict"], "coupled")
+        self.assertEqual(v["removed"], [])
+        self.assertEqual(v["coupled"][0]["guarded_ops"], ["vbrc"])
+
+    def test_naked_barrier_removal_rejected(self):
+        base = (
+            "  hivm.hir.vbrc ins(%cst : f32) outs(%b : memref<512xf32, cbuf>)\n"
+            "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+        )
+        cand = "  hivm.hir.vbrc ins(%cst : f32) outs(%b : memref<512xf32, cbuf>)\n"
+        v = optchain.sync_gate(base, cand)
+        self.assertEqual(v["verdict"], "removed")
+
+    def test_coupled_flag_pair_removal(self):
+        base = (
+            "  hivm.hir.set_flag[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]\n"
+            "  hivm.hir.wait_flag[<PIPE_MTE1>, <PIPE_MTE2>, %22]\n"
+            "  hivm.hir.vbrc ins(%cst : f32) outs(%b : memref<512xf32, cbuf>)\n"
+            "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+        )
+        cand = "  hivm.hir.nd2nz ins(%g) outs(%b2)\n"
+        v = optchain.sync_gate(base, cand)
+        self.assertEqual(v["verdict"], "coupled")
+
+    def test_stall_wins_over_coupling(self):
+        base = (
+            "  hivm.hir.vbrc ins(%cst) outs(%b)\n"
+            "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+            "  hivm.hir.sync_block_set[<CUBE>, <PIPE_MTE1>, <PIPE_MTE3>] flag = 1\n"
+        )
+        cand = "  hivm.hir.sync_block_wait[<CUBE>, <PIPE_MTE1>, <PIPE_MTE3>] flag = 1\n"
+        self.assertEqual(optchain.sync_gate(base, cand)["verdict"], "stall")
+
+    def test_partial_coupling_still_rejected(self):
+        base = (
+            "  hivm.hir.vbrc ins(%cst) outs(%b)\n"
+            "  hivm.hir.pipe_barrier[<PIPE_MTE2>]\n"
+        )
+        cand = (
+            "  hivm.hir.vbrc ins(%cst) outs(%b)\n"
+            "  hivm.hir.vbrc ins(%cst) outs(%b2)\n"
+        )
+        v = optchain.sync_gate(base, cand)
+        self.assertEqual(v["verdict"], "removed")
+
+    def test_ssa_rename_no_false_positive(self):
+        base = (
+            "  hivm.hir.set_flag[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]\n"
+            "  hivm.hir.wait_flag[<PIPE_MTE1>, <PIPE_MTE2>, %22]\n"
+            "  hivm.hir.vbrc ins(%cst) outs(%b)\n"
+        )
+        cand = (
+            "  hivm.hir.set_flag[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]\n"
+            "  hivm.hir.wait_flag[<PIPE_MTE1>, <PIPE_MTE2>, %54]\n"
+            "  hivm.hir.vbrc ins(%cst) outs(%b)\n"
+        )
+        v = optchain.sync_gate(base, cand)
+        self.assertEqual(v["verdict"], "hold")

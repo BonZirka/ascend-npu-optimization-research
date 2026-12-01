@@ -951,31 +951,65 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
     was derived from, across both sync spellings (the hivm.hir forms used
     before lowering and the hivm.intr.* forms after it):
 
-    - verdict "removed": the candidate lost sync operations the base had
-      (device-unsafe: race risks; blocks the device-clearance condition);
     - verdict "stall": the candidate increased orphaned-wait potential
       (a WAIT whose SET counterpart is gone spins forever — the edit must
       be fixed or retracted);
+    - verdict "removed": the candidate lost sync operations that still have
+      their guarded device op (naked removal — race risks; the edit must
+      be fixed or retracted);
+    - verdict "coupled": the candidate lost sync operations whose guarded
+      device op was eliminated by the same edit ("sync dies with its op" —
+      allowed, annotated for device validation of the replacement dataflow);
     - verdict "hold": the sync structure is preserved or strengthened.
 
     The per-key multiset comparison is delta-only: keys that the GENUINE
     pipeline itself keeps unbalanced (e.g. one SET consumed by several
     loop-carried WAITs) are judged by the candidate-vs-base delta, not by
     absolute balance, so genuine pipeline forms do not false-positive.
+
+    Guarded-op coupling (anti-false-positive): a hir sync op guards the
+    nearest device op (a hivm.hir.<m> line that is not itself a sync op) —
+    pipe_barrier and sync_block_set order the preceding op, set_flag,
+    wait_flag and sync_block_wait guard the following op.  A removed sync
+    key counts as coupled iff EVERY removed occurrence's guarded op lost
+    instances in the candidate; keys with no discoverable guard stay
+    conservative (naked).
     """
     from collections import Counter, defaultdict
 
-    def profile(text: str) -> Counter:
+    hir_sync = {"sync_block_set", "sync_block_wait", "pipe_barrier",
+                "set_flag", "wait_flag"}
+
+    def _norm(bracket: str) -> str:
+        # SSA event ids (%22, %54, ...) are renamed by restructuring; key on
+        # the shape, not the name.
+        return re.sub(r"%\d+", "%", bracket)
+
+    def scan(text: str, occ: list | None = None) -> Counter:
+        """Sync-op profile; optionally append (lineno, key|None, guard|None)."""
         c: Counter = Counter()
-        for ln in text.splitlines():
+        for ln_no, ln in enumerate(text.splitlines(), 1):
             m = re.search(r"hivm\.hir\.(sync_block_set|sync_block_wait)\s*(\[[^\]]*\])", ln)
             if m:
                 flag = re.search(r"flag = (\d+)", ln)
-                c[("hir", m.group(1), m.group(2), flag.group(1) if flag else "")] += 1
+                key = ("hir", m.group(1), m.group(2), flag.group(1) if flag else "")
+                c[key] += 1
+                if occ is not None:
+                    occ.append((ln_no, key, None))
                 continue
             m = re.search(r"hivm\.hir\.pipe_barrier\s*(\[[^\]]*\])", ln)
             if m:
-                c[("hir", "pipe_barrier", m.group(1), "")] += 1
+                key = ("hir", "pipe_barrier", m.group(1), "")
+                c[key] += 1
+                if occ is not None:
+                    occ.append((ln_no, key, None))
+                continue
+            m = re.search(r"hivm\.hir\.(set_flag|wait_flag)\s*(\[[^\]]*\])", ln)
+            if m:
+                key = ("hir", m.group(1), _norm(m.group(2)), "")
+                c[key] += 1
+                if occ is not None:
+                    occ.append((ln_no, key, None))
                 continue
             m = re.search(r'"hivm\.intr\.[^"]+"\(\) <\{([^}]*)\}>', ln)
             if m:
@@ -989,24 +1023,35 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
                     sid = re.search(r"sync_id = (\d+)", body)
                     pipe = re.search(r"pipe = (\d+)", body)
                     if eid and sp and wp:
-                        c[("ev", kind, eid.group(1), sp.group(1), wp.group(1))] += 1
+                        key = ("ev", kind, eid.group(1), sp.group(1), wp.group(1))
                     elif sid and pipe:
-                        c[("intra", kind, sid.group(1), pipe.group(1))] += 1
+                        key = ("intra", kind, sid.group(1), pipe.group(1))
                     else:
-                        c[("ev?", kind, body[:48])] += 1
-                elif kind == "BARRIER":
+                        key = ("ev?", kind, body[:48])
+                    c[key] += 1
+                    if occ is not None:
+                        occ.append((ln_no, key, None))
+                    continue
+                if kind == "BARRIER":
                     pipe = re.search(r"pipe = (\d+)", body)
-                    c[("barrier", pipe.group(1) if pipe else body[:40])] += 1
+                    key = ("barrier", pipe.group(1) if pipe else body[:40])
+                    c[key] += 1
+                    if occ is not None:
+                        occ.append((ln_no, key, None))
+                    continue
+            d = re.search(r"hivm\.hir\.(\w+)", ln)
+            if d and d.group(1) not in hir_sync and occ is not None:
+                occ.append((ln_no, None, d.group(1)))
         return c
 
-    base = profile(base_text)
-    cand = profile(candidate_text)
+    occ: list = []
+    base = scan(base_text, occ)
+    cand = scan(candidate_text)
 
     removed = []
     for key in sorted(base, key=str):
         if cand.get(key, 0) < base[key]:
-            removed.append({"key": str(key), "base": base[key],
-                            "candidate": cand.get(key, 0)})
+            removed.append(key)
 
     # orphaned-wait potential per pairing group (everything but the kind)
     def group_counts(counter):
@@ -1029,9 +1074,44 @@ def sync_gate(base_text: str, candidate_text: str) -> dict:
             orphans.append({"group": str(gkey), "base_wait_minus_set": wb - sb,
                             "candidate_wait_minus_set": wc - sc})
 
+    def guarded_map(occurrences) -> defaultdict:
+        """Per sync-op occurrence: the guarded device op (nearest preceding
+        device op for pipe_barrier/sync_block_set, nearest following for
+        set_flag/wait_flag/sync_block_wait)."""
+        dev = [(ln, m) for ln, k, m in occurrences if m is not None]
+        gm: defaultdict = defaultdict(list)
+        for ln, k in ((ln, k) for ln, k, m in occurrences if k is not None):
+            if k[1] in ("pipe_barrier", "sync_block_set"):
+                prev = [m for dln, m in dev if dln < ln]
+                gm[k].append(prev[-1] if prev else None)
+            else:
+                nxt = [m for dln, m in dev if dln > ln]
+                gm[k].append(nxt[0] if nxt else None)
+        return gm
+
     verdict = "hold"
+    naked: list = []
+    coupled: list = []
     if orphans:
         verdict = "stall"
+        naked = [{"key": str(key), "base": base[key], "candidate": cand.get(key, 0)}
+                 for key in removed]
     elif removed:
-        verdict = "removed"
-    return {"verdict": verdict, "removed": removed[:8], "orphans": orphans[:8]}
+        gm = guarded_map(occ)
+        dev_base = Counter(m for _, _, m in occ if m is not None)
+        dev_cand = Counter(m for m in re.findall(r"hivm\.hir\.(\w+)", candidate_text)
+                           if m not in hir_sync)
+        for key in removed:
+            entry = {"key": str(key), "base": base[key], "candidate": cand.get(key, 0)}
+            guards = [g for g in gm.get(key, []) if g]
+            if guards and all(dev_cand.get(g, 0) < dev_base.get(g, 0) for g in guards):
+                entry["guarded_ops"] = sorted(set(guards))
+                coupled.append(entry)
+            else:
+                naked.append(entry)
+        if naked:
+            verdict = "removed"
+        else:
+            verdict = "coupled"
+    return {"verdict": verdict, "removed": naked[:8], "coupled": coupled[:8],
+            "orphans": orphans[:8]}

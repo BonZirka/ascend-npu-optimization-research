@@ -1343,6 +1343,10 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
                         error = ("SYNCHRONIZATION GATE: the edit removed synchronization "
                                  "operations (" + str(sg["removed"][:2]) + ") — restore them "
                                  "or withdraw; removals break device clearance")
+                    elif sg["verdict"] == "coupled":
+                        error += ("; sync gate coupled-removal allowed (guarded ops also "
+                                  "removed: " + str(sg["coupled"][:1]) + ") — validate the "
+                                  "replacement dataflow on device")
                     else:
                         error += "; sync gate hold"
                 if bench_check is not None:

@@ -60,6 +60,32 @@ class Lifter:
             args = ", ".join(a for a in (dims.strip(), syms.strip()) if a)
             self.maps[m.group(1)] = (args, expr.strip())
 
+    def _deref_subview(self, tok, inner=None):
+        """Return a subscripted buffer access for a subview result.
+
+        The TLA vlds/vsts accept ``buf[i0, i1, ...]`` ranges; a subview
+        consumed only by loads/stores can be inlined, which avoids the
+        pitch-preserving view/reshape expressibility gap entirely.
+        ``inner`` is the op's own index (or None)."""
+        if not hasattr(self, "subviews") or tok not in self.subviews:
+            return None
+        src, offs = self.subviews[tok]
+        if isinstance(inner, str):
+            inner = ([] if inner.strip() in ("", "[]")
+                     else [inner.strip().strip("[]")])
+        inner = [x for x in (inner or []) if x]
+        if inner is None:
+            idx = offs
+        elif len(offs) >= 1 and len(inner) == 1:
+            last = offs[-1]
+            last = (f"{last} + {inner[0]}" if last != "0" else inner[0])
+            idx = offs[:-1] + [last]
+        else:
+            idx = offs + list(inner)
+        if any(("(" in o or "+" in o) for o in idx) or True:
+            pass
+        return f"{src}[{', '.join(idx)}]"
+
     # ---------------- helpers ----------------
     @staticmethod
     def _strip_types(rest):
@@ -100,6 +126,32 @@ class Lifter:
     def fresh_tmp(self):
         self._tmp_n = getattr(self, "_tmp_n", 0) + 1
         return f"vtmp{self._tmp_n}"
+
+    def _scan_subview_consumers(self, lines):
+        """Collect the subview result vars consumed by vlds/vsts-family ops.
+
+        The outlined-VF bodies are scanned separately: their raw SSA names
+        are recorded and re-prefixed at each inline site."""
+        self.safe_subviews = set()
+        self.vf_safe_raw = set()
+
+        def scan(lines, raw=False):
+            for ln in lines:
+                st = ln.strip()
+                m = re.match(r"(?:%[\w.-]+\s*=\s*)?"
+                             r"(ave\.hir\.(?:vload|masked_store)|"
+                             r"memref\.(?:load|store))\s*<?[^\s%]*>?\s*"
+                             r"%([\w.-]+)\[", st)
+                if m:
+                    if raw:
+                        self.vf_safe_raw.add(m.group(2))
+                    else:
+                        self.safe_subviews.add(var("%" + m.group(2)))
+
+        scan(lines)
+        for fname, (sig, body) in self.funcs.items():
+            if "outlined_vf" in fname:
+                scan(body, raw=True)
 
     def _scan_alloca_inits(self, lines):
         """Pre-scan: each 1-element alloca's initial value = its first store."""
@@ -301,16 +353,26 @@ class Lifter:
             body = re.sub(r"\s*:.*$", "", re.sub(r"^ave\.hir\.vload\s*", "", rest))
             body = re.sub(r"^<[^>]*>\s*", "", body.strip()).strip()
             base, idx = self._ptr_index(body.strip())
+            basev = var(base) if base.startswith("%") else base
+            deref = self._deref_subview(basev, idx or None)
+            if deref:
+                return f"{ind}{dstv} = tla.simd.vlds({deref})  # subview inlined"
             return f"{ind}{dstv} = tla.simd.vlds({base}, {idx or 'None'})"
         if op == "ave.hir.masked_store":
             self.handled[op] += 1
             body = re.sub(r"^\s*<[^>]*>\s*", "", rest)
+            body = re.sub(r"\{[^{}]*\}", "", body)
             body = re.sub(r"\s*:.*$", "", body)
             toks = [t.strip() for t in re.split(r",(?=\s*%)", body)]
             if len(toks) < 3:
                 return self.gap(op, line, ind)
             base, idx = self._ptr_index(toks[0])
             # the IR order: (ptr, mask:vector<i1>, value:vector<f32>)
+            basev = var(base) if base.startswith("%") else base
+            deref = self._deref_subview(basev, idx or None)
+            if deref:
+                return (f"{ind}tla.simd.vsts({deref}, {var(toks[2])}, "
+                        f"mask={var(toks[1])})  # subview inlined")
             return (f"{ind}tla.simd.vsts({base}, {idx or 'None'}, {var(toks[2])}, "
                     f"mask={var(toks[1])})")
         if op == "ave.hir.store_with_stride":
@@ -554,12 +616,20 @@ class Lifter:
                 tmp = self.fresh_tmp()
                 st = ("" if all(x == "1" for x in strides)
                       else f", strides=[{', '.join(strides)}]")
+                if not hasattr(self, "subviews"):
+                    self.subviews = {}
+                # the rank-dropped tile keeps its (src, offsets) so the
+                # consuming vlds/vsts can inline it as a buffer subscript
+                self.subviews[dstv] = (srcv, list(offs))
+                if dstv in getattr(self, "safe_subviews", ()):
+                    return (f"{ind}pass  # {dstv} inlined into the "
+                            f"memory ops (was {op})")
                 return (f"{ind}{tmp} = tla.subview({srcv}, "
                         f"offsets=[{', '.join(offs)}], "
                         f"sizes=[{', '.join(sizes)}]{st})\n"
                         f"{ind}{dstv} = tla.reshape({tmp}, "
                         f"shape=[{', '.join(to_dims)}])  "
-                        f"# was {op} (rank drop)")
+                        f"# was {op} (rank drop; consumers inlined)")
             while len(offs) < n:
                 offs.append("0")
             while len(sizes) < n:
@@ -568,6 +638,9 @@ class Lifter:
                 strides.append("1")
             st = ("" if all(x == "1" for x in strides)
                   else f", strides=[{', '.join(strides)}]")
+            if not hasattr(self, "subviews"):
+                self.subviews = {}
+            self.subviews[dstv] = (srcv, list(offs))
             return (f"{ind}{dstv} = tla.subview({srcv}, "
                     f"offsets=[{', '.join(offs)}], "
                     f"sizes=[{', '.join(sizes)}]{st})")
@@ -637,6 +710,8 @@ class Lifter:
                     depth = 0
                     self._vf_n = getattr(self, "_vf_n", 0) + 1
                     pfx = f"vf{self._vf_n}_"
+                    for r in getattr(self, "vf_safe_raw", ()):
+                        self.safe_subviews.add(var("%" + pfx + r))
                     for raw in self.funcs[callee][1]:
                         line2 = raw.rstrip()
                         s2 = line2.strip()
@@ -758,6 +833,7 @@ def main():
         if_stack = []
         scope_stack = []
         lf._scan_alloca_inits(funcs[name][1])
+        lf._scan_subview_consumers(funcs[name][1])
         for raw in funcs[name][1]:
             line = raw.rstrip()
             if not line.strip():

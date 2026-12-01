@@ -260,7 +260,6 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
             tla.sync.wait_flag(tla.sync.PIPE.S, tla.sync.PIPE.S, 0)  # was hivm.hir.sync_block_wait
             tla.sync.barrier(tla.sync.PIPE.PIPE_ALL)  # was hivm.hir.pipe_barrier
             pass  # early return elided (triton constraint)
-
     # ===== SIMD side (lifted from @n6_pd1972_combination_kernel_mix_aiv) =====
     with tla.scope.simd():
             vc5376_i64 = 5376
@@ -387,9 +386,8 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                     vvf1_subview = tla.subview(v54, offsets=[vvf1_arg1, 0], sizes=[1, 32])
                                     vvf1_2 = None  # was ave.hir.pge <VL32> over 64 lanes
                                     pass  # annotation.mark
-                                    vtmp2 = tla.subview(vvf1_subview, offsets=[0, 0], sizes=[1, 32])
-                                    vvf1_subview_0 = tla.reshape(vtmp2, shape=[32])  # was memref.subview (rank drop)
-                                    tla.simd.vsts(vvf1_subview_0, [vvf1_c0], vvf1_1, mask=vvf1_2)
+                                    pass  # vvf1_subview_0 inlined into the memory ops (was memref.subview)
+                                    tla.simd.vsts(vvf1_subview[0, vvf1_c0], vvf1_1, mask=vvf1_2)  # subview inlined
                                 pass  # early return elided (triton constraint)
                             tla.sync.set_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.set_flag
                             tla.sync.wait_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.wait_flag
@@ -399,7 +397,7 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                         tla.sync.set_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.set_flag
                         v69 = tla.alloc_buffer([4, 17, 8, 1], tl.float32, space="ub")  # pointer_cast(vc1056_i64; offset-view approximated)
                         vtmp3 = tla.subview(v69, offsets=[0, 0, 0, 0], sizes=[4, 8, 8, 1])
-                        vsubview_8 = tla.reshape(vtmp3, shape=[4, 8, 8])  # was memref.subview (rank drop)
+                        vsubview_8 = tla.reshape(vtmp3, shape=[4, 8, 8])  # was memref.subview (rank drop; consumers inlined)
                         tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE3, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                         tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                         with tla.scope.simd():  # inline vf_0
@@ -411,16 +409,14 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                 vvf2_subview = tla.subview(vsubview_8, offsets=[0, vvf2_arg3, 0], sizes=[4, 1, 8])
                                 vvf2_subview_0 = tla.subview(v54, offsets=[vvf2_arg3, 0], sizes=[1, 32])
                                 vvf2_0 = None  # was ave.hir.pge <VL32> over 64 lanes
-                                vtmp4 = tla.subview(vvf2_subview_0, offsets=[0, 0], sizes=[1, 32])
-                                vvf2_subview_1 = tla.reshape(vtmp4, shape=[32])  # was memref.subview (rank drop)
-                                vvf2_res = tla.simd.vlds(v_NORM___vf2_subview_1__vf2_c0_, None)
+                                pass  # vvf2_subview_1 inlined into the memory ops (was memref.subview)
+                                vvf2_res = tla.simd.vlds(vvf2_subview_0[0, vvf2_c0])  # subview inlined
                                 # LIFT-GAP[ave.hir.scalar_broadcast]: %vf2_1 = ave.hir.scalar_broadcast v24 : f32 -> vector<64xf32>
                                 vvf2_2 = None  # was ave.hir.pge <ALL> over 64 lanes
                                 vvf2_3 = tla.simd.vmul(vvf2_res, vvf2_1, mask=vvf2_2)
                                 vvf2_4 = vvf2_0  # was builtin.unrealized_conversion_cast
                                 pass  # annotation.mark
-                                vtmp5 = tla.subview(vvf2_subview, offsets=[0, 0, 0], sizes=[4, 1, 8])
-                                vvf2_subview_2 = tla.reshape(vtmp5, shape=[4, 8])  # was memref.subview (rank drop)
+                                pass  # vvf2_subview_2 inlined into the memory ops (was memref.subview)
                                 vvf2_5 = None  # was ave.hir.pge <VL32> over 64 lanes
                                 tla.simd.vsstb(vvf2_5, vvf2_subview_2__vf2_c0, vvf2_c0_, mask=vvf2_c136)
                             pass  # early return elided (triton constraint)
@@ -469,9 +465,8 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                     vvf3_subview = tla.subview(v79, offsets=[vvf3_arg1, 0], sizes=[1, 32])
                                     vvf3_2 = None  # was ave.hir.pge <VL32> over 64 lanes
                                     pass  # annotation.mark
-                                    vtmp6 = tla.subview(vvf3_subview, offsets=[0, 0], sizes=[1, 32])
-                                    vvf3_subview_0 = tla.reshape(vtmp6, shape=[32])  # was memref.subview (rank drop)
-                                    tla.simd.vsts(vvf3_subview_0, [vvf3_c0], vvf3_1, mask=vvf3_2)
+                                    pass  # vvf3_subview_0 inlined into the memory ops (was memref.subview)
+                                    tla.simd.vsts(vvf3_subview[0, vvf3_c0], vvf3_1, mask=vvf3_2)  # subview inlined
                                 pass  # early return elided (triton constraint)
                             tla.sync.set_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.set_flag
                             tla.sync.wait_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.wait_flag
@@ -481,7 +476,7 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                         tla.sync.set_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.set_flag
                         v85 = tla.alloc_buffer([4, 17, 8, 1], tl.float32, space="ub")  # pointer_cast(vc1056_i64; offset-view approximated)
                         vtmp7 = tla.subview(v85, offsets=[0, 0, 0, 0], sizes=[4, 8, 8, 1])
-                        vsubview_14 = tla.reshape(vtmp7, shape=[4, 8, 8])  # was memref.subview (rank drop)
+                        vsubview_14 = tla.reshape(vtmp7, shape=[4, 8, 8])  # was memref.subview (rank drop; consumers inlined)
                         tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE3, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                         tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                         with tla.scope.simd():  # inline vf_0
@@ -493,16 +488,14 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                 vvf4_subview = tla.subview(vsubview_14, offsets=[0, vvf4_arg3, 0], sizes=[4, 1, 8])
                                 vvf4_subview_0 = tla.subview(v79, offsets=[vvf4_arg3, 0], sizes=[1, 32])
                                 vvf4_0 = None  # was ave.hir.pge <VL32> over 64 lanes
-                                vtmp8 = tla.subview(vvf4_subview_0, offsets=[0, 0], sizes=[1, 32])
-                                vvf4_subview_1 = tla.reshape(vtmp8, shape=[32])  # was memref.subview (rank drop)
-                                vvf4_res = tla.simd.vlds(v_NORM___vf4_subview_1__vf4_c0_, None)
+                                pass  # vvf4_subview_1 inlined into the memory ops (was memref.subview)
+                                vvf4_res = tla.simd.vlds(vvf4_subview_0[0, vvf4_c0])  # subview inlined
                                 # LIFT-GAP[ave.hir.scalar_broadcast]: %vf4_1 = ave.hir.scalar_broadcast v24 : f32 -> vector<64xf32>
                                 vvf4_2 = None  # was ave.hir.pge <ALL> over 64 lanes
                                 vvf4_3 = tla.simd.vmul(vvf4_res, vvf4_1, mask=vvf4_2)
                                 vvf4_4 = vvf4_0  # was builtin.unrealized_conversion_cast
                                 pass  # annotation.mark
-                                vtmp9 = tla.subview(vvf4_subview, offsets=[0, 0, 0], sizes=[4, 1, 8])
-                                vvf4_subview_2 = tla.reshape(vtmp9, shape=[4, 8])  # was memref.subview (rank drop)
+                                pass  # vvf4_subview_2 inlined into the memory ops (was memref.subview)
                                 vvf4_5 = None  # was ave.hir.pge <VL32> over 64 lanes
                                 tla.simd.vsstb(vvf4_5, vvf4_subview_2__vf4_c0, vvf4_c0_, mask=vvf4_c136)
                             pass  # early return elided (triton constraint)
@@ -564,9 +557,8 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                         vvf5_subview = tla.subview(v122, offsets=[vvf5_arg1, 0], sizes=[1, 32])
                                         vvf5_2 = None  # was ave.hir.pge <VL32> over 64 lanes
                                         pass  # annotation.mark
-                                        vtmp10 = tla.subview(vvf5_subview, offsets=[0, 0], sizes=[1, 32])
-                                        vvf5_subview_0 = tla.reshape(vtmp10, shape=[32])  # was memref.subview (rank drop)
-                                        tla.simd.vsts(vvf5_subview_0, [vvf5_c0], vvf5_1, mask=vvf5_2)
+                                        pass  # vvf5_subview_0 inlined into the memory ops (was memref.subview)
+                                        tla.simd.vsts(vvf5_subview[0, vvf5_c0], vvf5_1, mask=vvf5_2)  # subview inlined
                                     pass  # early return elided (triton constraint)
                                 tla.sync.set_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.set_flag
                                 tla.sync.wait_flag(tla.sync.PIPE.PIPE_V, tla.sync.PIPE.PIPE_MTE2, 0)  # was hivm.hir.wait_flag
@@ -576,7 +568,7 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                             tla.sync.set_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.set_flag
                             v138 = tla.alloc_buffer([4, 17, 8, 1], tl.float32, space="ub")  # pointer_cast(vc1056_i64; offset-view approximated)
                             vtmp11 = tla.subview(v138, offsets=[0, 0, 0, 0], sizes=[4, 8, 8, 1])
-                            vsubview_24 = tla.reshape(vtmp11, shape=[4, 8, 8])  # was memref.subview (rank drop)
+                            vsubview_24 = tla.reshape(vtmp11, shape=[4, 8, 8])  # was memref.subview (rank drop; consumers inlined)
                             tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE3, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                             tla.sync.wait_flag(tla.sync.PIPE.PIPE_MTE2, tla.sync.PIPE.PIPE_V, 0)  # was hivm.hir.wait_flag
                             with tla.scope.simd():  # inline vf_0
@@ -588,16 +580,14 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                     vvf6_subview = tla.subview(vsubview_24, offsets=[0, vvf6_arg3, 0], sizes=[4, 1, 8])
                                     vvf6_subview_0 = tla.subview(v122, offsets=[vvf6_arg3, 0], sizes=[1, 32])
                                     vvf6_0 = None  # was ave.hir.pge <VL32> over 64 lanes
-                                    vtmp12 = tla.subview(vvf6_subview_0, offsets=[0, 0], sizes=[1, 32])
-                                    vvf6_subview_1 = tla.reshape(vtmp12, shape=[32])  # was memref.subview (rank drop)
-                                    vvf6_res = tla.simd.vlds(v_NORM___vf6_subview_1__vf6_c0_, None)
+                                    pass  # vvf6_subview_1 inlined into the memory ops (was memref.subview)
+                                    vvf6_res = tla.simd.vlds(vvf6_subview_0[0, vvf6_c0])  # subview inlined
                                     # LIFT-GAP[ave.hir.scalar_broadcast]: %vf6_1 = ave.hir.scalar_broadcast v24 : f32 -> vector<64xf32>
                                     vvf6_2 = None  # was ave.hir.pge <ALL> over 64 lanes
                                     vvf6_3 = tla.simd.vmul(vvf6_res, vvf6_1, mask=vvf6_2)
                                     vvf6_4 = vvf6_0  # was builtin.unrealized_conversion_cast
                                     pass  # annotation.mark
-                                    vtmp13 = tla.subview(vvf6_subview, offsets=[0, 0, 0], sizes=[4, 1, 8])
-                                    vvf6_subview_2 = tla.reshape(vtmp13, shape=[4, 8])  # was memref.subview (rank drop)
+                                    pass  # vvf6_subview_2 inlined into the memory ops (was memref.subview)
                                     vvf6_5 = None  # was ave.hir.pge <VL32> over 64 lanes
                                     tla.simd.vsstb(vvf6_5, vvf6_subview_2__vf6_c0, vvf6_c0_, mask=vvf6_c136)
                                 pass  # early return elided (triton constraint)
@@ -661,9 +651,8 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                 vvf7_subview = tla.subview(v110, offsets=[vvf7_arg1, 0], sizes=[1, 16])
                                 vvf7_2 = None  # was ave.hir.pge <VL16> over 64 lanes
                                 pass  # annotation.mark
-                                vtmp14 = tla.subview(vvf7_subview, offsets=[0, 0], sizes=[1, 16])
-                                vvf7_subview_0 = tla.reshape(vtmp14, shape=[16])  # was memref.subview (rank drop)
-                                tla.simd.vsts(vvf7_subview_0, [vvf7_c0], vvf7_1, mask=vvf7_2)
+                                pass  # vvf7_subview_0 inlined into the memory ops (was memref.subview)
+                                tla.simd.vsts(vvf7_subview[0, vvf7_c0], vvf7_1, mask=vvf7_2)  # subview inlined
                             pass  # early return elided (triton constraint)
                         vsubview_19 = tla.subview(v110, offsets=[0, 0], sizes=[8, 16])
                         tla.sync.wait_flag(tla.sync.PIPE.S, tla.sync.PIPE.S, 0)  # was hivm.hir.sync_block_wait
@@ -681,9 +670,8 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                 vvf8_subview = tla.subview(v111, offsets=[vvf8_arg2], sizes=[1])
                                 vvf8_subview_0 = tla.subview(v110, offsets=[vvf8_arg2, 0], sizes=[1, 16])
                                 vvf8_2 = None  # was ave.hir.pge <VL16> over 64 lanes
-                                vtmp15 = tla.subview(vvf8_subview_0, offsets=[0, 0], sizes=[1, 16])
-                                vvf8_subview_1 = tla.reshape(vtmp15, shape=[16])  # was memref.subview (rank drop)
-                                vvf8_res = tla.simd.vlds(v_NORM___vf8_subview_1__vf8_c0_, None)
+                                pass  # vvf8_subview_1 inlined into the memory ops (was memref.subview)
+                                vvf8_res = tla.simd.vlds(vvf8_subview_0[0, vvf8_c0])  # subview inlined
                                 vvf8_3 = tla.simd.vsel(vvf8_2, vvf8_res, vvf8_1)
                                 vvf8_4 = None  # was ave.hir.pge <ALL> over 64 lanes
                                 vvf8_5 = tla.simd.vadd(vvf8_3, vvf8_1, mask=vvf8_4__reductionOp_)
@@ -692,16 +680,16 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                                 vvf8_7 = tla.simd.vreduce(v_add_, kind='sum')
                                 vvf8_8 = vvf8_7  # was builtin.unrealized_conversion_cast
                                 vvf8_9 = None  # was ave.hir.pge <ALL> over 1 lanes
-                                tla.simd.vsts(vvf8_subview_2, [], vvf8_8__ave_unaligned_ub_access____ave_unaligned_ub_access__hivm_is_continuous_, mask=vvf8_9)
+                                tla.simd.vsts(vvf8_subview[0], vvf8_8, mask=vvf8_9)  # subview inlined
                             pass  # early return elided (triton constraint)
                         v112 = tla.alloc_buffer([8], tl.float32, space="ub")  # pointer_cast(vc4288_i64; offset-view approximated)
                         with tla.scope.simd():  # inline vf_2
                             vvf9_c0 = 0
                             vvf9_0 = None  # was ave.hir.pge <VL8> over 64 lanes
                             pass  # annotation.mark
-                            vvf9_res = tla.simd.vlds(v_NORM__arg14__vf9_c0_, None)
+                            vvf9_res = tla.simd.vlds(varg14__vf9_c0_, None)
                             pass  # annotation.mark
-                            vvf9_res_0 = tla.simd.vlds(v_NORM__v111__vf9_c0_, None)
+                            vvf9_res_0 = tla.simd.vlds(vv111__vf9_c0_, None)
                             pass  # annotation.mark
                             vvf9_1 = tla.simd.vadd(vvf9_res, vvf9_res_0, mask=vvf9_0)
                             pass  # annotation.mark
@@ -741,9 +729,9 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7,
                         vvf11_c0 = 0
                         vvf11_0 = None  # was ave.hir.pge <VL8> over 64 lanes
                         pass  # annotation.mark
-                        vvf11_res = tla.simd.vlds(v_NORM__v26__vf11_c0_, None)
+                        vvf11_res = tla.simd.vlds(vv26__vf11_c0_, None)
                         pass  # annotation.mark
-                        vvf11_res_0 = tla.simd.vlds(v_NORM__v14__vf11_c0_, None)
+                        vvf11_res_0 = tla.simd.vlds(vv14__vf11_c0_, None)
                         pass  # annotation.mark
                         vvf11_1 = tla.simd.vadd(vvf11_res, vvf11_res_0, mask=vvf11_0)
                         pass  # annotation.mark

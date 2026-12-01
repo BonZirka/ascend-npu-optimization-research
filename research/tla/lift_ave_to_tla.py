@@ -181,7 +181,7 @@ class Lifter:
             return f"{ind}pass  # was {op}: {rest[:60]}"
 
         # ---- hivm data movement / addressing ----
-        if op in ("hivm.hir.copy", "hivm.hir.load"):
+        if op in ("hivm.hir.copy", "hivm.hir.load", "hivm.hir.store"):
             self.handled[op] += 1
             ins, outs = self._io(rest)
             pad = re.search(r"pad_value\s*=\s*%([\w.-]+)", rest)
@@ -299,6 +299,7 @@ class Lifter:
         if op == "ave.hir.vload":
             self.handled[op] += 1
             body = re.sub(r"\s*:.*$", "", re.sub(r"^ave\.hir\.vload\s*", "", rest))
+            body = re.sub(r"^<[^>]*>\s*", "", body.strip()).strip()
             base, idx = self._ptr_index(body.strip())
             return f"{ind}{dstv} = tla.simd.vlds({base}, {idx or 'None'})"
         if op == "ave.hir.masked_store":
@@ -482,7 +483,7 @@ class Lifter:
                   "i8": "tl.int8", "f32": "tl.float32", "f16": "tl.float16",
                   "u64": "tl.uint64", "u32": "tl.uint32"}.get(
                       parts[-1].split(",")[0] if parts else "f32", "tl.float32")
-            if op in ("memref.alloca", "memref.alloc") and len(shape) == 1 \
+            if op in ("memref.alloca", "memref.alloc") and shape == ["1"] \
                     and space == "ub":
                 # the 1-element UB alloca = the scalar bookkeeping variable;
                 # the init takes the first storing value so the frontend's
@@ -746,11 +747,16 @@ def main():
     aic = next((n for n in funcs if n.endswith("_mix_aic")), None)
     aiv = next((n for n in funcs
                 if n.endswith("_mix_aiv") and "outlined" not in n), None)
+    if aiv is None and len(funcs) == 1:
+        # a single-function module (e.g. a hand-written TLA kernel's
+        # ttadapter) — lift it as the AIV half
+        aiv = next(iter(funcs))
 
     def lift_body(name):
         out = []
         for_stack = []
         if_stack = []
+        scope_stack = []
         lf._scan_alloca_inits(funcs[name][1])
         for raw in funcs[name][1]:
             line = raw.rstrip()
@@ -760,6 +766,23 @@ def main():
             depth = (len(line) - len(line.lstrip())) // 2
             py_ind = "    " * (depth + 1)
             if stripped == "}":
+                continue
+            if stripped.startswith("scope.scope"):
+                blk = {"with_idx": len(out), "py": py_ind}
+                scope_stack.append(blk)
+                out.append(f"{py_ind}with tla.scope.simd():  "
+                           f"# scope.region (core type patched on close)")
+                continue
+            if stripped.startswith("scope.return"):
+                lf.handled["scope.return"] = \
+                    lf.handled.get("scope.return", 0) + 1
+                continue
+            if stripped.startswith("}") and scope_stack and \
+                    len(py_ind) <= len(scope_stack[-1]["py"]):
+                blk = scope_stack.pop()
+                if "CUBE" in stripped:
+                    out[blk["with_idx"]] = out[blk["with_idx"]].replace(
+                        "tla.scope.simd()", "tla.scope.cube()")
                 continue
             m_for = re.match(
                 r"(?:%([\w.-]+)\s*=\s*)?scf\.for\s+%([\w.-]+)\s*=\s*"
@@ -846,13 +869,14 @@ def main():
     out.append("")
     out.append("@tla.jit")
     out.append(f"def {kname}({plist}):")
-    out.append(f"    # ===== CUBE side (lifted from @{aic}) =====")
-    out.append("    with tla.scope.cube():")
-    out.extend(lift_body(aic) if aic else ["        pass"])
-    out.append("")
-    out.append(f"    # ===== SIMD side (lifted from @{aiv}) =====")
-    out.append("    with tla.scope.simd():")
-    out.extend(lift_body(aiv) if aiv else ["        pass"])
+    if aic:
+        out.append("    # ===== CUBE side (lifted from @%s) =====" % aic)
+        out.append("    with tla.scope.cube():")
+        out.extend(lift_body(aic))
+    if aiv and aiv != aic:
+        out.append("    # ===== SIMD side (lifted from @%s) =====" % aiv)
+        out.append("    with tla.scope.simd():")
+        out.extend(lift_body(aiv))
     out.append("")
 
     dest = args.out

@@ -28,7 +28,7 @@ When publishing a revision, copy the finalized PPTX and its PDF together, update
 
 The cover uses native editable text on the deck's navy background. It is part of the main-deck count, with no visible number on the cover. Ordinary content-slide titles retain their existing typography and margins.
 
-The visible denominator counts slides before the APPENDIX divider only. The divider has no visible counter. Appendix numerators keep their physical positions and may exceed the denominator. Current examples are 28 / 28 on the last main slide and 30 / 28 on the first appendix slide. The physical PPTX/PDF contains 33 pages; finalization and package metadata still use that physical count.
+The visible denominator counts slides before the APPENDIX divider only. The divider has no visible counter. Appendix numerators keep their physical positions and may exceed the denominator. Current examples are 31 / 31 on the last main slide and 33 / 31 on the first appendix slide. The physical PPTX/PDF contains 36 pages; finalization and package metadata still use that physical count.
 
 Both `archive-slides.py` and `assemble-native-deck.py` derive the numbering denominator from the main section and report it as `numbering_total`. The builder uses the same convention. After additions or removals, refresh every existing counter and preview.
 
@@ -92,3 +92,11 @@ For a change to one native diagram, keep the current delivered PPTX as the base.
 The helper resolves the presentation's slide order rather than assuming that file numbers equal slide positions. `--slide` selects the destination; optional `--authored-slide` selects a different source position, defaulting to the destination number. It preserves every other package part byte for byte. It supports native slides with the existing layout and speaker-note relationships; resource-bearing objects need an import workflow instead. The authored content still comes from Artifact Tool.
 
 For several focused changes, run the helper sequentially, using each resulting candidate as the next base. Unchanged speaker-note content is allowed. Run the finalizer on the completed candidate, export that finalized PPTX to PDF and review the result before replacing the canonical files. Compare every unaffected package part and rendered PDF page against the base. Keep the Markdown outline and builder source aligned with the edited slides.
+
+## Source-backed approach comparison — 2026-12-02
+
+`approach-comparison.mjs` adds three native slides after the existing LPO/PRAGMA slide. Their visible source footers are backed by precise claim mappings and URLs in the speaker notes. `approach-comparison-evidence.md` records reference versions, examples and limits, and identifies the Ascend studies as proposals.
+
+`2026-12-02-approach-comparison-order.json` imports authored slides 7–9 into the delivered 33-slide base from commit `edf4dab`, preserving every base slide and its notes. The result has 36 physical slides, 31 main slides and four archived slides after the divider. All original bodies are preserved except their counters. The builder now derives slide/table requirements from authored content.
+
+For this revision, build the 36-slide authored source, assemble with that order against the recorded base, finalize the assembled candidate, export PDF and inspect the three additions. A later revision must use its own base/order recipe.

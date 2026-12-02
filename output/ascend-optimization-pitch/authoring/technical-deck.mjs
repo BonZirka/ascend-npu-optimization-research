@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
+import {addApproachComparisonSlides} from './approach-comparison.mjs';
 
 const moduleRoot=process.env.RUNTIME_NODE_MODULES;
 const skill=process.env.PRESENTATIONS_SKILL_DIR;
@@ -37,6 +38,7 @@ const REF={
  msprof:'https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html'
 };
 const source=[];
+const nativeTableSlides=[];
 function t(s,name,value,x,y,w,h,o={}){
  const sh=s.shapes.add({name,geometry:o.geometry||'textbox',position:{left:x,top:y,width:w,height:h},fill:o.bg||'none',line:o.border?{style:o.dash?'dashed':'solid',fill:o.border,width:o.stroke||1.3}:noLine});
  sh.text=value;sh.text.style={typeface:o.mono?MONO:FONT,fontSize:o.size||27,color:o.color||P.ink,bold:!!o.bold,alignment:o.center?'center':'left',verticalAlignment:o.middle?'middle':'top',wrap:o.nowrap?'none':'square',autoFit:'none',insets:o.pad??0};return sh;
@@ -56,6 +58,7 @@ function point(s,name,x,y){return s.shapes.add({name,geometry:'rect',position:{l
 function label(s,str,x,y,w,color=P.muted,size=20){t(s,str,str,x,y,w,44,{color,size});}
 function section(s,title,body,x,y,w,h=120){t(s,title,title,x,y,w,42,{size:28,bold:true,color:P.blue});t(s,title+' body',body,x,y+48,w,h,{size:26});}
 function tbl(s,values,widths,y,heights,size=24){
+ nativeTableSlides.push(deck.slides.items.length);
  const table=s.tables.add({rows:values.length,columns:widths.length,left:60,top:y,width:1480,height:heights.reduce((a,b)=>a+b,0),columnWidths:widths,values});
  table.styleOptions={headerRow:false,bandedRows:false};table.borders.assign({style:'solid',fill:P.line,width:.65});
  values.forEach((row,r)=>{table.rows[r].height=heights[r];row.forEach((v,c)=>{const cell=table.getCell(r,c);cell.fill=r===0?P.blue:(r%2===0?P.tint:P.bg);cell.text.style={verticalAlignment:'middle',typeface:FONT,fontSize:r===0?22:size,color:r===0?'#FFFFFF':P.ink,bold:r===0||c===0};});});return table;
@@ -149,6 +152,7 @@ const bridgeNotes='The paper workflows supply starting points for proposal gener
 s.speakerNotes.text+='\n\n'+bridgeNotes;
 source[source.length-1].notes+='\n\n'+bridgeNotes;
 }
+addApproachComparisonSlides({slide,t,tbl,foot,bar,P});
 {
 const s=slide('Usage scenarios','Intended usage scenarios drawn from the scenario documents. US01: engineer-supplied kernel with optional region, bottleneck or transformation guidance. US02: manually initiated search over existing code. US03: scheduled proactive discovery without per-kernel ranges or hypotheses required for each nightly run. US04: a focused investigation of a suspected rewrite or pass interaction. US06: start without an NPU, retain the same snapshot, then continue on an NPU machine, potentially changing the metric to runtime. These journeys can overlap and do not prescribe a particular interface. The workflow is to be tried and refined manually before choosing automation and interaction details. Concrete routes and capabilities remain to establish.','usage-scenarios/README.md\nusage-scenarios/US01 - Investigate a particular kernel.md\nusage-scenarios/US02 - Search a collection on demand.md\nusage-scenarios/US03 - Nightly CI discovery.md\nusage-scenarios/US04 - Investigate an optimization hypothesis.md\nusage-scenarios/US06 - Investigate on host and evaluate on NPU.md');
 const scenarios=[
@@ -444,6 +448,6 @@ await fs.mkdir(path.join(root,'.codex-finalizer'),{recursive:true});
 await fs.mkdir(path.dirname(out),{recursive:true});
 const candidate=path.join(root,'.codex-finalizer','technical-candidate.pptx');
 await(await PresentationFile.exportPptx(deck)).save(candidate);
-await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:33,requiredNativeTableOwnerSlides:[3,8,9,10,12,13,14,15,17,19,20,21,22,23,25,26,27,28,30,31,33],requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...[3,8,9,10,12,13,14,15,17,19,20,21,22,23,25,26,27,28,30,31,33].flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
+await finalizePresentation({workspaceDir:root,candidatePath:candidate,finalPath:out,explicitTotalSlideCount:deck.slides.items.length,requiredNativeTableOwnerSlides:nativeTableSlides,requiredNativeChartOwnerSlides:[],pythonExecutable:python,integrityValidatorPath:path.join(skill,'container_tools/inspect_presentation_package_integrity.py'),layoutValidatorPath:path.join(skill,'container_tools/inspect_presentation_layout_geometry.py'),layoutArgs:['--expected-slide-size-emu','15240000,8572500','--validate-heading-fit',...nativeTableSlides.flatMap(n=>['--require-native-table-slide',String(n)])],fontPolicy:{basis:'design',families:[FONT,MONO]},verifyArtifactToolImport:true,receiptPath:path.join(root,'.codex-finalizer',path.basename(out)+'.validation.json')});
 await fs.writeFile(path.join(root,'technical-outline.json'),JSON.stringify(source,null,2)+'\n');
 console.log('Created '+deck.slides.items.length+' editable technical slides.');

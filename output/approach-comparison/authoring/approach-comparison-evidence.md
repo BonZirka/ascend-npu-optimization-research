@@ -1,6 +1,6 @@
 # Evidence for the CAKE / TileFoundry / Hyperloom slides
 
-**Added:** 2026-12-02. **Placement:** main slides 7–9, after the existing LPO/PRAGMA workflows. This block compares documented mechanisms and identifies experiments we could run. It does not report new framework runs or select an implementation direction.
+**Added:** 2026-12-02. **Presentation:** separate three-slide comparison for internal discussion. This block compares documented mechanisms and identifies experiments we could run. It does not report new framework runs or select an implementation direction.
 
 ## Reference versions
 
@@ -13,7 +13,7 @@
 
 These are the versions underlying the 2026-11-25 approach reviews, not a claim about the latest state of each project. Full claim mappings and URLs are also embedded in the relevant PowerPoint speaker notes.
 
-## Slide 7 — Optimization scope and agent responsibilities
+## Slide 1 — Optimization scope and agent responsibilities
 
 | Visible claim | Primary support | Boundary |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ These are the versions underlying the 2026-11-25 approach reviews, not a claim a
 
 The slide's table is our synthesis of these documented boundaries. It is not an original diagram from any one source or a quantitative ranking.
 
-## Slide 8 — Search guidance and acceptance evidence
+## Slide 2 — Search guidance and acceptance evidence
 
 | Visible material | Primary support | Interpretation limit |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ The slide's table is our synthesis of these documented boundaries. It is not an 
 
 There is no cross-tool speedup chart: the examples do not use matched workloads, baselines, hardware or budgets.
 
-## Slide 9 — Experiments to evaluate in AscendNPU-IR
+## Slide 3 — Experiments to evaluate in AscendNPU-IR
 
 All three comparisons are **our research proposals**, not published Ascend results:
 

@@ -4,6 +4,8 @@
 
 Hyperloom organizes optimization of an inference workload across serving configuration, framework source and GPU kernels. Its distinctive relevance is the controlled investigation around the agents: measured baselines, executable actions, integration checks and retained experience.
 
+Detailed follow-up: [[research/approaches/KernelForge]] audits the bundled kernel subsystem at the same source revision, with [[research/approaches/KernelForge - Interface inventory|CLI, schema and source indexes]]. The narrower inspection limits of this original outer-runtime review remain as stated above.
+
 ## 1. Problem and scope
 
 The direct user supplies an inference workload and wants better serving performance within its requirements. The implementation targets AMD GPUs and serving frameworks including vLLM and SGLang. Its scope includes configuration and host/framework behavior as well as kernels; it is not limited to rewriting a compiler IR. [Overview][readme]

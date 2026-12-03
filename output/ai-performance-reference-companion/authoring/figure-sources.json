@@ -1,0 +1,159 @@
+[
+  {
+    "asset": "workflow-ir-figure7.png",
+    "source": "attachments/papers/Agentic-Heterogeneous-Systems-2507.19635v1.pdf",
+    "pdf_page": 16,
+    "figure": "Figure 7",
+    "url": "https://arxiv.org/abs/2507.19635v1",
+    "crop_normalized": [
+      0.10775862068965517,
+      0.08333333333333333,
+      0.8879310344827587,
+      0.48333333333333334
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "flowcompile-figure1.png",
+    "source": "attachments/papers/FlowCompile-2605.13647v1.pdf",
+    "pdf_page": 4,
+    "figure": "Figure 1",
+    "url": "https://arxiv.org/abs/2605.13647v1",
+    "crop_normalized": [
+      0.1724137931034483,
+      0.08333333333333333,
+      0.8275862068965517,
+      0.2966666666666667
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "agent-jit-figure2.png",
+    "source": "attachments/papers/Agent-JIT-Compilation-2605.21470v2.pdf",
+    "pdf_page": 2,
+    "figure": "Figure 2",
+    "url": "https://arxiv.org/abs/2605.21470v2",
+    "crop_normalized": [
+      0.1939655172413793,
+      0.08,
+      0.8362068965517241,
+      0.3233333333333333
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "agentpro-figure2.png",
+    "source": "attachments/papers/AgentPRO-2611.00628v1.pdf",
+    "pdf_page": 4,
+    "figure": "Figure 2",
+    "url": "https://arxiv.org/abs/2611.00628v1",
+    "crop_normalized": [
+      0.08626887131560029,
+      0.10555555555555556,
+      0.9130122214234364,
+      0.46111111111111114
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "agentpro-figure4.png",
+    "source": "attachments/papers/AgentPRO-2611.00628v1.pdf",
+    "pdf_page": 6,
+    "figure": "Figure 4",
+    "url": "https://arxiv.org/abs/2611.00628v1",
+    "crop_normalized": [
+      0.08267433501078361,
+      0.10555555555555556,
+      0.9130122214234364,
+      0.5583333333333333
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "cake-figure1.png",
+    "source": "attachments/papers/CAKE-2608.12629v1.pdf",
+    "pdf_page": 2,
+    "figure": "Figure 1",
+    "url": "https://arxiv.org/abs/2608.12629v1",
+    "crop_normalized": [
+      0.13299784327821712,
+      0.6222222222222222,
+      0.8662832494608196,
+      0.8538888888888889
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "cake-figure3.png",
+    "source": "attachments/papers/CAKE-2608.12629v1.pdf",
+    "pdf_page": 4,
+    "figure": "Figure 3",
+    "url": "https://arxiv.org/abs/2608.12629v1",
+    "crop_normalized": [
+      0.11502516175413371,
+      0.09166666666666666,
+      0.8914450035945363,
+      0.3888888888888889
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "megakernel-figure1.png",
+    "source": "attachments/papers/Megakernel-Boundaries-2610.35336v1.pdf",
+    "pdf_page": 1,
+    "figure": "Figure 1",
+    "url": "https://arxiv.org/abs/2610.35336v1",
+    "crop_normalized": [
+      0.5061107117181883,
+      0.5194444444444445,
+      0.9252336448598131,
+      0.6794444444444444
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "megakernel-figure2.png",
+    "source": "attachments/papers/Megakernel-Boundaries-2610.35336v1.pdf",
+    "pdf_page": 1,
+    "figure": "Figure 2",
+    "url": "https://arxiv.org/abs/2610.35336v1",
+    "crop_normalized": [
+      0.5061107117181883,
+      0.7527777777777778,
+      0.9252336448598131,
+      0.8761111111111111
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "megakernel-figure3.png",
+    "source": "attachments/papers/Megakernel-Boundaries-2610.35336v1.pdf",
+    "pdf_page": 3,
+    "figure": "Figure 3",
+    "url": "https://arxiv.org/abs/2610.35336v1",
+    "crop_normalized": [
+      0.07189072609633357,
+      0.058333333333333334,
+      0.4888569374550683,
+      0.21333333333333335
+    ],
+    "change": "Surrounding page content cropped; figure content unchanged."
+  },
+  {
+    "asset": "hyperloom-route.png",
+    "url": "https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/docs/images/Hyperloom_optimization_loop.png",
+    "change": "Original documentation image, unchanged."
+  },
+  {
+    "asset": "tilert-workers.png",
+    "url": "https://www.tilert.ai/blog/figures/heterogeneous_worker_virtualization.png",
+    "reviewed": "2026-12-03",
+    "change": "Original public article image, unchanged."
+  },
+  {
+    "asset": "tilert-vllm.png",
+    "url": "https://www.tilert.ai/blog/figures/tilert_vllm_pd_architecture_light.png",
+    "reviewed": "2026-12-03",
+    "change": "Original public article image, unchanged."
+  }
+]

@@ -1,0 +1,67 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const moduleRoot=process.env.RUNTIME_NODE_MODULES;
+if(!moduleRoot)throw new Error('Set RUNTIME_NODE_MODULES to the bundled Node package directory.');
+const requireRuntime=createRequire(path.join(moduleRoot,'package.json'));
+const {marked}=await import(pathToFileURL(requireRuntime.resolve('marked')).href);
+const topics=JSON.parse(await fs.readFile(path.join(root,'authoring/topics.json'),'utf8'));
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const topicByFile=new Map(topics.map(t=>[t.file,t.id]));
+const sections=[];
+for(const topic of topics){
+  let markdown=await fs.readFile(path.join(root,'notes',topic.file),'utf8');
+  // The HTML is portable. Markdown retains ordinary local links for the vault.
+  for(const [filename,id] of topicByFile)markdown=markdown.replaceAll(`](${filename})`,`](#${id})`);
+  markdown=markdown.replaceAll('](../../../','](../../');
+  let html=await marked.parse(markdown,{gfm:true});
+  const imageNames=[...new Set([...html.matchAll(/src="\.\.\/assets\/([^"]+)"/g)].map(m=>m[1]))];
+  for(const name of imageNames){
+    const data=await fs.readFile(path.join(root,'assets',name));
+    html=html.replaceAll(`src="../assets/${name}"`,`src="data:image/png;base64,${data.toString('base64')}" data-asset="${esc(name)}"`);
+  }
+  html=html.replaceAll('<table>','<div class="table-wrap"><table>').replaceAll('</table>','</table></div>');
+  html=html.replace(/<h2>(.*?)<\/h2>/g,(_,title)=>`<h2 id="${topic.id}-${title.toLowerCase().replace(/[^a-z0-9]+/g,'-')}">${title}</h2>`);
+  sections.push(`<article class="topic" id="${topic.id}" hidden data-title="${esc(topic.title)}"><div class="eyebrow">${esc(topic.group)}</div>${html}<div class="entry-end"><a href="#index">Back to topic index</a> · <a href="notes/${esc(topic.file)}">Editable Markdown</a></div></article>`);
+}
+const groups=[...new Set(topics.map(t=>t.group))];
+const navigation=groups.map(g=>`<h2>${esc(g)}</h2>${topics.filter(t=>t.group===g).map(t=>`<a class="topic-link" href="#${t.id}" data-topic="${t.id}">${esc(t.title)}</a>`).join('')}`).join('');
+const rows=topics.map(t=>`<tr><td><a href="#${t.id}">${esc(t.title)}</a></td><td>${esc(t.cue)}</td></tr>`).join('');
+const home=`<article id="index" class="topic"><div class="eyebrow">Discussion companion · 3 December 2026</div><h1>AI systems: reference materials</h1><p class="lead">Open the relevant work while following the main presentation. Each entry provides an original example, a reading walkthrough and links to the evidence.</p><p>Choose a topic directly. The entries do not depend on a slide sequence or assume that the proprietary deck refers to the exact same implementation.</p><div class="table-wrap"><table><thead><tr><th>Reference entry</th><th>Terms to look up</th></tr></thead><tbody>${rows}</tbody></table></div><h2>How to use an entry</h2><ol><li><strong>Open first:</strong> jump to the original paper figure or pinned source.</li><li><strong>Example to examine:</strong> follow the diagram or code before the summary. Click an image to enlarge it.</li><li><strong>Inputs, outputs and control:</strong> identify what the system actually changes and who checks it.</li><li><strong>Evidence and limits:</strong> keep reported results, inspected implementation and proposed design distinct.</li><li><strong>Discussion prompts:</strong> use these as questions, not settled conclusions.</li></ol><h2>Distinctions worth checking</h2><dl><dt>Workflow compiler</dt><dd>Changes how an agent's model calls, tools and state execute.</dd><dt>Optimization harness</dt><dd>Uses an agent to search implementations and controls experiments around those proposals.</dd><dt>Device compiler/runtime</dt><dd>Controls tensor implementations, kernel boundaries, tile schedules and execution resources.</dd></dl><p>These roles can coexist in one system. “Agentic,” “JIT” and “fusion” do not specify the optimization object on their own.</p><p class="notice">No cited benchmark was reproduced for this companion. Open questions remain questions. Full source figures and code retain attribution; all original papers remain in the vault. The standalone HTML embeds the figures and needs no server.</p><p><a href="START-HERE.md">Markdown index</a> · <a href="README.md">Files and editing</a> · <a href="authoring/figure-sources.json">Figure provenance</a></p></article>`;
+
+const html=`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI systems: reference companion</title>
+<style>
+:root{--ink:#203248;--blue:#245994;--muted:#52657b;--line:#c7d2df;--paper:#fcfdff;--tint:#edf3f9;--amber:#85530b}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.6 Arial,sans-serif}a{color:var(--blue);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #dc9a35;outline-offset:3px}header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:16px 28px;display:flex;align-items:center;gap:24px}header a{font-weight:bold;text-decoration:none}header span{color:var(--muted);font-size:14px}header button{margin-left:auto}button,select{font:inherit;border:1px solid var(--line);background:#fff;border-radius:3px;padding:6px 12px;color:var(--ink);cursor:pointer}.layout{display:grid;grid-template-columns:300px minmax(0,1fr);max-width:1680px;margin:auto}aside{position:sticky;top:65px;align-self:start;max-height:calc(100vh - 65px);overflow:auto;padding:26px 20px 45px;border-right:1px solid var(--line)}aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;margin:28px 8px 9px;color:var(--muted)}aside input{width:100%;font:inherit;font-size:15px;padding:10px;border:1px solid var(--line);border-radius:3px}.topic-link{display:block;font-size:15px;line-height:1.45;padding:10px 10px;text-decoration:none;border-left:3px solid transparent}.topic-link[aria-current=page]{background:var(--tint);border-left-color:var(--blue);font-weight:bold}main{min-width:0;padding:38px 46px 80px;max-width:1280px}h1{font-size:38px;line-height:1.18;letter-spacing:-.02em;margin:8px 0 24px}h2{font-size:25px;line-height:1.25;margin:42px 0 17px}h3{font-size:21px;margin-top:28px}.eyebrow{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:14px}.lead{font-size:22px;line-height:1.5}p,li{max-width:94ch}li{margin-bottom:12px}ol,ul{padding-left:27px}table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.5}th,td{vertical-align:middle;text-align:left;padding:14px 15px;border:1px solid var(--line)}th{background:var(--tint)}td:first-child{min-width:150px}.table-wrap{overflow:auto;margin:20px 0}img{max-width:100%;height:auto;display:block;background:white;cursor:zoom-in;border:1px solid #dde4ec;padding:8px}p:has(>img){max-width:none}p:has(>em:only-child){font-size:14px;color:var(--muted);line-height:1.5}code{font-family:'SFMono-Regular',Consolas,'Courier New',monospace;font-size:.9em;background:var(--tint);padding:2px 4px;border-radius:2px}pre{overflow:auto;background:var(--tint);padding:22px;line-height:1.55;font-size:16px}pre code{background:none;padding:0}.entry-end{border-top:1px solid var(--line);margin-top:44px;padding-top:18px;font-size:15px}.notice{border-left:3px solid #c79841;padding:12px 18px;background:#fff8e9;font-size:16px;color:#64440f}dt{font-weight:bold;margin-top:20px}dd{margin:4px 0 12px}.mobile-nav{display:none}dialog{border:0;border-radius:4px;padding:18px;max-width:96vw;width:1500px;background:#fff;color:var(--ink)}dialog::backdrop{background:#142333d9}.lightbox-tools{display:flex;gap:9px;align-items:center;margin-bottom:12px;flex-wrap:wrap}.lightbox-tools strong{font-size:14px;flex:1}.lightbox-frame{max-height:80vh;overflow:auto;background:#f3f5f7}.lightbox-frame img{max-width:none;padding:0;border:0;cursor:default}#lightbox-close{margin-left:auto}.empty{font-size:14px;color:var(--muted);padding:8px}[hidden]{display:none!important}
+@media(max-width:1040px){header{padding:13px 20px}header span{display:none}.layout{display:block}aside{display:none}main{padding:26px 26px 60px}.mobile-nav{display:block;position:sticky;top:60px;background:#fff;border-bottom:1px solid var(--line);padding:10px 20px;z-index:4}.mobile-nav select{width:100%;font-size:15px}h1{font-size:32px}body{font-size:17px}}
+@media(max-width:560px){header{font-size:15px}header button{font-size:13px}main{padding:24px 18px 50px}h1{font-size:28px}h2{font-size:23px}.lead{font-size:19px}th,td{padding:10px;font-size:14px}pre{font-size:14px}}
+@media print{header,aside,.mobile-nav,.entry-end,dialog{display:none!important}.layout{display:block}main{padding:0;max-width:none}.topic,.topic[hidden]{display:block!important;break-before:page}#index{break-before:auto}h1{font-size:26pt}h2{break-after:avoid;font-size:17pt}body{font-size:11pt}img{max-height:20cm;object-fit:contain}tr,pre{break-inside:avoid}a{color:inherit}p:has(>em:only-child){font-size:9pt}}
+html{scroll-behavior:auto}header{height:76px}aside{top:76px;max-height:calc(100vh - 76px)}
+@media(max-width:1040px){header{height:60px}}
+@media(max-width:560px){header button{display:none}}
+</style></head><body>
+<header><a href="#index">AI systems · Reference companion</a><span>Original examples, walkthroughs and discussion questions</span><button id="print" type="button">Print / save PDF</button></header>
+<div class="mobile-nav"><label for="topic-select" hidden>Choose a reference topic</label><select id="topic-select"><option value="index">Topic index</option>${topics.map(t=>`<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select></div>
+<div class="layout"><aside aria-label="Reference topics"><label for="search">Find a term or work</label><input id="search" type="search" placeholder="Try: MLIR, caches, fusion…"><a class="topic-link" href="#index" data-topic="index">Topic index</a>${navigation}<p id="no-match" class="empty" hidden>No matching topic. Try another term.</p></aside><main id="main">${home}${sections.join('\n')}</main></div>
+<dialog id="lightbox" aria-label="Enlarged source figure"><div class="lightbox-tools"><strong id="figure-title"></strong><button data-zoom="fit">Fit</button><button data-zoom="1">100%</button><button data-zoom="1.5">150%</button><button id="lightbox-close">Close</button></div><div class="lightbox-frame"><img id="large-figure" alt=""></div></dialog>
+<script>
+const catalog=${JSON.stringify(topics)};
+const ids=new Set(['index',...catalog.map(t=>t.id)]);
+function showTopic(){const id=decodeURIComponent(location.hash.slice(1))||'index';const selected=ids.has(id)?id:'index';document.querySelectorAll('article.topic').forEach(el=>el.hidden=el.id!==selected);document.querySelectorAll('[data-topic]').forEach(el=>{if(el.dataset.topic===selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});document.getElementById('topic-select').value=selected;document.title=(selected==='index'?'AI systems':catalog.find(t=>t.id===selected).title)+' · Reference companion';window.scrollTo(0,0)}
+addEventListener('hashchange',()=>{showTopic();requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'instant'}))});showTopic();
+addEventListener('load',()=>requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'instant'})));
+document.getElementById('topic-select').addEventListener('change',e=>location.hash=e.target.value);
+document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase().trim();let visible=0;document.querySelectorAll('aside .topic-link').forEach(a=>{const t=catalog.find(t=>t.id===a.dataset.topic);const article=document.getElementById(a.dataset.topic);const match=!q||(t&&[t.title,t.cue,article.textContent].join(' ').toLowerCase().includes(q));a.hidden=!match;if(match)visible++});document.getElementById('no-match').hidden=visible>0});
+document.getElementById('print').onclick=()=>window.print();
+const dialog=document.getElementById('lightbox'),large=document.getElementById('large-figure');
+function fit(){large.style.width=Math.min(large.naturalWidth,document.querySelector('.lightbox-frame').clientWidth)+'px'}
+document.querySelectorAll('article img').forEach(img=>{img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-label','Enlarge: '+img.alt);const open=()=>{document.getElementById('figure-title').textContent=img.alt;large.src=img.src;large.alt=img.alt;dialog.showModal();if(large.complete)fit();else large.onload=fit};img.onclick=open;img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}}});
+document.getElementById('lightbox-close').onclick=()=>dialog.close();
+document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>{if(b.dataset.zoom==='fit')fit();else large.style.width=large.naturalWidth*Number(b.dataset.zoom)+'px'});
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+</script></body></html>`;
+await fs.writeFile(path.join(root,'index.html'),html);
+console.log(`Built ${topics.length} entries with embedded source figures: ${path.join(root,'index.html')}`);

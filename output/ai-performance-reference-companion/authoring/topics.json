@@ -1,0 +1,12 @@
+[
+  {"id":"workflow-ir","group":"Workflow optimization","title":"Stanford / Gimlet: agent graphs and MLIR","cue":"Agent workflow compilation, heterogeneous placement, MLIR task graphs","file":"01-workflow-ir.md"},
+  {"id":"flowcompile","group":"Workflow optimization","title":"FlowCompile: search a configuration frontier","cue":"MIT FlowCompile, model choice, reasoning budgets, compile before deployment","file":"02-flowcompile.md"},
+  {"id":"agent-jit","group":"Workflow optimization","title":"Agent JIT: plans and scheduling","cue":"JIT workflow compilation, planner cache, scheduler cache, hedged execution","file":"03-agent-jit.md"},
+  {"id":"agentpro","group":"Workflow optimization","title":"AgentPRO: optimize as evidence arrives","cue":"Adaptive workflow optimization, current observations, generation regions, PGO","file":"04-agentpro.md"},
+  {"id":"cake","group":"Agents optimizing implementations","title":"CAKE: schedules, feedback and compiler evolution","cue":"Agentic IR, compiler-agent co-design, schedule editing, structured feedback","file":"05-cake.md"},
+  {"id":"hyperloom","group":"Agents optimizing implementations","title":"Hyperloom: a serving-stack investigation","cue":"AMD Hyperloom, configuration and framework optimization, GEAK versus Forge","file":"06-hyperloom.md"},
+  {"id":"kernelforge","group":"Agents optimizing implementations","title":"KernelForge: one kernel campaign in detail","cue":"Protected driver, agent tools, Triton to assembly, canonical KEEP/REVERT","file":"07-kernelforge.md"},
+  {"id":"fusion","group":"Execution and fusion","title":"Fusion: CUTLASS, TensorRT, Inductor and MLIR-TensorRT","cue":"Operator fusion, epilogue, backend clustering, legality versus profitability","file":"08-fusion-toolchains.md"},
+  {"id":"tilert","group":"Execution and fusion","title":"TileRT: tile execution and serving integration","cue":"Persistent workers, tile scheduling, low decode latency, vLLM disaggregation","file":"09-tilert.md"},
+  {"id":"megakernels","group":"Execution and fusion","title":"Megakernels: which boundaries should remain?","cue":"NVIDIA megakernel research, first audio, partitioning, resource sharing","file":"10-megakernel-boundaries.md"}
+]

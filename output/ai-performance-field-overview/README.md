@@ -1,5 +1,7 @@
 # AI performance across the stack
 
+For the current topic-indexed materials to use beside the proprietary presentation, open the [reference companion](../ai-performance-reference-companion/README.md). This standalone deck is retained as the earlier iteration.
+
 A separate English presentation introducing workflow compilation, agent-assisted optimization and cross-layer execution. It follows the agreed pitch order and leaves the existing Ascend pitch and approach-comparison deck unchanged.
 
 [Editable PowerPoint](ai-performance-field-overview.pptx) · [PDF](ai-performance-field-overview.pdf) · [Sources and evidence limits](authoring/evidence.md)

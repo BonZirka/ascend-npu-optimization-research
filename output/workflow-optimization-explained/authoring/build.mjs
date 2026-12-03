@@ -2,16 +2,24 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
-import {pathToFileURL} from 'node:url';
+import {pathToFileURL,fileURLToPath} from 'node:url';
 import {addSlides} from './content.mjs';
 
 const moduleRoot=process.env.RUNTIME_NODE_MODULES,skill=process.env.PRESENTATIONS_SKILL_DIR,python=process.env.RUNTIME_PYTHON;
 if(!moduleRoot||!skill||!python)throw new Error('Set bundled Node modules, Presentations skill and Python runtime paths.');
 const requireRuntime=createRequire(path.join(moduleRoot,'package.json'));
-const {Presentation,PresentationFile}=await import(pathToFileURL(requireRuntime.resolve('@oai/artifact-tool')).href);
+const {Presentation,PresentationFile,FileBlob}=await import(pathToFileURL(requireRuntime.resolve('@oai/artifact-tool')).href);
 const {finalizePresentation}=await import(pathToFileURL(path.join(skill,'container_tools/artifact_tool_utils.mjs')).href);
 const root=process.env.PITCH_BUILD_ROOT?path.resolve(process.env.PITCH_BUILD_ROOT):await fs.mkdtemp(path.join(os.tmpdir(),'workflow-explained-'));
-const deck=Presentation.create({slideSize:{width:1600,height:900}});
+const defaultSource=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','workflow-optimization-explained.pptx');
+const source=process.env.PRESENTATION_SOURCE||defaultSource;
+const imported=await fs.stat(source).then(()=>true).catch(()=>false);
+const deck=imported?await PresentationFile.importPptx(await FileBlob.load(source)):Presentation.create({slideSize:{width:1600,height:900}});
+if(imported){
+  if(deck.slides.items.length!==13)throw new Error('The source deck must have 13 slides.');
+  const records=(await deck.inspect({kind:'table',maxChars:100000})).ndjson.split('\n').filter(Boolean).map(v=>JSON.parse(v)).filter(v=>v.kind==='table');
+  deck.delete(records);
+}
 const P={bg:'#FCFDFF',ink:'#203248',blue:'#245994',muted:'#4B6178',line:'#B8C8D9',tint:'#EDF3F9',amber:'#85530B',pale:'#FFF0CF',green:'#246553',lightGreen:'#EDF7F2',purple:'#645184',lightPurple:'#F2EFF8'};
 const FONT='Arial',MONO='Courier New',none={width:0,fill:'none',style:'solid'},N=13;
 const outline=[],tableOwners=[];
@@ -21,7 +29,9 @@ function text(s,name,value,x,y,w,h,o={}){
 }
 function rule(s,x,y,w,color=P.line){return s.shapes.add({name:'Rule',geometry:'rect',position:{left:x,top:y,width:w,height:1.5},fill:color,line:none});}
 function slide(title,notes,sources=[],cover=false){
-  const s=deck.slides.add();s.background.fill=cover?P.ink:P.bg;
+  const s=imported?deck.slides.items[outline.length]:deck.slides.add();
+  if(imported)s.shapes.deleteAll();
+  s.background.fill=cover?P.ink:P.bg;
   if(!cover){text(s,'Title',title,64,38,1472,72,{size:44,bold:true});rule(s,64,130,1472,P.blue);}
   s.speakerNotes.text=notes+'\n\nSources\n'+sources.join('\n');outline.push({number:outline.length+1,title,notes,sources,cover});return s;
 }
@@ -31,9 +41,9 @@ function node(s,label,x,y,w,h,kind='tool',o={}){
   const [fill,border]=kinds[kind];return text(s,label,label,x,y,w,h,{geometry:'rect',fill,border,size:26,bold:true,align:'center',middle:true,pad:10,...o});
 }
 function arrow(s,from,to,o={}){return s.shapes.connect(from,to,{kind:o.kind||'straight',fromSide:o.fromSide||'right',toSide:o.toSide||'left',line:{style:o.dashed?'dashed':'solid',fill:o.color||P.blue,width:2.4},tail:{type:o.noHead?'none':'triangle',width:'med',length:'med'}});}
-function table(s,values,widths,y,heights,size=26){
-  tableOwners.push(deck.slides.items.length);
-  const tab=s.tables.add({rows:values.length,columns:widths.length,left:64,top:y,width:1472,height:heights.reduce((a,b)=>a+b,0),columnWidths:widths,values});
+function table(s,values,widths,y,heights,size=26,x=64){
+  tableOwners.push(outline.length);
+  const tab=s.tables.add({rows:values.length,columns:widths.length,left:x,top:y,width:widths.reduce((a,b)=>a+b,0),height:heights.reduce((a,b)=>a+b,0),columnWidths:widths,values});
   tab.styleOptions={headerRow:false,bandedRows:false};tab.borders.assign({style:'solid',fill:P.line,width:.65});
   values.forEach((row,r)=>{tab.rows[r].height=heights[r];row.forEach((v,c)=>{const cell=tab.getCell(r,c);cell.fill=r===0?P.blue:(r%2===0?P.tint:P.bg);cell.text.style={typeface:FONT,fontSize:r===0?24:size,color:r===0?'#FFFFFF':P.ink,bold:r===0||c===0,verticalAlignment:'middle'};});});return tab;
 }

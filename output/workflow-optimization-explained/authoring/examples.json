@@ -1,0 +1,23 @@
+{
+  "status": "Illustrative input data, not benchmark measurements or captured runs",
+  "stores": [
+    {"name": "Aster", "review_count": 8},
+    {"name": "Birch", "review_count": 27},
+    {"name": "Cedar", "review_count": 12},
+    {"name": "Dune", "review_count": 40},
+    {"name": "Elm", "review_count": 19}
+  ],
+  "alternate_review_counts": [1, 2, 3, 4, 25],
+  "playlist": {"song_ids": [17, 23, 41], "scope": "same current snapshot and authorization"},
+  "invoice": {"id": "INV-042", "order": "PO-17", "quantity": 10, "unit_price_eur": 12, "vat_fraction": 0.2, "stated_total_eur": 144},
+  "flowcompile_figure1": {
+    "status": "Exact example assignments transcribed from the authors' Figure 1, not measured results",
+    "rows": [
+      ["Detailed generator", "Qwen3-1.7B / Low", "Qwen3-4B / High"],
+      ["Generator", "Qwen3-1.7B / Low", "Qwen3-8B / High"],
+      ["Programmer", "Qwen3-4B / Low", "Qwen3-14B / Low"],
+      ["Refiner", "Qwen3-1.7B / Low", "Qwen3-4B / Low"],
+      ["Ensembler", "Qwen3-8B / Low", "Qwen3-8B / High"]
+    ]
+  }
+}

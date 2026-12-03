@@ -1,132 +1,151 @@
-const R={jit:'https://arxiv.org/abs/2605.21470v2',jitFull:'https://arxiv.org/html/2605.21470v2',pro:'https://arxiv.org/abs/2611.00628v1',proFull:'https://arxiv.org/html/2611.00628v1',flow:'https://arxiv.org/abs/2605.13647v1',hetero:'https://arxiv.org/abs/2507.19635v1',anthropic:'https://www.anthropic.com/research/multi-agent-research-system'};
+import fs from 'node:fs/promises';
+const D=JSON.parse(await fs.readFile(new URL('./examples.json',import.meta.url),'utf8'));
+const counts=D.stores.map(s=>s.review_count),matches=counts.filter(n=>n<20),count=matches.length;
+const alternate=D.alternate_review_counts.filter(n=>n<20).length;
+const ids=D.playlist.song_ids.join(', '),inv=D.invoice;
+const subtotal=inv.quantity*inv.unit_price_eur,vat=subtotal*inv.vat_fraction,total=subtotal+vat;
+if(count!==3||alternate!==4||total!==inv.stated_total_eur)throw new Error('Worked-example data is inconsistent.');
+const R={jit:'https://arxiv.org/abs/2605.21470v2',jitFull:'https://arxiv.org/html/2605.21470v2',pro:'https://arxiv.org/abs/2611.00628v1',proFull:'https://arxiv.org/html/2611.00628v1',flow:'https://arxiv.org/abs/2605.13647v1',hetero:'https://arxiv.org/abs/2507.19635v1',cake:'https://arxiv.org/abs/2608.12629v1',anthropic:'https://www.anthropic.com/research/multi-agent-research-system'};
 
-export function addSlides({slide,text,rule,footer,node,arrow,table,sub,row,P}){
+export function addSlides({slide,text,rule,footer,node,arrow,table,sub,P}){
   {
     const s=slide('Workflow optimization explained',
-      'A workflow is the sequence of actions used to complete a task. In an AI application it can contain model calls, tool/API calls and ordinary software. Workflow optimization changes the organization of those activities or the resources assigned to them while evaluating whether the task still succeeds. This explanation uses food-price comparison, company research, a music-library task and an illustrative invoice service. The examples distinguish research benchmarks, a production engineering account and our own illustrations. No reported benchmark was reproduced.',[],true);
+      'This revision explains workflow optimization through concrete requests, returned records and code changes. The restaurant task and plan examples come from Agent JIT Appendix F; store names and review counts are illustrative input fixtures. The music-library rewrite is adapted from AgentPRO section 4.4, with illustrative song IDs. The invoice is a constructed business example. FlowCompile assignments are transcribed from the authors\' Figure 1. The parallel research example uses real paper facts but is an authored assignment, not a captured multi-agent run. No runtime or cost result was measured for this deck.',[],true);
     text(s,'Cover title','Workflow optimization\nexplained',64,140,1472,220,{size:76,bold:true,color:'#FFFFFF'});
-    text(s,'Cover description','Practical examples of changing how an AI task gets done',64,424,1400,100,{size:35,color:'#DCE7F4'});
-    text(s,'Cover context','Reading deck with explanations in the speaker notes',64,714,1400,46,{size:24,color:'#DCE7F4'});
+    text(s,'Cover description','Worked requests, returned data and code changes',64,424,1400,100,{size:35,color:'#DCE7F4'});
+    text(s,'Cover context','Concrete examples with full explanations in the speaker notes',64,714,1400,46,{size:24,color:'#DCE7F4'});
   }
   {
-    const s=slide('A workflow is the route from request to result',
-      'Consider a request to compare food prices. The application must interpret the request, retrieve data, compare the offers and return an answer. Only some of that work needs a language model. A tool call runs an existing capability such as reading a menu or querying a database. Ordinary code can calculate a minimum or validate a field. All of those operations, together with their dependencies, form the workflow. A model decision is one step in that process. Changing where model decisions happen can improve the overall process even when the underlying model stays the same. This diagram is an explanatory example, not a trace from a measured run.',[R.jit,R.pro]);
-    text(s,'Definition','The workflow includes model decisions, external actions and ordinary computation.',64,170,1472,72,{size:30,color:P.blue});
-    row(s,['Model:\ninterpret request','Tool:\nretrieve offers','Code:\ncompare prices','Return\nthe answer'],310,['model','tool','code','tool']);
-    table(s,[['Kind of step','What happens'],['Model call','Ask the model to generate or interpret something.'],['Tool / API call','Read a page, query a service, build code or fetch a record.'],['Ordinary code','Calculate, sort, validate or pass data to the next step.']],[360,1112],500,[56,72,72,72],26);
-    footer(s,'Explanatory workflow. Research context: Agent JIT and AgentPRO.',R.jit);
+    const s=slide('One request, five records, one answer',
+      `Agent JIT Appendix F uses a task asking how many of the first five restaurants have fewer than twenty reviews. Here we provide a complete illustrative input: ${counts.join(', ')}. The names and numbers are invented fixtures, not captured benchmark output. A list tool returns records; ordinary code filters the counts below twenty and obtains ${count}. The three matching values are ${matches.join(', ')}. This is the concrete computation whose orchestration can be optimized. A model may help generate the procedure, but seeing each number is not required to write the filter. The table shows projected fields from a tool response, not the full API schema.`,[R.jitFull+'#A6']);
+    text(s,'Request','Request: count restaurants with fewer than 20 reviews in the first five results.',64,170,1472,72,{size:30,color:P.blue});
+    text(s,'Tool result label','Tool response: projected fields',64,278,700,43,{size:29,bold:true});
+    table(s,[['Restaurant','review_count','Below 20?'],...D.stores.map(s=>[s.name,String(s.review_count),s.review_count<20?'Yes':'No'])],[300,220,180],340,[56,64,64,64,64,64],27);
+    text(s,'Counting label','Ordinary code',884,278,652,43,{size:29,bold:true});
+    text(s,'Filter code','counts = [8, 27, 12, 40, 19]\nmatches = [n for n in counts\n           if n < 20]\nlen(matches)   # 3',884,340,652,204,{size:25,mono:true,fill:P.tint,pad:18});
+    node(s,'Answer: 3 of the first 5 qualify.',884,590,652,100,'code',{size:30});
+    text(s,'Matching values','Matching counts: 8, 12, 19',884,716,652,43,{size:28,color:P.green});
+    footer(s,'Task adapted from Agent JIT Appendix F. Names and counts are illustrative fixtures, not paper results.',R.jitFull+'#A6');
   }
   {
-    const s=slide('Food comparison: fewer model round trips',
-      'The request is to find the cheapest fries among five restaurants. A stepwise browser agent can ask the model what to do after each observation. That produces repeated model/tool transitions. If known tools return comparable structured offers, the model can instead generate a program that retrieves the offers and computes the minimum. A model call is not inherently required between every retrieval and comparison. The upper row sketches a repeated decision loop and shows only part of it; it is not an exact count of calls in the paper. The lower row shows the program-based alternative. The task occurs in the Agent JIT benchmark, using a simulated food-delivery website. Our diagram is a teaching schematic, not a reproduced trace.',[R.jitFull+'#S1',R.jitFull+'#A4']);
-    text(s,'Food task','Task: find the cheapest fries among five restaurants.',64,170,1472,53,{size:31,color:P.blue});
-    text(s,'Stepwise label','Stepwise agent',64,258,1472,43,{size:30,bold:true});
-    row(s,['Model:\nchoose next action','Tool:\nread menu A','Model:\ninterpret and decide','Tool:\nread menu B','More model/tool\nround trips'],324,['model','tool','model','tool','model'],240,68);
-    text(s,'Program label','Program-based execution',64,502,1472,43,{size:30,bold:true});
-    row(s,['Model:\nwrite a plan','Tools:\nretrieve offers','Code:\nselect the minimum','Return\nthe answer'],568,['model','tool','code','tool']);
-    text(s,'Food saving','Saving: avoid model decisions where the next operation is already determined.',64,742,1472,53,{size:28,color:P.blue});
-    footer(s,'Agent JIT: food-delivery benchmark task. Both rows are explanatory schematics.',R.jitFull);
+    const s=slide('One unnecessary model call, removed',
+      'Agent JIT Appendix F presents a valid but suboptimal plan that computes a count, then invokes ai_eval merely to express the known number. Its selected code-plan example formats the answer using ordinary code. This slide isolates that final difference and holds the five input records fixed; it does not equate the full paper plans, which also differ in their selection/navigation code. The count is already three. On the left an extra model request is asked to turn that number into text. On the right a formatted string does that directly. Plan generation may still use a model. The saving being illustrated is the removal of this execution-time formatting request, not the elimination of all LLM use or a measured speedup.',[R.jitFull+'#A6']);
+    text(s,'Known value','The computation has already produced count = 3.',64,170,1472,60,{size:31,color:P.blue});
+    text(s,'Before label','Before: ask the model to report 3',64,276,700,43,{size:30,bold:true,color:P.purple});
+    text(s,'After label','After: format the known value',856,276,680,43,{size:30,bold:true,color:P.green});
+    text(s,'Before code','result = await ai_eval(\n    "Report how many qualify",\n    count=count\n)',64,344,700,222,{size:27,mono:true,fill:P.lightPurple,pad:22});
+    text(s,'After code','result = f"{count} of 5 qualify."',856,344,680,222,{size:27,mono:true,fill:P.lightGreen,pad:22});
+    text(s,'Before event','An additional model request\nis made during execution.',64,606,700,95,{size:28});
+    text(s,'After value','Output: "3 of 5 qualify."\nOrdinary string formatting.',856,606,680,95,{size:28});
+    text(s,'What changed','The number is already known. Only the way it becomes text changes.',64,744,1472,50,{size:29,color:P.blue});
+    footer(s,'Adapted from Agent JIT Appendix F, Plans B/C. Plan-generation model calls are outside this excerpt.',R.jitFull+'#A6');
   }
   {
-    const s=slide('A program can use data the model has not seen',
-      'A model can write a loop without knowing the values that the loop will later receive. In this illustrative program it knows that read_offer takes a restaurant and returns an offer with a comparable price. The executor retrieves the actual data, stores it and computes the minimum. That removes the need to show every intermediate value to the model merely so it can request the next predictable step. This requires suitable tool interfaces and handling for missing offers or errors. If menu interpretation or an exceptional decision genuinely needs the model, that call can remain in the generated program. The pseudocode is a teaching example and does not claim to be the paper\'s exact API.',[R.jit]);
-    text(s,'Program premise','The model writes the procedure. The executor supplies values when it runs.',64,170,1472,72,{size:30,color:P.blue});
-    text(s,'Illustrative program','offers = []\nfor restaurant in restaurants:\n    offer = read_offer(restaurant)\n    offers.append(offer)\ncheapest = min(offers, key=price)\nreturn cheapest',64,298,800,322,{size:27,mono:true,fill:P.tint,pad:22});
-    sub(s,'Before execution','The model needs the task\nand the tool interfaces.',964,304,572,105);
-    sub(s,'During execution','The program receives prices\nand performs the comparison.',964,490,572,105);
-    text(s,'Program conditions','Assumption: the tools return usable, comparable prices. Exceptional cases still need handling.',64,722,1472,73,{size:27});
-    footer(s,'Illustrative pseudocode explaining Agent JIT\'s code-plan idea. No runnable API or timing claim.',R.jit);
+    const s=slide('Generated code, executed with new data',
+      `This code adapts Agent JIT Appendix F Plan C. Tool names and the counting logic follow the paper, while the output wording is shortened. The model writes the procedure before these illustrative records arrive. At execution, goto_home establishes the home-page state and list_all_stores supplies structured records. The same loop counts ${count} qualifying entries in the first fixture and ${alternate} in the second fixture, without regenerating the plan. This is why a data dependency need not imply another model decision. Failures, absent fields and additional interface conditions still require handling; this excerpt explains the successful path rather than providing a complete application.`,[R.jitFull+'#A6']);
+    text(s,'Code premise','The model writes this procedure before the review counts arrive.',64,170,1472,72,{size:30,color:P.blue});
+    text(s,'Generated program label','Generated program, adapted from Plan C',64,270,850,43,{size:29,bold:true});
+    text(s,'Generated program','await goto_home()\nstores = await list_all_stores(detailed=True)\ncount = 0\nfor store in stores.items[:5]:\n    if store.review_count is not None:\n        if store.review_count < 20:\n            count += 1\nresult = f"{count} of 5 qualify."',64,336,850,366,{size:25,mono:true,fill:P.tint,pad:20});
+    text(s,'Data arriving label','Data arriving during execution',994,270,542,72,{size:29,bold:true});
+    text(s,'First input','First input:\n[8, 27, 12, 40, 19]\ncount = 3',994,368,542,138,{size:27,mono:true,color:P.green});
+    text(s,'Second input','Another input:\n[1, 2, 3, 4, 25]\ncount = 4',994,562,542,138,{size:27,mono:true,color:P.green});
+    text(s,'Input distinction','A new input changes the result. It does not necessarily require a new model decision.',64,748,1472,52,{size:28,color:P.blue});
+    footer(s,'Agent JIT Appendix F supplies the plan. Both input arrays are illustrative, not measured traces.',R.jitFull+'#A6');
   }
   {
-    const s=slide('Research: overlap independent investigations',
-      'Anthropic describes a deployed Research system with a lead agent and parallel research agents. A concrete task is identifying board members across companies. One agent could visit all companies sequentially; separate agents can instead research assigned sets concurrently and return findings for synthesis. The sets A, B and C in this diagram are our explanatory grouping, not the authors\' exact partition. The benefit comes from overlapping independent work and passing condensed findings back to the lead. Coordination and additional agents cost tokens and resources. Parallel execution can reduce elapsed time while increasing total cost, and tightly dependent tasks offer less opportunity. This is an engineering account of a production system, not an automatic workflow-compiler benchmark.',[R.anthropic]);
-    text(s,'Research task','Task: identify the board members of a set of companies.',64,170,1472,53,{size:31,color:P.blue});
-    text(s,'Sequential alternative','A sequential agent researches each company in turn.',64,236,1472,46,{size:27});
-    const lead=node(s,'Lead agent:\ndivide the work',64,414,320,122,'model',{size:29});
-    const workers=[['Company set A',300],['Company set B',464],['Company set C',628]].map(([label,y])=>node(s,'Research agent:\n'+label,638,y,370,100,'model',{size:27}));
-    const combine=node(s,'Combine findings\nand sources',1216,414,320,122,'model',{size:28});
-    for(const w of workers){arrow(s,lead,w,{kind:'elbow'});arrow(s,w,combine,{kind:'elbow'});}
-    text(s,'Parallel benefit','Independent searches overlap. More agents can also increase total token use.',64,762,1472,42,{size:27,color:P.blue});
-    footer(s,'Production example: Anthropic Research engineering account, 13 June 2025. Assignment schematic.',R.anthropic);
+    const s=slide('Parallel research with concrete assignments',
+      'This is a worked research request using real paper facts: compare the object edited by CAKE with the object compiled by Agent JIT. One research task reads CAKE sections 2–4 and returns GPU schedules with its source. Another reads Agent JIT section 3 and returns executable tool plans with its source. The lead can combine those two sourced records into the displayed distinction. The assignments can proceed independently because neither paper fact requires the other task to finish. This is an authored assignment illustrating the orchestrator/worker pattern described in Anthropic\'s production Research account, not a captured Claude execution or a new performance result. The short comparison concerns one aspect of each system, not their full architectures.',[R.anthropic,R.cake,R.jit]);
+    text(s,'Research request','Request: explain how CAKE and Agent JIT differ.',64,170,1472,60,{size:31,color:P.blue});
+    const req=node(s,'Compare\nCAKE and Agent JIT',64,422,320,122,'model',{size:29});
+    const a=node(s,'Read: CAKE v1, §§2–4\nReturn: edits = GPU schedules',548,300,510,136,'tool',{size:26});
+    const b=node(s,'Read: Agent JIT v2, §3\nReturn: compiles = tool plans',548,578,510,136,'tool',{size:26});
+    const out=node(s,'Sourced comparison\nCAKE: kernel schedules\nAgent JIT: agent plans',1220,405,316,156,'code',{size:25});
+    arrow(s,req,a,{kind:'elbow'});arrow(s,req,b,{kind:'elbow'});arrow(s,a,out,{kind:'elbow'});arrow(s,b,out,{kind:'elbow'});
+    text(s,'Research effect','The independent readings can overlap. Their source references travel with the findings.',64,754,1472,50,{size:28,color:P.blue});
+    footer(s,'Worked assignment using real papers. Pattern: Anthropic Research. This is not a captured agent run.',R.anthropic);
   }
   {
-    const s=slide('Music library: reuse information already obtained',
-      'The AgentPRO example asks for four most-played R&B songs across saved songs, albums and playlists. During the task, current playlist membership information is already available. Freshly generated code would fetch playlist data again just to recover song IDs. Under the stated completeness, authorization, snapshot and consumer conditions, the optimizer can use the available IDs instead. The song-detail requests and ranking still execute. Figure 2 reports four planned playlist reads becoming zero dispatches with 79 song-detail reads unchanged. That operation-level rewrite does not itself remove the fresh model call. The diagram simplifies the data-reuse mechanism; it is not the whole application. If assumptions fail, the original operation remains available as fallback.',[R.proFull+'#S2',R.proFull+'#S4.SS4']);
-    text(s,'Music task','Task: find four most-played R&B songs across the user\'s libraries.',64,170,1472,72,{size:30,color:P.blue});
-    text(s,'Music before label','Before the read-reuse transformation',64,270,1472,43,{size:30,bold:true});
-    row(s,['Read the\nlibraries','Fetch playlist\nIDs again','Fetch required\nsong details','Rank the\ncandidates'],330,['tool','attention','tool','code']);
-    text(s,'Music after label','With an eligible reuse',64,504,1472,43,{size:30,bold:true});
-    row(s,['Read the\nlibraries','Reuse current\nplaylist IDs','Fetch required\nsong details','Rank the\ncandidates'],564,['tool','code','tool','code']);
-    text(s,'Reuse condition','Reuse requires complete, still-valid data and matching access/snapshot conditions.\nThe remaining song-detail reads and ranking still execute.',64,726,1472,78,{size:26});
-    footer(s,'AgentPRO Figure 2, AppWorld task. Read-reuse schematic; a model call need not disappear.',R.proFull);
+    const s=slide('Reuse playlist IDs instead of fetching them again',
+      `AgentPRO section 4.4 replaces a restricted playlist read with a current membership-ID view. This slide gives that operation a concrete illustrative value: p.song_ids contains ${ids}. The before and after excerpts keep the ID consumer unchanged. Both populate the candidate set with the same three IDs under the stated assumptions; the after view does not claim to reproduce every field of a playlist response. The replacement is permitted only for the supported ID-only consumer and valid current membership/authorization/data scope. The original API remains a fallback. The paper's Figure 2 reports four playlist reads removed with 79 song-detail reads retained; the song IDs displayed here are invented fixtures rather than those task IDs.`,[R.proFull+'#S4.SS4']);
+    text(s,'Known membership',`Current library record: p.song_ids = [${ids}]`,64,170,1472,60,{size:30,color:P.blue});
+    text(s,'Read before label','Before: fetch the playlist response',64,278,700,43,{size:29,bold:true});
+    text(s,'Read after label','After: construct the required ID view',856,278,680,43,{size:29,bold:true});
+    text(s,'Read before code','response = read_playlist(p)\nids.update(\n    song["id"]\n    for song in response["songs"]\n)',64,346,700,248,{size:25,mono:true,fill:P.pale,pad:20});
+    text(s,'Read after code','response = membership_id_view(p)\nids.update(\n    song["id"]\n    for song in response["songs"]\n)',856,346,680,248,{size:25,mono:true,fill:P.lightGreen,pad:20});
+    text(s,'Read before output',`Candidate IDs: {${ids}}`,64,628,700,50,{size:29,color:P.green});
+    text(s,'Read after output',`Candidate IDs: {${ids}}`,856,628,680,50,{size:29,color:P.green});
+    text(s,'Read guard','Valid for ID-only consumers and still-valid membership.\nIf another field or a fresh read is required, retain the original API call.',64,724,1472,78,{size:27});
+    footer(s,'Adapted from AgentPRO §4.4. IDs are illustrative; this is a restricted view, not full-response equivalence.',R.proFull+'#S4.SS4');
   }
   {
-    const s=slide('Invoices: choose an appropriate executor',
-      'This invoice-processing service is an illustrative business example, not a reported deployment of FlowCompile. An expensive design might ask a large model to do every step. A more deliberate design uses a model where unstructured interpretation helps, ordinary arithmetic for exact calculations, a database and comparison code for exact fields, and stronger reasoning or human review for unresolved ambiguity. Some extraction work may also have deterministic implementations; the table is one possible allocation, not a universal recipe. Changing the allocation must preserve required task quality. FlowCompile supplies a narrower research analogy: it searches choices of model, reasoning budget and supported workflow structure. It does not demonstrate automatically replacing arbitrary invoice operations with ordinary software.',[R.flow]);
-    text(s,'Invoice scope','Illustrative business example: the same invoice task can use different executors.',64,170,1472,72,{size:30,color:P.blue});
-    table(s,[['Step','An expensive allocation','An alternative to evaluate'],['Extract invoice fields','Large model','A smaller model, if extraction stays accurate'],['Calculate totals and tax','Large model','Ordinary arithmetic code'],['Match an order number','Large model','Database lookup and exact comparison'],['Resolve an ambiguous item','Large model','Specialist model or human review']],[430,430,612],266,[62,116,116,116,116],26);
-    footer(s,'Illustration, not a measured deployment. Model/budget selection is the connection to FlowCompile.',R.flow);
+    const s=slide('An invoice becomes fields, arithmetic and a check',
+      `This constructed invoice has ${inv.quantity} units at €${inv.unit_price_eur}, a twenty-percent VAT rate, order ${inv.order} and a stated total of €${inv.stated_total_eur}. A model can extract fields from an unfamiliar document. Ordinary software can then compare the extracted quantity/unit price with the purchase order and compute subtotal €${subtotal}, VAT €${vat} and total €${total}. Those checks expose specific reasons an extracted record may be wrong, instead of asking a model to repeat exact arithmetic. The example is illustrative, not a FlowCompile deployment or tax/accounting guidance. The connection to workflow optimization is allocating interpretation to a suitable model and deterministic checks to ordinary software.`,[R.flow]);
+    text(s,'Invoice task','Sample task: extract this invoice and check it against purchase order PO-17.',64,170,1472,72,{size:30,color:P.blue});
+    text(s,'Invoice record label','Extracted invoice record',64,278,700,43,{size:29,bold:true,color:P.purple});
+    text(s,'Invoice record',`invoice: ${inv.id}\norder: ${inv.order}\nquantity: ${inv.quantity}\nunit_price: €${inv.unit_price_eur}.00\nVAT: 20%\nstated_total: €${total}.00`,64,344,700,330,{size:29,mono:true,fill:P.lightPurple,pad:22});
+    text(s,'Purchase order label','Database result and exact checks',856,278,680,43,{size:29,bold:true});
+    table(s,[['Field','Invoice','PO-17'],['Quantity','10','10'],['Unit price','€12','€12']],[250,215,215],344,[54,66,66],26,856);
+    text(s,'Invoice arithmetic',`10 × €12 = €${subtotal}\n€${subtotal} × 20% = €${vat}\n€${subtotal} + €${vat} = €${total}`,856,558,680,127,{size:29,mono:true});
+    node(s,`Stated total €${total}: matches`,856,714,680,72,'code',{size:29});
+    text(s,'Invoice allocation','A model extracts the fields. Code performs the comparisons and arithmetic.',64,732,700,70,{size:26,color:P.blue});
+    footer(s,'Constructed invoice and purchase-order values. This is not a reported FlowCompile deployment.',R.flow);
   }
   {
-    const s=slide('FlowCompile: choose configurations before deployment',
-      'A structured workflow exposes several sub-agents or model calls. FlowCompile profiles different model and reasoning-budget choices for those components, then composes estimates to search combinations without executing every full workflow. It retains configurations representing useful accuracy/latency trade-offs. Deployment can choose among those prepared configurations. The artifact is therefore a reusable set of choices, rather than one fixed fastest answer to every request. A smaller model or reduced reasoning budget may affect correctness of the answer, so held-out task quality belongs in evaluation. The paper evaluates math, question-answering and coding workflows. The invoice example on the previous slide only makes the allocation idea familiar.',[R.flow]);
-    text(s,'Configuration task','Choose which model and reasoning budget each workflow step receives.',64,170,1472,72,{size:30,color:P.blue});
-    row(s,['Profile\ncomponent choices','Estimate\ncombinations','Retain useful\nconfigurations','Select at\ndeployment'],308,['tool','code','code','tool']);
-    rule(s,64,502,1472);
-    sub(s,'Input','A known workflow, candidate models,\nbudgets and evaluation examples.',64,554,700,120);
-    sub(s,'Output','Reusable configurations with different\naccuracy and latency trade-offs.',856,554,680,120);
-    text(s,'Configuration quality','Changing the configuration can change answers. Measure quality together with cost and time.',64,746,1472,54,{size:27,color:P.blue});
-    footer(s,'FlowCompile, Figure 1 and §§3–4. Configuration search, not a reproduced experiment.',R.flow);
+    const s=slide('FlowCompile returns concrete model assignments',
+      'The assignments in this table are transcribed from the two example configurations drawn in FlowCompile Figure 1. The five roles remain recognizable, but the selected model size and reasoning-budget label differ. Configuration A uses Qwen3-1.7B/Low for the detailed generator, generator and refiner; its programmer uses 4B/Low and its ensembler 8B/Low. The other illustrated configuration uses 4B/High, 8B/High, 14B/Low, 4B/Low and 8B/High respectively. These are authors\' illustration values, not measured speed/accuracy results extracted from a specific evaluation run. FlowCompile profiles/searches choices and retains configurations for different operating preferences. Low and High here are the budget labels shown in that figure.',[R.flow+' (Figure 1, PDF p.4)']);
+    text(s,'Configuration input','Same five roles. Each role receives a model and a reasoning-budget choice.',64,170,1472,72,{size:30,color:P.blue});
+    table(s,[['Sub-agent role','Configuration A: model / budget','Configuration B: model / budget'],...D.flowcompile_figure1.rows],[430,521,521],270,[62,92,92,92,92,92],26);
+    footer(s,'Exact assignments from the authors\' Figure 1. These illustrate configurations, not measured timings.',R.flow);
   }
   {
-    const s=slide('How a workflow optimizer works',
-      'A developer can redesign a workflow manually. Workflow-optimization systems attempt to select or apply changes systematically. They need an explicit account of steps, dependencies and tool behavior, plus observations about cost and task quality. The output may be executable code, an execution plan, placement decisions or a selected configuration. Rules, cost models and agents are different possible implementation mechanisms. MLIR is one way to represent operations and dependencies in the Stanford/Gimlet proposal; it does not by itself supply accurate effects or cost contracts. The diagram is an organizing explanation spanning several approaches, not one unified implementation already released by these papers. The Stanford/Gimlet system is a proposal with preliminary evaluation.',[R.hetero,R.jit,R.flow,R.pro]);
-    text(s,'Optimizer premise','Explicit steps and dependencies make execution choices available for analysis.',64,170,1472,72,{size:30,color:P.blue});
-    const input=node(s,'Workflow description\nand available tools',64,292,330,120,'tool',{size:28});
-    const opt=node(s,'Optimizer:\nselect or rewrite',635,292,330,120,'code',{size:28});
-    const output=node(s,'Execution plan\nor configuration',1206,292,330,120,'tool',{size:28});
-    arrow(s,input,opt);arrow(s,opt,output);
-    text(s,'Required information','Information the optimizer needs',64,466,1472,43,{size:30,bold:true});
-    sub(s,'Dependencies','Which steps need earlier results?',64,540,700,63);
-    sub(s,'Tool contracts','What must hold before and after a call?',856,540,680,63);
-    sub(s,'Measurements','Where do time and resources go?',64,668,700,63);
-    sub(s,'Task requirements','What outcome must still be achieved?',856,668,680,63);
-    footer(s,'Organizing schematic. Stanford/Gimlet, Agent JIT, FlowCompile and AgentPRO expose different choices.',R.hetero);
+    const s=slide('A concrete tool call rejected before execution',
+      'Agent JIT Appendix F Plan A lists stores and then calls get_store_details without navigating to a store. The list tool leaves page_type at home, while get_store_details requires store. The first excerpt therefore illustrates the paper\'s rejected state-flow pattern. The right excerpt adds goto_store using an ID already obtained from the list response; it is an illustrative correction satisfying this particular state requirement, not the complete selected paper plan or a proof of every condition. A legal call can still be unnecessary: when the list result already contains the needed review_count, the counting plan can avoid fetching details altogether. This separates correctness of composition from whether the extra work is useful.',[R.jitFull+'#A6']);
+    text(s,'State requirement','get_store_details() requires page_type = "store".',64,170,1472,60,{size:30,color:P.blue});
+    text(s,'Rejected plan label','Rejected pattern from Plan A',64,278,700,43,{size:29,bold:true,color:P.amber});
+    text(s,'Corrected plan label','Add the missing navigation',856,278,680,43,{size:29,bold:true,color:P.green});
+    text(s,'Rejected excerpt','stores = await list_all_stores(\n    detailed=True)\n# page_type = "home"\ndetails = await get_store_details()',64,346,700,230,{size:25,mono:true,fill:P.pale,pad:20});
+    text(s,'Corrected excerpt','await goto_store(store.id)\n# page_type = "store"\ndetails = await get_store_details()',856,346,680,230,{size:25,mono:true,fill:P.lightGreen,pad:20});
+    text(s,'Rejected outcome','Reject: the current page is home.\nThe call requires a store page.',64,610,700,93,{size:28});
+    text(s,'Corrected outcome','Given an ID from the list result,\nthis state requirement is satisfied.',856,610,680,93,{size:28});
+    text(s,'Another possible improvement','If the list already contains review_count, the extra details call can be avoided.',64,750,1472,50,{size:28,color:P.blue});
+    footer(s,'Agent JIT Appendix F supplies the rejected pattern. The navigation correction is an adapted excerpt.',R.jitFull+'#A6');
   }
   {
-    const s=slide('Four research approaches, different decisions',
-      'The shared word optimization hides different outputs. Stanford/Gimlet exposes agent tasks and lower-level work for heterogeneous placement. FlowCompile prepares a reusable set of model/budget/workflow configurations. Agent JIT turns an incoming task into checked executable tool plans and an execution strategy. AgentPRO transforms generation regions and eligible operations as plan, current-state or historical information is available. These approaches can be complementary, but they are not one interchangeable compiler or a maturity ranking. The table preserves important evidence limits: a preliminary architecture, a quality/performance trade-off, a tool-contract-based planner and a bounded guarded prototype.',[R.hetero,R.flow,R.jit,R.pro]);
-    table(s,[['Work','What it changes','When','Scope and limits'],['Stanford / Gimlet','Where exposed tasks\nand model work run','Planning and\nruntime design','Proposed architecture,\nearly evaluation'],['FlowCompile','Models, reasoning budgets\nand supported structure','Before\ndeployment','Answer quality\nmust be checked'],['Agent JIT','Executable tool plan\nand execution strategy','When a\ntask arrives','Known tools\nwith usable contracts'],['AgentPRO','Group model requests\nand reuse available data','Before, during\nand across runs','Selected rewrites\nwith checks/fallback']],[300,500,300,372],220,[62,126,126,126,126],25);
-    footer(s,'Sources: the four versioned papers in the notes and reference slide. This is a scope comparison.');
+    const s=slide('What the research artifacts look like',
+      'The table anchors each approach in an artifact rather than a generic optimizer box. Stanford/Gimlet Figure 7 illustrates decomposing llm.call into lower-level prefill/decode and communication operations. FlowCompile Figure 1 shows a concrete model/budget assignment for the programmer role. Agent JIT Appendix F shows returning a known count through ordinary string formatting. AgentPRO section 4.4 describes replacing a restricted playlist read with a membership-ID view. The excerpts are representative and abbreviated; they are not complete runnable inputs to one shared compiler. The Stanford/Gimlet representation remains an architecture illustration with preliminary evaluation.',[R.hetero,R.flow,R.jitFull+'#A6',R.proFull+'#S4.SS4']);
+    table(s,[['Work','Representative artifact / change','What the example is'],['Stanford / Gimlet','llm.call becomes expert.tp.prefill,\nexpert.tp.decode and communication','Figure 7\narchitecture illustration'],['FlowCompile','Programmer = Qwen3-4B\nReasoning budget = Low','Configuration A\nin Figure 1'],['Agent JIT','result = f"{count} of 5 qualify."\nreplaces an execution-time ai_eval call','Adapted counting\nexample, Appendix F'],['AgentPRO','read_playlist(p)\nbecomes membership_id_view(p)','Restricted rewrite\nin §4.4']],[300,800,372],220,[62,126,126,126,126],25);
+    footer(s,'Abbreviated artifacts from the versioned papers. Full explanations and links are in the notes.');
   }
   {
-    const s=slide('The improvement must survive the whole task',
-      'A workflow change should be judged against the complete task. Parallel search can reduce elapsed time while increasing total requests or model tokens. Combining model-generation duties can reduce repeated context but make a larger request harder, increasing repair cost. Reusing a record saves a read only while its validity assumptions hold. Selecting a cheaper model can change answer quality. For each candidate workflow, measure task success or quality together with end-to-end time and total resource cost, including failed attempts, recovery and any preparation cost that must be amortized. The table lists potential effects to evaluate, not universal wins or measured results of this deck.',[R.jit,R.pro,R.flow,R.anthropic]);
-    table(s,[['Change','Potential saving','What must be checked'],['Run independent work together','Shorter elapsed time','Task quality, dependencies\nand total resource use'],['Generate several duties\nin one model request','Fewer model round trips\nand repeated context','Completion and repair costs\nfor the larger request'],['Reuse an earlier observation','Fewer external reads','Completeness, freshness\nand access conditions'],['Use a smaller model / budget','Lower model cost\nor latency','End-to-end answer quality']],[430,470,572],220,[62,126,126,126,126],26);
-    footer(s,'Trade-offs grounded in the cited workflow systems. No new speedup or cost measurements.');
+    const s=slide('Checks on the worked examples',
+      'These constructed counterexamples show why a workflow rewrite needs more than a shorter-looking execution. If review_count is twenty, the under-twenty condition must be false; changing the comparison to less-than-or-equal would count the wrong record. A playlist ID-only view cannot satisfy a later request for the playlist name, so the original read must remain or be used as fallback. get_store_details cannot run in the home state under the paper\'s contract. If an invoice extractor returns quantity one for the constructed purchase order requiring ten, the exact comparison should flag the mismatch. These are illustrative checks based on the worked records and source contracts, not a newly executed evaluation suite or a general proof of workflow equivalence.',[R.jitFull+'#A6',R.proFull+'#S4.SS4']);
+    table(s,[['Concrete input','Shortcut or mistake','Required outcome'],['review_count = 20','Use n <= 20\nfor the “under 20” task','Reject the change:\n20 does not qualify'],['Consumer needs playlist.name','Supply only the ID view\n{17, 23, 41}','Retain/fall back to the read\nthat provides the needed field'],['Current page_type = "home"','Call get_store_details()','Reject until the required\nstore-page state holds'],['PO quantity = 10\nExtracted quantity = 1','Trust the extraction\nwithout comparison','Flag 10 != 1\nand correct or review it']],[430,500,542],220,[62,126,126,126,126],26);
+    footer(s,'Constructed failure cases, not measurements. State/read contracts follow Agent JIT and AgentPRO.');
   }
   {
-    const s=slide('The connection to our compiler investigation',
-      'There are two separate optimization objects in our project context. Improving a candidate IR/kernel concerns the performance of generated code. Improving the investigation workflow concerns the resources needed to search and evaluate candidates. For example, once the next build/check/measurement sequence is determined, the framework could run eligible deterministic stages without a fresh model decision between each one. Failures return diagnostics; measurements run only when the configured checks make them eligible. An agent can still decide what IR edit to try next. This slide is an illustrative design connection, not a claim that a new feature is implemented or that a particular validation/metric policy has been settled. Any saving must be tested with the quality of findings and total investigation cost.',[]);
-    sub(s,'Improve the generated code','Search for a better IR rewrite\nor compilation choice.',64,194,700,110);
-    sub(s,'Improve the investigation process','Reduce repeated orchestration\nand unnecessary work.',856,194,680,110);
-    rule(s,64,398,1472);
-    text(s,'Known sequence label','An already determined experiment sequence',64,450,1472,43,{size:30,bold:true});
-    row(s,['Build\nthe candidate','Run required\nchecks','Measure when\neligible','Record outcome\nand diagnostics'],530,['tool','tool','tool','code']);
-    text(s,'Model role','The framework can execute known steps. The agent makes the next choice when new reasoning is needed.',64,718,1472,78,{size:28,color:P.blue});
-    footer(s,'Illustrative connection to AscendNPU-IR research. This slide does not declare implementation status.');
+    const s=slide('One candidate, explicit execution and feedback',
+      'This is a concrete illustrative connection to our compiler-investigation framework, not an implemented API or captured report. The pseudocode states the already-determined procedure for a candidate: compile, check if compilation succeeded, validate under the configured fixture policy and measure only an eligible artifact. The sample branch has build.exit_code equal to one and an illustrative undefined-SSA diagnostic. The procedure returns that diagnostic instead of starting validation or an NPU measurement. An agent may then reason about another edit. This demonstrates what can run deterministically between model decisions; it does not settle the project\'s validation modes, metric, report schema or hardware integration.',[]);
+    text(s,'Candidate identity','Illustrative input: candidate-007.mlir',64,170,1472,60,{size:30,color:P.blue});
+    text(s,'Procedure label','A known experiment procedure',64,278,850,43,{size:29,bold:true});
+    text(s,'Procedure','build = compile(candidate)\nif build.exit_code != 0:\n    return feedback(build.stderr)\ncheck = validate(build.artifact)\nif not check.ok:\n    return feedback(check.details)\nreturn record(measure(build.artifact))',64,346,850,346,{size:25,mono:true,fill:P.tint,pad:20});
+    text(s,'Sample branch label','One concrete branch',994,278,542,43,{size:29,bold:true});
+    text(s,'Sample branch','build.exit_code = 1\n\nerror: undefined\nSSA value %17',994,346,542,205,{size:26,mono:true,color:P.amber});
+    text(s,'Sample outcome','Return the diagnostic.\nValidation and NPU\nmeasurement do not start.',994,610,542,115,{size:28,color:P.blue});
+    text(s,'Decision boundary','The next model decision can use the actual failure, rather than choosing each known step.',64,754,1472,48,{size:27});
+    footer(s,'Illustrative procedure and diagnostic. This is neither a captured run nor an implementation claim.');
   }
   {
     const s=slide('Sources and deeper reading',
-      'The deck simplifies the examples for learning. Agent JIT and AgentPRO supply benchmark tasks in simulated application environments. Anthropic supplies a production engineering account. FlowCompile supplies model/budget configuration search over evaluated benchmark workflows. The Stanford/Gimlet paper supplies the heterogeneous graph/MLIR proposal with preliminary evaluation. Invoice allocation and the Ascend investigation sequence are explicitly our illustrations. Open the reference companion in the repository for original figures, pinned implementation reviews and additional questions. No cited benchmark was reproduced.',[R.jit,R.pro,R.anthropic,R.flow,R.hetero]);
+      'The main code examples are adapted from Agent JIT Appendix F and AgentPRO section 4.4. FlowCompile Figure 1 supplies exact example model assignments. The parallel assignment uses sourced facts from CAKE and Agent JIT to illustrate the pattern in Anthropic\'s Research account. Stanford/Gimlet Figure 7 supplies the lower-level agent representation example. Review counts, store names, song IDs, invoice values and the candidate failure are explicitly constructed fixtures. They are not experimental measurements or captured model/tool outputs. All tables, code and diagrams remain editable.',[R.jitFull+'#A6',R.proFull+'#S4.SS4',R.flow,R.anthropic,R.cake,R.hetero]);
     const entries=[
-      ['Agent JIT: food comparison and executable plans','Winston et al. (2026). arXiv:2605.21470v2',R.jit],
-      ['AgentPRO: guarded reuse and generation boundaries','Ren and Wang (2026). arXiv:2611.00628v1',R.pro],
-      ['Claude Research: parallel investigations','Anthropic engineering account, 13 June 2025',R.anthropic],
-      ['FlowCompile: configuration before deployment','Li et al. (2026). arXiv:2605.13647v1',R.flow],
-      ['Agent graphs and heterogeneous placement','Asgar, Nguyen and Katti (2025). arXiv:2507.19635v1',R.hetero]
+      ['Agent JIT: actual code-plan examples','Appendix F: rejected call, unnecessary ai_eval and selected code plan',R.jitFull+'#A6'],
+      ['AgentPRO: the supported playlist-read rewrite','§4.4 and Figure 2: ID-only consumers, guards and fallback',R.proFull+'#S4.SS4'],
+      ['FlowCompile: example model/budget assignments','Figure 1, PDF p.4',R.flow],
+      ['Anthropic Research: parallel investigation pattern','Production engineering account, 13 June 2025',R.anthropic],
+      ['CAKE: agent-authored GPU schedules','§§2–4, arXiv:2608.12629v1',R.cake],
+      ['Stanford / Gimlet: decomposed agent representation','Figure 7, arXiv:2507.19635v1',R.hetero]
     ];
-    entries.forEach(([title,detail,url],i)=>{const y=186+i*116;text(s,title,title,64,y,1472,43,{size:30,bold:true,color:P.blue,url});text(s,title+' source',detail,64,y+49,1472,43,{size:25,url});});
-    text(s,'Source interaction','Click a source title to open it. Full explanations and URLs are also in the speaker notes.',64,782,1472,38,{size:23,color:P.muted});
+    entries.forEach(([title,detail,url],i)=>{const y=180+i*101;text(s,title,title,64,y,1472,40,{size:29,bold:true,color:P.blue,url});text(s,title+' source',detail,64,y+45,1472,44,{size:24,url});});
+    text(s,'Source interaction','Click a source title to open it. Input fixtures and fuller explanations accompany the deck.',64,802,1472,38,{size:22,color:P.muted});
   }
 }

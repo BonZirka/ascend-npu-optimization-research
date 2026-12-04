@@ -10,7 +10,7 @@ The systems become easier to distinguish when we name the thing that changes and
 | Agent JIT | Restaurant-counting task and contracted tools | Task-specific code plan and schedule | Contract checks, actual task outcome, execution timing |
 | CAKE | Fixed kernel contract and hardware | Hardware-explicit schedule; reviewed compiler-environment extensions in the outer loop | Compiler feedback, output checks, timing and broader dispatch tests |
 | Hyperloom | Serving mission and baseline | Accepted settings/framework/kernel integration | Whole-workload checks and baseline/final context |
-| KernelForge | Git workspace, kernel and protected driver | Selected implementation or assembly patch | Canonical build/check/measurement verdict and history |
+| KernelForge | Gluon softmax layout or assembly campaign, with a protected driver | Selected implementation or assembly patch | Canonical build/check/measurement verdict and history |
 | AgentPRO | Pending generated operation and current observation | Guarded workflow-region/operation changes | Applicability guards, preserved consumers and task outcome |
 | Stanford/Gimlet | Mixed model/tool execution graph | Proposed decomposition and resource placement | Dependency/cost contracts and system validation |
 | Fusion toolchains | Captured tensor computation | Kernel, engine or multi-backend executable artifacts | Eligibility, selected implementation and measured execution |

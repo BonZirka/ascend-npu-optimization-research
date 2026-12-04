@@ -138,5 +138,38 @@
         5
       ]
     ]
+  },
+  "kernelforge_gluon_layout": {
+    "status": "Baseline source inspected; candidate is constructed and not GPU-validated",
+    "source_revision": "40b68c4b6f5becd51919855d9e9b283fa07f4602",
+    "wavefront_lanes": 64,
+    "initial_warps": 4,
+    "cases": [
+      [
+        1024,
+        256
+      ],
+      [
+        4096,
+        1024
+      ]
+    ],
+    "baseline_size_per_thread": 1,
+    "candidate_size_per_thread": {
+      "1024": 4,
+      "other": "retain baseline"
+    },
+    "softmax_toy_row": [
+      "0",
+      "0",
+      "ln(2)",
+      "ln(4)"
+    ],
+    "softmax_toy_expected": [
+      0.125,
+      0.125,
+      0.25,
+      0.5
+    ]
   }
 }

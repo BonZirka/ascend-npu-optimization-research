@@ -3,6 +3,8 @@
 @media(max-width:1050px){header{min-height:64px;padding:12px 20px}.brand span{display:none}.layout{display:block}aside{display:none}.mobile-nav{display:flex;align-items:center;gap:12px;position:sticky;top:64px;z-index:3;background:#fff;padding:10px 20px;border-bottom:1px solid var(--line);font-size:14px}.mobile-nav select{width:100%;min-width:0;font-size:14px}main{padding:30px 32px 60px;max-width:1000px;margin:auto}h2{scroll-margin-top:140px}}
 @media(max-width:640px){body{font-size:17px}header{padding:10px 16px}.brand{font-size:17px}.header-actions{font-size:12px;gap:5px}.header-actions button{padding:6px 8px}#print{display:none}main{padding:27px 18px 50px}h1{font-size:34px}h2{font-size:24px;line-height:1.4;margin-top:37px}article>h1+p{font-size:19px}pre{padding:16px;font-size:13px}table{font-size:14px}th,td{padding:10px;min-width:110px}.data-flow{flex-direction:column;gap:5px}.data-flow>b{transform:rotate(90deg)}.data-flow>div{padding:12px 15px}.data-flow>div strong{font-size:15px}.data-flow span{font-size:14px}.figure-tools{flex-wrap:wrap}.figure-tools p{width:100%}.chapter-turn{gap:18px;font-size:15px}.time-track span,.parallel-tracks span{font-size:11px}.time-axis{font-size:11px}}
 @media print{header,aside,.mobile-nav,.chapter-turn,.source-file,dialog{display:none!important}.layout{display:block}main{max-width:none;padding:0}.chapter,.chapter[hidden]{display:block!important;break-before:page}.chapter:first-child{break-before:auto}body{font-size:11pt}h1{font-size:27pt}h2{font-size:17pt;break-after:avoid}article>h1+p{font-size:12pt}.chapter-label{font-size:9pt}figure img{max-height:21cm;object-fit:contain;object-position:left}figure,pre,tr{break-inside:avoid}pre{font-size:9pt;white-space:pre-wrap}pre code{white-space:pre-wrap}.table-wrap{overflow:visible}table{font-size:9pt}a{color:inherit}body.read-all .chapter+.chapter{border:0;margin:0;padding:0}}
+
+.ownership-viz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;margin:28px 0}.ownership-viz section{min-width:0;border-top:3px solid var(--blue);padding-top:10px}.ownership-viz section+section{border-top-color:var(--green)}.ownership-viz h3{font-size:20px;margin:9px 0}.ownership-viz p{font-size:14px;line-height:1.55}.ownership-viz dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);margin:18px 0;font-size:13px;line-height:1.6}.ownership-viz dt,.ownership-viz dd{margin:0;padding:9px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ownership-viz dt{font-weight:bold}.ownership-viz dd{font-family:SFMono-Regular,Consolas,monospace}.ownership-viz+p>em{font-size:13px;color:var(--muted)}@media(max-width:700px){.ownership-viz{grid-template-columns:1fr;gap:20px}.ownership-viz dl{font-size:14px}}@media print{.ownership-viz{break-inside:avoid}.ownership-viz dl{font-size:9pt}}
 </style></head>
 <body><header><a href="#start" class="brand">AI systems <span>Worked walkthroughs</span></a><div class="header-actions"><button id="read-all" type="button" aria-pressed="false">Read all chapters</button><button id="print" type="button">Print</button></div></header>
 <div class="mobile-nav"><label for="chapter-select">Chapter</label><select id="chapter-select"><option value="start">1. A request, a workflow, a kernel</option><option value="flowcompile">2. FlowCompile</option><option value="agent-jit">3. Agent JIT</option><option value="cake">4. CAKE</option><option value="hyperloom">5. Hyperloom</option><option value="kernelforge">6. KernelForge</option><option value="agentpro">7. AgentPRO</option><option value="workflow-ir">8. Stanford / Gimlet and agent IR</option><option value="fusion">9. Fusion and compiler responsibilities</option><option value="tilert">10. TileRT</option><option value="megakernels">11. Megakernel boundaries</option><option value="compare">12. Compare one artifact at a time</option></select></div>
@@ -441,8 +443,135 @@ Evidence may point to:
 <nav class="chapter-turn" aria-label="Chapter navigation"><a href="#cake"><span>Previous</span>CAKE</a><a href="#kernelforge" class="next"><span>Next</span>KernelForge →</a></nav><p class="source-file"><a href="chapters/04-hyperloom.md">Read the Markdown version</a></p></article>
 <article id="kernelforge" class="chapter" hidden data-title="KernelForge"><p class="chapter-label">06 / 12 · Agents optimizing implementations</p><h1>KernelForge</h1>
 <p>KernelForge is the bundled kernel-development subsystem in the reviewed Hyperloom repository. It can run a campaign directly or receive work through Hyperloom&#39;s Forge route. Its central object is a Git workspace containing an implementation and a protected measurement driver.</p>
-<p>The concrete example below is the shipped <code>examples/triton2asm-vector-add</code> at revision <code>40b68c4b6f5becd51919855d9e9b283fa07f4602</code>. It demonstrates an execution path; it explicitly does not promise a speedup.</p>
-<h2 id="kernelforge--step-1">1. Start with vector addition and an independent checker</h2>
+<p>Two examples show different kinds of work. First, the shipped Gluon softmax starting point supports a concrete layout-edit hypothesis. Second, the shipped Triton-to-assembly vector-add path shows binary reconstruction and validation. Sources use revision <code>40b68c4b6f5becd51919855d9e9b283fa07f4602</code>. The proposed softmax edit is constructed; it is not presented as a measured agent result.</p>
+<h2 id="kernelforge--step-1">1. Carry the CAKE comparison into this chapter</h2>
+<p>Both systems can use an agent to search faster GPU implementations. Both need an evaluation harness. The difference is the interface offered to the agent and the relationship to the compiler, rather than one system doing “real optimization” and the other merely running tests.</p>
+<div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Concrete question</th>
+<th>CAKE, covered earlier</th>
+<th>KernelForge in this chapter</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>What does the agent edit?</td>
+<td>A CAKE IR schedule exposing resources, roles, pipelines and synchronization</td>
+<td>The implementation surface selected for the campaign: here, Gluon source; in the later example, AMD assembly</td>
+</tr>
+<tr>
+<td>Where does the language come from?</td>
+<td>CAKE&#39;s own schedule representation and lowering environment</td>
+<td>An existing toolchain such as Gluon/Triton, HIP or an assembler</td>
+</tr>
+<tr>
+<td>How are physical decisions exposed?</td>
+<td>CAKE constructs make selected scheduling decisions explicit</td>
+<td>Backend-specific source may already expose them; Gluon explicitly describes element ownership</td>
+</tr>
+<tr>
+<td>What guides an edit?</td>
+<td>Compiler verification, localized diagnostics, supported cost/hardware models and execution evidence</td>
+<td>Task/backend guidance, existing compiler output, optional analysis/profiling and canonical runtime evidence</td>
+</tr>
+<tr>
+<td>What controls acceptance?</td>
+<td>The task contract and CAKE&#39;s evaluation workflow</td>
+<td>The protected driver, backend-specific checks and host KEEP/REVERT policy</td>
+</tr>
+<tr>
+<td>What can change in the compiler?</td>
+<td>A separate reviewed maintenance loop can extend CAKE&#39;s environment</td>
+<td>An ordinary campaign changes implementation code under the existing toolchain; it does not require extending the compiler</td>
+</tr>
+</tbody></table></div>
+<p>For example, reducing memory wait might lead a CAKE agent to revise pipeline roles or staging. A Forge agent using Gluon could revise element layout and launch choices. Both are physical implementation decisions. This comparison does not imply that Gluon lacks low-level control or that KernelForge lacks analysis. <a href="https://arxiv.org/abs/2608.12629v1">CAKE §§2–4</a>, <a href="../../research/approaches/KernelForge.md">KernelForge backend inventory</a></p>
+<h2 id="kernelforge--step-2">2. Give the agent a real optimization task: Gluon softmax</h2>
+<p>The pinned repository ships <code>src/kernelforge/examples/gluon-softmax-forge-loop</code>. It deliberately starts with a conservative layout and asks the agent to improve the kernel while preserving <code>softmax(x)</code> and the protected driver.</p>
+<p>The mathematical job normalizes each row:</p>
+<pre><code class="language-text">For row x:
+    shifted = x − max(x)
+    numerator = exp(shifted)
+    output = numerator / sum(numerator)
+
+Constructed four-element illustration:
+    x          = [0, 0, ln(2), ln(4)]
+    numerator  = [0.25, 0.25, 0.5, 1]
+    sum        = 2
+    output     = [0.125, 0.125, 0.25, 0.5]
+</code></pre>
+<p>The four-element row explains the arithmetic. The actual driver scores <code>(1024, 256)</code> and <code>(4096, 1024)</code> FP16 matrices, with FP32 internal normalization/reduction. The baseline is already fused: it loads a row, normalizes it and stores the result in one kernel. The optimization we follow is a layout/launch change, not discovering softmax fusion. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/examples/gluon-softmax-forge-loop/softmax_kernel.py">Shipped kernel</a>, <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/examples/gluon-softmax-forge-loop/program.md">task instructions</a></p>
+<h2 id="kernelforge--step-3">3. Inspect the concrete source choices</h2>
+<p>These are shortened excerpts from the shipped baseline. Imports, argument plumbing and the kernel body are omitted. AMD source, MIT license.</p>
+<pre><code class="language-python"># Baseline defaults in softmax_kernel.py
+_NUM_WARPS = 4
+_SIZE_PER_THREAD = 1
+
+# Inside the Gluon kernel:
+layout: gl.constexpr = gl.BlockedLayout(
+    size_per_thread=[SIZE_PER_THREAD],
+    threads_per_warp=[64],
+    warps_per_cta=[NUM_WARPS],
+    order=[0],
+)
+</code></pre>
+<p>Gluon&#39;s layout describes how a row&#39;s elements are distributed over registers, lanes and warps. This example targets CDNA, with 64 lanes per wavefront. The code uses the API name <code>num_warps</code>; the 64-lane arithmetic here is target-specific.</p>
+<p>The host helper starts from four warps and increases the count until the declared layout covers the padded row:</p>
+<pre><code class="language-python">num_warps = _NUM_WARPS
+size_per_thread = _SIZE_PER_THREAD
+while size_per_thread * _WAVEFRONT * num_warps &lt; block_size:
+    num_warps *= 2
+block_size = max(block_size, size_per_thread * _WAVEFRONT * num_warps)
+</code></pre>
+<p>For a width of 1,024, <code>block_size = 1024</code>. With one element per thread, four warps cover only <code>1 × 64 × 4 = 256</code> elements. The helper doubles to eight, then sixteen warps. The resulting declared tile is <code>1 × 64 × 16 = 1024</code>.</p>
+<h2 id="kernelforge--step-4">4. Propose a specific edit</h2>
+<p>The following is a <strong>constructed candidate</strong>, not a recovered agent patch or reported successful run. It retains the baseline settings for the narrow scored case and uses four elements per thread for the wide one:</p>
+<pre><code class="language-diff"> num_warps = _NUM_WARPS
+-size_per_thread = _SIZE_PER_THREAD
++size_per_thread = 4 if n_cols == 1024 else _SIZE_PER_THREAD
+ while size_per_thread * _WAVEFRONT * num_warps &lt; block_size:
+     num_warps *= 2
+</code></pre>
+<p>The existing loop now stops at four warps for a width of 1,024, since <code>4 × 64 × 4 = 1024</code>. The 256-column case retains one element per thread and four warps. Other widths follow the original path. This is a declared shape specialization within the kernel&#39;s existing public interface.</p>
+<div class="ownership-viz" role="img" aria-label="Illustrative element ownership for a 1024-element row. Before: sixteen 64-lane warps, one element per thread. Candidate: four 64-lane warps, four contiguous elements per thread."><section><h3>Baseline · wide row</h3><p>16 warps × 64 lanes × 1 element</p><dl><dt>Warp 0, lane 0</dt><dd>column 0</dd><dt>Warp 0, lane 1</dt><dd>column 1</dd><dt>Warp 0, lane 2</dt><dd>column 2</dd><dt>Warp 0, lane 63</dt><dd>column 63</dd></dl><p>Warp 1 covers 64–127; …<br>warp 15 covers 960–1023.</p></section><section><h3>Candidate · wide row</h3><p>4 warps × 64 lanes × 4 elements</p><dl><dt>Warp 0, lane 0</dt><dd>columns 0, 1, 2, 3</dd><dt>Warp 0, lane 1</dt><dd>columns 4, 5, 6, 7</dd><dt>Warp 0, lane 2</dt><dd>columns 8, 9, 10, 11</dd><dt>Warp 0, lane 63</dt><dd>columns 252–255</dd></dl><p>Warp 1 covers 256–511; …<br>warp 3 covers 768–1023.</p></section></div>
+
+<p><em>The drawing illustrates logical ownership for this blocked layout, not a dump of generated instructions or measured memory transactions.</em></p>
+<p>This changes work distribution while retaining the row operation, one-program-per-row scheme, masks and FP32 internal computation. It may make wider per-thread accesses possible and change reduction communication/resource use. The baseline can already have coalesced accesses across lanes, so the argument is not simply “uncoalesced becomes coalesced.”</p>
+<p>The candidate could also lose: more live values per thread can increase register pressure; fewer participating threads can change available parallelism; the compiler may generate an unfavorable implementation. Inspecting source does not establish a speedup or a particular load instruction. Those are questions for the generated code and measurement.</p>
+<h2 id="kernelforge--step-5">5. Follow the candidate into the host&#39;s decision</h2>
+<p>The agent edits <code>softmax_kernel.py</code>; the Gluon/Triton toolchain compiles it. The protected driver imports <code>softmax(x)</code>, compares its result with <code>torch.softmax</code>, and measures the declared cases through its graph harness. KernelForge then applies its canonical gate rather than accepting the agent&#39;s narrative.</p>
+<div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Observation after this edit</th>
+<th>What the host can conclude</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The new layout does not compile</td>
+<td>Reject this candidate and return the compiler failure as evidence</td>
+</tr>
+<tr>
+<td>It compiles but fails the declared numerical checks</td>
+<td>Reject; a timing improvement cannot compensate for that failure</td>
+</tr>
+<tr>
+<td>Checks pass but the aggregate improvement is insufficient</td>
+<td>Do not KEEP this candidate</td>
+</tr>
+<tr>
+<td>Checks pass and canonical measurements meet the configured gate</td>
+<td>It can become the incumbent for this campaign&#39;s task contract</td>
+</tr>
+</tbody></table></div>
+<p>For the narrow case, launch/other fixed overhead can dominate. A layout change targeted at the wide case need not improve both cases. Changed reduction order can also change rounding, even though the mathematical formula is unchanged. The fixed numerical contract and both scored cases therefore remain relevant. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/examples/gluon-softmax-forge-loop/driver.py">Shipped driver</a></p>
+<p>No timing is invented for this candidate. The examples index separately reports a 1.56× wide-case gain, but it does not ship the optimized patch; the inspected description does not establish that the exact edit above produced that number. This walkthrough therefore uses the shipped starting point and a transparent hypothesis, not a fabricated success story. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/examples/README.md">Pinned examples index</a></p>
+<h2 id="kernelforge--step-6">6. Recognize the range of possible work</h2>
+<p>The Gluon task also points to layout/warp coupling, supported AMD buffer operations and work-per-program changes. Each has its own legality, compiler-version and performance questions. These are instructions for an agent to investigate, not built-in transformations that the framework guarantees will win.</p>
+<p>Other declared campaigns broaden the scope: Triton source softmax can tune launch choices; a Triton-to-FlyDSL task first ports for correctness and then optimizes; fusion tasks can author eligible implementation/integration changes. Changing language is not permitted arbitrarily inside the current Gluon task. The task/backend contract determines the allowed surface.</p>
+<p>KernelForge&#39;s contribution is organizing and checking that search across existing implementation toolchains. CAKE&#39;s distinctive contribution is co-designing the schedule representation, compiler feedback and agent environment. Their capabilities overlap: both can expose low-level choices and both still need runtime evidence.</p>
+<p>The remaining example goes lower: it follows an existing kernel into assembly and back into its original launcher. That path explains how the framework could test direct instruction edits without inventing a second high-level compiler.</p>
+<h2 id="kernelforge--step-7">7. Start with vector addition and an independent checker</h2>
 <p>The task is FP32 elementwise addition. An illustrative input makes the contract visible:</p>
 <pre><code class="language-text">x = [1, -2, 0, 4]
 y = [3,  5, 0, -1]
@@ -450,12 +579,12 @@ required output = [4, 3, 0, 3]
 </code></pre>
 <p>An ordinary masked Triton kernel loads valid elements, adds them and stores the result. The driver launches that implementation and checks it against its oracle. The arrays above are constructed explanatory values, not the shipped test dataset.</p>
 <p>The campaign includes the workspace, kernel path, driver path, backend, target, task context and budget. The driver is part of the task contract rather than a file the optimizer may quietly weaken.</p>
-<h2 id="kernelforge--step-2">2. Capture one fixed specialization</h2>
+<h2 id="kernelforge--step-8">8. Capture one fixed specialization</h2>
 <p>For assembly editing, the adapter first resolves a fixed Triton specialization. Autotuning or heuristic choices must already be resolved. It captures the full AMDHSA assembly and specialization metadata while retaining the original caller&#39;s argument handling, constexprs and stream behavior.</p>
 <div class="data-flow artifact-flow" aria-label="Triton source to assembly to object to AMD code object to original launcher"><div><strong>Triton source</strong><span>fixed specialization</span></div><b aria-hidden="true">→</b><div><strong>Full .s</strong><span>instructions + metadata</span></div><b aria-hidden="true">→</b><div><strong>.o</strong><span>llvm-mc</span></div><b aria-hidden="true">→</b><div><strong>.hsaco</strong><span>ld.lld</span></div><b aria-hidden="true">→</b><div><strong>Original launcher</strong><span>bound to candidate</span></div></div>
 
 <p>Triton IR and LLVM IR exist inside the upstream compiler, but this adapter&#39;s editable checkpoint is final AMD assembly. Calling it a generic MLIR-editing harness would misidentify the artifact being changed. <a href="https://github.com/AMD-AGI/Hyperloom/tree/40b68c4b6f5becd51919855d9e9b283fa07f4602/examples/triton2asm-vector-add">Shipped example</a>, <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/kernel_backends/assembly/triton.py">Triton adapter</a></p>
-<h2 id="kernelforge--step-3">3. Prove that the edited path is actually consumed</h2>
+<h2 id="kernelforge--step-9">9. Prove that the edited path is actually consumed</h2>
 <p>Before trusting a search, the preparation procedure establishes an unchanged assembly roundtrip. It also uses negative controls:</p>
 <div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0"><table>
 <thead>
@@ -487,18 +616,18 @@ required output = [4, 3, 0, 3]
 </tr>
 </tbody></table></div>
 <p>These tests address a dangerous experimental error: editing a file while the launcher still executes a cached original binary. They do not prove all-input correctness. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/kernel_backends/assembly/prepare.py">Preparation source</a></p>
-<h2 id="kernelforge--step-4">4. Give the coding agent a bounded edit surface</h2>
+<h2 id="kernelforge--step-10">10. Give the coding agent a bounded edit surface</h2>
 <p>In this assembly campaign, the agent edits the declared <code>.s</code>; the launcher, manifest, oracle, specialization and ABI remain fixed. A hypothetical edit could change an instruction sequence or resource use while retaining the contract. This walkthrough does not invent a winning vector-add rewrite.</p>
 <p>Providers such as Claude or Codex supply coding sessions. Kernel backends determine the implementation surface and domain guidance. A provider and a backend are separate choices: “Codex” does not tell us whether the agent edits Triton source, HIP or assembly.</p>
 <p>The host collects the candidate, checks protected state, forces relevant rebuilds and performs canonical evaluation. Agent-written claims about a timing are not the acceptance measurement. Multiple reasoning lanes may work in separate workspaces; inspected device measurements are serialized through a queue.</p>
-<h2 id="kernelforge--step-5">5. Rebuild and reconnect the result</h2>
+<h2 id="kernelforge--step-11">11. Rebuild and reconnect the result</h2>
 <p>Reassembly requires target directives, kernel descriptors and metadata. <code>llvm-mc</code> produces a fresh <code>.o</code>; <code>ld.lld</code> links a <code>.hsaco</code> code object. The Triton adapter constructs a distinct compiled-kernel object for the caller rather than replacing a shared JIT cache entry in place.</p>
 <p>Changing a dtype, constexpr or compilation option changes specialization identity and requires a separate compatible campaign. Otherwise an apparent improvement might compare different programs or launch contracts. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/kernel_backends/assembly/compiler.py">Assembly compiler</a></p>
-<h2 id="kernelforge--step-6">6. Run the finite validation contract</h2>
+<h2 id="kernelforge--step-12">12. Run the finite validation contract</h2>
 <p>The vector-add example checks random/unit/near-zero/zero inputs, exact results, input preservation, a nondefault stream and graph replay after inputs change. Its numerical evidence covers eager/graph modes and repeated execution.</p>
 <p>If the output accidentally stays <code>[4, 3, 0, 3]</code> after inputs change, replaying the old result would fail a meaningful test. That is more informative than seeing a candidate compile successfully. It still tests finite cases, not arbitrary assembly equivalence.</p>
 <p>Assembly campaigns use an additional task-suite gate; generic source backends use their driver gate. The actual contract is backend-specific. <a href="https://github.com/AMD-AGI/Hyperloom/tree/40b68c4b6f5becd51919855d9e9b283fa07f4602/examples/triton2asm-vector-add">Example driver</a>, <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/evaluation/scoring.py">gate selection</a></p>
-<h2 id="kernelforge--step-7">7. Let the host decide KEEP or REVERT</h2>
+<h2 id="kernelforge--step-13">13. Let the host decide KEEP or REVERT</h2>
 <p>For each scored case, a speedup ratio compares pristine time with candidate time. The campaign aggregates ratios and collects three canonical score measurements. The admission margin depends on spread and has a minimum threshold; assembly adds its task and aggregate-time conditions.</p>
 <p>An <strong>illustrative</strong> two-case comparison explains why aggregates need care:</p>
 <div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0"><table>
@@ -525,7 +654,7 @@ required output = [4, 3, 0, 3]
 </tbody></table></div>
 <p>The arithmetic mean of ratios is about 1.455×, even though the large case regresses. A campaign score is therefore not a universal no-regression guarantee. This table is not a KernelForge run or a complete simulation of its acceptance gate.</p>
 <p>Accepted candidates become the new incumbent; others are discarded/reverted. The record retains attempts, outcomes and context. <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/src/kernelforge/workflows/forge_loop/iteration/attempt_verdict.py">Canonical verdict</a></p>
-<h2 id="kernelforge--step-8">8. Separate campaign output from a compiler improvement</h2>
+<h2 id="kernelforge--step-14">14. Separate campaign output from a compiler improvement</h2>
 <p>The campaign can return a selected implementation/patch, measurements, history and resumable state. Knowledge-base export is not the same as a portable executable archive. If invoked through Hyperloom, the patch still needs surrounding-workload integration and measurement.</p>
 <p>This path is especially relevant to our compile–rewrite–rebind idea. However, AMD code objects, ROCm tools and final assembly are not substitutes for Ascend&#39;s IR checkpoints and object/runtime contracts. The fact that a binary edit improves one kernel does not automatically identify a general compiler pass.</p>
 <p>Further reading: <a href="../../research/approaches/KernelForge.md">full audit</a>, <a href="../../research/approaches/KernelForge%20-%20Interface%20inventory.md">interface inventory</a>, <a href="https://github.com/AMD-AGI/Hyperloom/blob/40b68c4b6f5becd51919855d9e9b283fa07f4602/docs/kernelforge/what-is-kernelforge.md">campaign overview</a>.</p>
@@ -782,7 +911,7 @@ Eligible tile-level overlap:
 </tr>
 <tr>
 <td>KernelForge</td>
-<td>Git workspace, kernel and protected driver</td>
+<td>Gluon softmax layout or assembly campaign, with a protected driver</td>
 <td>Selected implementation or assembly patch</td>
 <td>Canonical build/check/measurement verdict and history</td>
 </tr>
@@ -826,7 +955,7 @@ Eligible tile-level overlap:
 <p>Use the <a href="../ai-performance-reference-companion/index.html">original reference companion</a> for the shorter lookup entries. Follow each chapter&#39;s source links for the versioned work and deeper vault reviews. The walkthrough does not mark the project&#39;s research questions as solved.</p>
 <nav class="chapter-turn" aria-label="Chapter navigation"><a href="#megakernels"><span>Previous</span>Megakernel boundaries</a><a href="#start" class="next"><span>Back to</span>The beginning</a></nav><p class="source-file"><a href="chapters/11-compare.md">Read the Markdown version</a></p></article></main></div>
 <dialog id="figure-dialog" aria-labelledby="figure-title"><div class="figure-tools"><p id="figure-title"></p><button id="figure-fit" type="button">Fit</button><button id="figure-full" type="button">Original size</button><button id="figure-close" type="button">Close</button></div><div class="figure-viewport"><img id="figure-large" alt=""></div></dialog>
-<script>const chapterCatalog=[{"id":"start","title":"A request, a workflow, a kernel","group":"Orientation","file":"00-start.md","steps":[{"id":"start--step-1","label":"1. Follow a small request"},{"id":"start--step-2","label":"2. Identify the object being optimized"},{"id":"start--step-3","label":"3. Keep the compilation terminology precise"}]},{"id":"flowcompile","title":"FlowCompile","group":"Optimizing a workflow","file":"01-flowcompile.md","steps":[{"id":"flowcompile--step-1","label":"1. Give the workflow a task"},{"id":"flowcompile--step-2","label":"2. Specify what the search may change"},{"id":"flowcompile--step-3","label":"3. Collect intermediate examples"},{"id":"flowcompile--step-4","label":"4. Build a component catalogue"},{"id":"flowcompile--step-5","label":"5. Estimate a complete configuration"},{"id":"flowcompile--step-6","label":"6. Remove choices that offer no trade-off"},{"id":"flowcompile--step-7","label":"7. Save the result and use it on new requests"},{"id":"flowcompile--step-8","label":"8. Check the proxy against complete executions"},{"id":"flowcompile--step-9","label":"9. Account for the preparation cost and weak assumptions"}]},{"id":"agent-jit","title":"Agent JIT","group":"Optimizing a workflow","file":"02-agent-jit.md","steps":[{"id":"agent-jit--step-1","label":"1. Begin with a concrete browser task"},{"id":"agent-jit--step-2","label":"2. Compare candidate plans before executing them"},{"id":"agent-jit--step-3","label":"3. Identify the avoidable model decision"},{"id":"agent-jit--step-4","label":"4. Read the original architecture in that light"},{"id":"agent-jit--step-5","label":"5. Separate a data dependency from an execution choice"},{"id":"agent-jit--step-6","label":"6. State the actual output and evidence"}]},{"id":"cake","title":"CAKE","group":"Agents optimizing implementations","file":"03-cake.md","steps":[{"id":"cake--step-1","label":"1. Fix the mathematical job before changing its schedule"},{"id":"cake--step-2","label":"2. Read the paper&#39;s schedule fragment as a resource plan"},{"id":"cake--step-3","label":"3. Follow one proposed change"},{"id":"cake--step-4","label":"4. Separate the kernel loop from the compiler loop"},{"id":"cake--step-5","label":"5. Inspect what a successful result establishes"}]},{"id":"hyperloom","title":"Hyperloom","group":"Agents optimizing implementations","file":"04-hyperloom.md","steps":[{"id":"hyperloom--step-1","label":"1. Supply an optimization mission"},{"id":"hyperloom--step-2","label":"2. Follow a useful non-kernel finding"},{"id":"hyperloom--step-3","label":"3. Understand who authorizes execution"},{"id":"hyperloom--step-4","label":"4. Cross the kernel-backend boundary explicitly"},{"id":"hyperloom--step-5","label":"5. Re-evaluate the surrounding workload"},{"id":"hyperloom--step-6","label":"6. Read the persisted result"}]},{"id":"kernelforge","title":"KernelForge","group":"Agents optimizing implementations","file":"05-kernelforge.md","steps":[{"id":"kernelforge--step-1","label":"1. Start with vector addition and an independent checker"},{"id":"kernelforge--step-2","label":"2. Capture one fixed specialization"},{"id":"kernelforge--step-3","label":"3. Prove that the edited path is actually consumed"},{"id":"kernelforge--step-4","label":"4. Give the coding agent a bounded edit surface"},{"id":"kernelforge--step-5","label":"5. Rebuild and reconnect the result"},{"id":"kernelforge--step-6","label":"6. Run the finite validation contract"},{"id":"kernelforge--step-7","label":"7. Let the host decide KEEP or REVERT"},{"id":"kernelforge--step-8","label":"8. Separate campaign output from a compiler improvement"}]},{"id":"agentpro","title":"AgentPRO","group":"More workflow mechanisms","file":"06-agentpro.md","steps":[{"id":"agentpro--step-1","label":"1. Establish the data already in hand"},{"id":"agentpro--step-2","label":"2. Locate the exact operation in the authors&#39; figure"},{"id":"agentpro--step-3","label":"3. Check what makes the substitution valid"},{"id":"agentpro--step-4","label":"4. Carry evidence into later executions carefully"},{"id":"agentpro--step-5","label":"5. Name the result precisely"}]},{"id":"workflow-ir","title":"Stanford / Gimlet and agent IR","group":"More workflow mechanisms","file":"07-workflow-ir.md","steps":[{"id":"workflow-ir--step-1","label":"1. Start with a visible request dependency"},{"id":"workflow-ir--step-2","label":"2. Inspect the authors&#39; successive representations"},{"id":"workflow-ir--step-3","label":"3. Ask what a new placement costs"},{"id":"workflow-ir--step-4","label":"4. Distinguish a separate MLIR artifact example"},{"id":"workflow-ir--step-5","label":"5. Keep the two uses of MLIR apart"}]},{"id":"fusion","title":"Fusion and compiler responsibilities","group":"Device execution","file":"08-fusion.md","steps":[{"id":"fusion--step-1","label":"1. Compute the result in separate stages"},{"id":"fusion--step-2","label":"2. Change the output-processing boundary"},{"id":"fusion--step-3","label":"3. Place each tool at its actual decision layer"},{"id":"fusion--step-4","label":"4. Separate permission to fuse from a reason to fuse"}]},{"id":"tilert","title":"TileRT","group":"Device execution","file":"09-tilert.md","steps":[{"id":"tilert--step-1","label":"1. Follow two dependent tiles"},{"id":"tilert--step-2","label":"2. Read the execution-worker illustration"},{"id":"tilert--step-3","label":"3. Follow a request through a real serving boundary"},{"id":"tilert--step-4","label":"4. Distinguish the metrics before discussing a gain"}]},{"id":"megakernels","title":"Megakernel boundaries","group":"Device execution","file":"10-megakernels.md","steps":[{"id":"megakernels--step-1","label":"1. Define the output that must arrive first"},{"id":"megakernels--step-2","label":"2. Follow the phases in the concrete NH-TTS example"},{"id":"megakernels--step-3","label":"3. Estimate choices from reusable measurements"},{"id":"megakernels--step-4","label":"4. Read the result with its objective attached"},{"id":"megakernels--step-5","label":"5. Relate this back to the other chapters"}]},{"id":"compare","title":"Compare one artifact at a time","group":"Putting the systems together","file":"11-compare.md","steps":[{"id":"compare--step-1","label":"1. Put the outputs beside one another"},{"id":"compare--step-2","label":"2. Trace one hypothetical investigation through several layers"},{"id":"compare--step-3","label":"3. Keep the next research questions explicit"}]}];
+<script>const chapterCatalog=[{"id":"start","title":"A request, a workflow, a kernel","group":"Orientation","file":"00-start.md","steps":[{"id":"start--step-1","label":"1. Follow a small request"},{"id":"start--step-2","label":"2. Identify the object being optimized"},{"id":"start--step-3","label":"3. Keep the compilation terminology precise"}]},{"id":"flowcompile","title":"FlowCompile","group":"Optimizing a workflow","file":"01-flowcompile.md","steps":[{"id":"flowcompile--step-1","label":"1. Give the workflow a task"},{"id":"flowcompile--step-2","label":"2. Specify what the search may change"},{"id":"flowcompile--step-3","label":"3. Collect intermediate examples"},{"id":"flowcompile--step-4","label":"4. Build a component catalogue"},{"id":"flowcompile--step-5","label":"5. Estimate a complete configuration"},{"id":"flowcompile--step-6","label":"6. Remove choices that offer no trade-off"},{"id":"flowcompile--step-7","label":"7. Save the result and use it on new requests"},{"id":"flowcompile--step-8","label":"8. Check the proxy against complete executions"},{"id":"flowcompile--step-9","label":"9. Account for the preparation cost and weak assumptions"}]},{"id":"agent-jit","title":"Agent JIT","group":"Optimizing a workflow","file":"02-agent-jit.md","steps":[{"id":"agent-jit--step-1","label":"1. Begin with a concrete browser task"},{"id":"agent-jit--step-2","label":"2. Compare candidate plans before executing them"},{"id":"agent-jit--step-3","label":"3. Identify the avoidable model decision"},{"id":"agent-jit--step-4","label":"4. Read the original architecture in that light"},{"id":"agent-jit--step-5","label":"5. Separate a data dependency from an execution choice"},{"id":"agent-jit--step-6","label":"6. State the actual output and evidence"}]},{"id":"cake","title":"CAKE","group":"Agents optimizing implementations","file":"03-cake.md","steps":[{"id":"cake--step-1","label":"1. Fix the mathematical job before changing its schedule"},{"id":"cake--step-2","label":"2. Read the paper&#39;s schedule fragment as a resource plan"},{"id":"cake--step-3","label":"3. Follow one proposed change"},{"id":"cake--step-4","label":"4. Separate the kernel loop from the compiler loop"},{"id":"cake--step-5","label":"5. Inspect what a successful result establishes"}]},{"id":"hyperloom","title":"Hyperloom","group":"Agents optimizing implementations","file":"04-hyperloom.md","steps":[{"id":"hyperloom--step-1","label":"1. Supply an optimization mission"},{"id":"hyperloom--step-2","label":"2. Follow a useful non-kernel finding"},{"id":"hyperloom--step-3","label":"3. Understand who authorizes execution"},{"id":"hyperloom--step-4","label":"4. Cross the kernel-backend boundary explicitly"},{"id":"hyperloom--step-5","label":"5. Re-evaluate the surrounding workload"},{"id":"hyperloom--step-6","label":"6. Read the persisted result"}]},{"id":"kernelforge","title":"KernelForge","group":"Agents optimizing implementations","file":"05-kernelforge.md","steps":[{"id":"kernelforge--step-1","label":"1. Carry the CAKE comparison into this chapter"},{"id":"kernelforge--step-2","label":"2. Give the agent a real optimization task: Gluon softmax"},{"id":"kernelforge--step-3","label":"3. Inspect the concrete source choices"},{"id":"kernelforge--step-4","label":"4. Propose a specific edit"},{"id":"kernelforge--step-5","label":"5. Follow the candidate into the host&#39;s decision"},{"id":"kernelforge--step-6","label":"6. Recognize the range of possible work"},{"id":"kernelforge--step-7","label":"7. Start with vector addition and an independent checker"},{"id":"kernelforge--step-8","label":"8. Capture one fixed specialization"},{"id":"kernelforge--step-9","label":"9. Prove that the edited path is actually consumed"},{"id":"kernelforge--step-10","label":"10. Give the coding agent a bounded edit surface"},{"id":"kernelforge--step-11","label":"11. Rebuild and reconnect the result"},{"id":"kernelforge--step-12","label":"12. Run the finite validation contract"},{"id":"kernelforge--step-13","label":"13. Let the host decide KEEP or REVERT"},{"id":"kernelforge--step-14","label":"14. Separate campaign output from a compiler improvement"}]},{"id":"agentpro","title":"AgentPRO","group":"More workflow mechanisms","file":"06-agentpro.md","steps":[{"id":"agentpro--step-1","label":"1. Establish the data already in hand"},{"id":"agentpro--step-2","label":"2. Locate the exact operation in the authors&#39; figure"},{"id":"agentpro--step-3","label":"3. Check what makes the substitution valid"},{"id":"agentpro--step-4","label":"4. Carry evidence into later executions carefully"},{"id":"agentpro--step-5","label":"5. Name the result precisely"}]},{"id":"workflow-ir","title":"Stanford / Gimlet and agent IR","group":"More workflow mechanisms","file":"07-workflow-ir.md","steps":[{"id":"workflow-ir--step-1","label":"1. Start with a visible request dependency"},{"id":"workflow-ir--step-2","label":"2. Inspect the authors&#39; successive representations"},{"id":"workflow-ir--step-3","label":"3. Ask what a new placement costs"},{"id":"workflow-ir--step-4","label":"4. Distinguish a separate MLIR artifact example"},{"id":"workflow-ir--step-5","label":"5. Keep the two uses of MLIR apart"}]},{"id":"fusion","title":"Fusion and compiler responsibilities","group":"Device execution","file":"08-fusion.md","steps":[{"id":"fusion--step-1","label":"1. Compute the result in separate stages"},{"id":"fusion--step-2","label":"2. Change the output-processing boundary"},{"id":"fusion--step-3","label":"3. Place each tool at its actual decision layer"},{"id":"fusion--step-4","label":"4. Separate permission to fuse from a reason to fuse"}]},{"id":"tilert","title":"TileRT","group":"Device execution","file":"09-tilert.md","steps":[{"id":"tilert--step-1","label":"1. Follow two dependent tiles"},{"id":"tilert--step-2","label":"2. Read the execution-worker illustration"},{"id":"tilert--step-3","label":"3. Follow a request through a real serving boundary"},{"id":"tilert--step-4","label":"4. Distinguish the metrics before discussing a gain"}]},{"id":"megakernels","title":"Megakernel boundaries","group":"Device execution","file":"10-megakernels.md","steps":[{"id":"megakernels--step-1","label":"1. Define the output that must arrive first"},{"id":"megakernels--step-2","label":"2. Follow the phases in the concrete NH-TTS example"},{"id":"megakernels--step-3","label":"3. Estimate choices from reusable measurements"},{"id":"megakernels--step-4","label":"4. Read the result with its objective attached"},{"id":"megakernels--step-5","label":"5. Relate this back to the other chapters"}]},{"id":"compare","title":"Compare one artifact at a time","group":"Putting the systems together","file":"11-compare.md","steps":[{"id":"compare--step-1","label":"1. Put the outputs beside one another"},{"id":"compare--step-2","label":"2. Trace one hypothetical investigation through several layers"},{"id":"compare--step-3","label":"3. Keep the next research questions explicit"}]}];
 const chapterIds=new Set(chapterCatalog.map(c=>c.id));
 let all=false;
 function navigate(){

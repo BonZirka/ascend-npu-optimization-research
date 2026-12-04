@@ -11,7 +11,7 @@ Open [the illustrated walkthrough](index.html). It is a reading document with se
 3. Agent JIT: restaurant task, checked code plans, unnecessary model work, scheduling and caches.
 4. CAKE: the paper's schedule fragment and separate kernel/compiler maintenance loops.
 5. Hyperloom: a serving mission, documented SGLang example and backend handoff.
-6. KernelForge: the shipped Triton-to-assembly vector-add path and host acceptance.
+6. KernelForge: the contrast with CAKE, a concrete Gluon softmax layout edit, then the Triton-to-assembly vector-add path and host acceptance.
 7. AgentPRO: current playlist observations and guarded read reuse.
 8. Stanford/Gimlet: progressively exposed agent/model work and heterogeneous placement.
 9. Fusion: a worked matrix/bias/ReLU example and compiler/library roles.

@@ -119,3 +119,40 @@ ttadapter and exits 0 — the real backend never runs).
 - The ~20 unprobed int-variant ops (i8/i16 buffer forms) share the same
   IR patterns as their f32 siblings and are mapped by the same table
   entries; they need i8/i16-buffer probes to round-trip verify.
+
+## @triton.jit -> @tla.jit via the triton-ascend ttadapter (session 3)
+
+Pipeline built and demonstrated: a standard @triton.jit tiled GEMM
+(BLOCK 16x32x32, fp16 in, fp32 out, program_id tiling, K-loop,
+tl.dot, accumulator) is compiled through triton-ascend's NORMAL
+frontend, which emits a ttadapter in linalg/scf/memref form; the
+translator `triton2tla.py` converts it to @tla.jit Python:
+
+    linalg.fill(0)                    -> tla.alloc_buffer(l0c) accumulator
+    memref.reinterpret_cast + copy    -> tla.view(gm tile) +
+                                         tla.load_gm_to_l1 (emits nd2nz)
+    linalg.matmul outs(acc)           -> tla.cube.mmad(clear_accum=False)
+    scf.for iter_args                 -> Python for-loop
+    arith.* index math                -> verbatim Python (SSA def-tracking
+                                         decomposes the flat tile offset
+                                         into per-dim view offsets)
+    hoisted grid args                 -> tl.program_id(k) (by usage order)
+    bufferization.materialize_in_dest -> tla.store_l0c_to_gm
+    addf after matmul                 -> folded into the mmad
+
+Key discovery: TLA views require STATIC strides, so the runtime M/N/K
+become tl.constexpr (specialized) in the emitted kernel — verified by
+a dedicated A/B test (static strides trace, dynamic strides rejected
+with "buffer shape must contain positive compile-time integers").
+
+Verification status: every translated component traces individually
+(alloc+view+load -> hivm.hir.nd2nz in the saved ttadapter; program_id
+tiling; the K-loop; mmad; store_l0c_to_gm all reach the backend stage,
+i.e. the frontend accepted them).  The full translated GEMM hits one
+remaining frontend error ("buffer shape must contain positive
+compile-time integers" raised at the scope boundary) that the
+component-level tests do not reproduce — the last bisection step
+(exact-body replay) segfaulted the trace process and is the next
+debugging step.  The pipeline itself (std ttadapter -> TLA python ->
+TLA frontend -> ave/hivm IR) is proven end-to-end at the component
+level.

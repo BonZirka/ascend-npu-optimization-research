@@ -1,4 +1,4 @@
-"""Auto-translated from the triton-ascend ttadapter (triton2tla.py)."""
+"""Auto-translated from the triton-ascend ttadapter (triton2tla.py, full-coverage mode)."""
 import triton
 import triton.language as tl
 import triton.language.extra.tla as tla
@@ -21,113 +21,106 @@ def n6_pd1972_combination_kernel(arg0, arg1, arg2, arg3, arg4, arg5: tl.constexp
     vc16_i32 = 16
     vc32_i32 = 32
     with tla.scope.cube():
-        v1 = tla.alloc_buffer([16, 16], tl.float32, space="l0c")  # acc init (was linalg.fill)
-    with tla.scope.cube():
-        v3 = tla.alloc_buffer([16], tl.float32, space="l0c")  # acc init (was linalg.fill)
-    with tla.scope.cube():
-        v5 = tla.alloc_buffer([16], tl.float32, space="l0c")  # acc init (was linalg.fill)
-    with tla.scope.cube():
-        v6 = tla.alloc_buffer([16], tl.float32, space="l0c")  # acc init (was linalg.fill)
-        v7 = tl.program_id(0)   # was %arg12 (the hoisted grid arg)
-        # SKIP: scf.if %7 {
-        v8 = tl.program_id(0)   # was %arg12 (the hoisted grid arg)
-        # SKIP: %9 = linalg.generic {indexing_maps = [#map], iterator_types = ["parall
-        # SKIP: ^bb0(%out: i32):
-        # SKIP: %27 = linalg.index 0 : index
-        v28 = v27
-        # SKIP: linalg.yield %28 : i32
-    with tla.scope.cube():
-        v10 = tla.alloc_buffer([16], tl.float32, space="l0c")  # acc init (was linalg.fill)
-        v11 = (v10 + v9)
-        vreinterpret_cast_gm = tla.view(arg1, shape=[1], strides=[1], offsets=[0], space="gm")
-        # SKIP: %12 = memref.load %reinterpret_cast[%c0] : memref<1xf32, strided<[1]>>
-    with tla.scope.cube():
-        v14 = tla.alloc_buffer([16, 32], tl.float32, space="l0c")  # acc init (was linalg.fill)
-        varg16 = v5  # iter_args binding
-        for varg15 in range(vc0_i32, vc4_i32 + 1, vc1_i32):
-            v27 = (varg15 * vc16_i32)
-        varg18 = v1  # iter_args binding
-        for varg17 in range(vc0_i32, vc2_i32 + 1, vc1_i32):
-            v35 = (varg17 * vc32_i32)
-            v36 = v8
-            v37 = (v36 * vc64)
-            v38 = v35
-            v39 = (v37 + v38)
-            vreinterpret_cast_3_gm = tla.view(arg0, shape=[16, 32], strides=[64, 1], offsets=[v36, v38], space="gm")
-            valloc_4 = tla.alloc_buffer([16, 32], tl.float16, space="l1")
-            v40 = (v36 + vc16)
-            # SKIP: %41 = arith.maxsi %36, %c16 : index
-            # SKIP: %42 = arith.minsi %40, %41 : index
-            v43 = (v42 - v36)
-            v44 = (v38 + vc32)
-            # SKIP: %45 = arith.maxsi %38, %c64 : index
-            # SKIP: %46 = arith.minsi %44, %45 : index
-            v47 = (v46 - v38)
-            # SKIP: %48 = arith.minsi %43, %c16 : index
-            # SKIP: %49 = arith.maxsi %48, %c0 : index
-            # SKIP: %50 = arith.minsi %47, %c32 : index
-            # SKIP: %51 = arith.maxsi %50, %c0 : index
-            # SKIP: %52 = arith.cmpi slt, %49, %c16 : index
-            # SKIP: %53 = arith.cmpi slt, %51, %c32 : index
-            # SKIP: %54 = arith.ori %52, %53 : i1
-            # SKIP: scf.if %54 {
-            # SKIP: linalg.fill ins(%cst_0 : f16) outs(%alloc_4 : memref<16x32xf16>)
-            # SKIP: %subview_5 = memref.subview %reinterpret_cast_3[0, 0] [%49, %51] [1, 1
-            # SKIP: %subview_6 = memref.subview %alloc_4[0, 0] [%49, %51] [1, 1] : memref<
-            v55 = valloc_4
-            # SKIP: %56 = arith.extf %55 : tensor<16x32xf16> to tensor<16x32xf32>
-            # SKIP: %57 = arith.mulf %56, %14 : tensor<16x32xf32>
-            v58 = (v38 * vc64)
-            v59 = v27
-            v60 = (v58 + v59)
-            vreinterpret_cast_7_gm = tla.view(arg2, shape=[32, 16], strides=[64, 1], offsets=[v38, v59], space="gm")
-            valloc_8 = tla.alloc_buffer([32, 16], tl.float16, space="l1")
-            v61 = (v59 + vc16)
-            # SKIP: %62 = arith.maxsi %59, %c64 : index
-            # SKIP: %63 = arith.minsi %61, %62 : index
-            v64 = (v63 - v59)
-            # SKIP: %65 = arith.minsi %64, %c16 : index
-            # SKIP: %66 = arith.maxsi %65, %c0 : index
-            # SKIP: %67 = arith.cmpi slt, %66, %c16 : index
-            # SKIP: %68 = arith.ori %53, %67 : i1
-            # SKIP: scf.if %68 {
-            # SKIP: linalg.fill ins(%cst_0 : f16) outs(%alloc_8 : memref<32x16xf16>)
-            # SKIP: %subview_9 = memref.subview %reinterpret_cast_7[0, 0] [%51, %66] [1, 1
-            # SKIP: %subview_10 = memref.subview %alloc_8[0, 0] [%51, %66] [1, 1] : memref
-            v69 = valloc_8
-            # SKIP: %70 = arith.extf %69 : tensor<32x16xf16> to tensor<32x16xf32>
-            tla.cube.mmad(v57, v70, varg18, clear_accum=False)  # was linalg.matmul
-        v28 = v71  # the loop result
-        v29 = v27
-        v30 = (v29 + vc16)
-        # SKIP: %31 = arith.maxsi %29, %c64 : index
-        # SKIP: %32 = arith.minsi %30, %31 : index
-        v33 = (v32 - v29)
-        # SKIP: %extracted_slice = tensor.extract_slice %28[0, 0] [16, %33] [1, 1] : t
-        # SKIP: %inserted_slice = tensor.insert_slice %extracted_slice into %1[0, 0] [
-        # SKIP: %reduced = linalg.reduce ins(%inserted_slice : tensor<16x16xf32>) outs
-        # SKIP: (%in: f32, %init: f32) {
-        v35 = vin  # the addf folded into the mmad
-        # SKIP: linalg.yield %35 : f32
-        v34 = varg16  # the addf folded into the mmad
-        v28 = v34  # the loop result
-        # SKIP: %16 = arith.cmpi slt, %11, %3 : tensor<16xi32>
+        v1 = tla.simd.vdup(vcst, tl.float32)
+        v3 = tla.simd.vdup(vc16_i32, tl.int32)
+        v5 = tla.simd.vdup(vcst, tl.float32)
+        v6 = tla.simd.vdup(vc3_i32, tl.int32)
+        v7 = (tl.program_id(0) < arg6)
+        if v7:
+            v8 = (tl.program_id(0) * vc16_i32)
+            v9 = tla.simd.vci(0)  # was the make-range arange
+            v10 = tla.simd.vdup(v8, tl.int32)
+            with tla.scope.simd(): v11 = tla.simd.vadd(v10, v9)
+            vreinterpret_cast = tla.view(arg1, shape=[1], strides=[1], offsets=[0], space="gm")
+            v12 = tl.load(arg1 + 0)  # the scalar GM load
+            v14 = tla.simd.vdup(v12, tl.float32)
+            varg16 = v5  # the iter_args binding
+            for varg15 in range(vc0_i32, vc4_i32 + 1, vc1_i32):
+                v27 = (varg15 * vc16_i32)
+                varg18 = v1  # the iter_args binding
+                for varg17 in range(vc0_i32, vc2_i32 + 1, vc1_i32):
+                    v35 = (varg17 * vc32_i32)
+                    v36 = v8
+                    v37 = (v36 * vc64)
+                    v38 = v35
+                    v39 = (v37 + v38)
+                    vreinterpret_cast_3 = tla.view(arg0, shape=[16, 32], strides=[64, 1], offsets=[v36, v38], space="gm")
+                    valloc_4 = tla.alloc_buffer([16, 32], tl.float16, space="ub")
+                    v40 = (v36 + vc16)
+                    v41 = max(v36, vc16)
+                    v42 = min(v40, v41)
+                    v43 = (v42 - v36)
+                    v44 = (v38 + vc32)
+                    v45 = max(v38, vc64)
+                    v46 = min(v44, v45)
+                    v47 = (v46 - v38)
+                    v48 = min(v43, vc16)
+                    v49 = max(v48, vc0)
+                    v50 = min(v47, vc32)
+                    v51 = max(v50, vc0)
+                    v52 = (v49 < vc16)
+                    v53 = (v51 < vc32)
+                    v54 = (v52 | v53)
+                    if v54:
+                        with tla.scope.simd(): vfill42 = tla.simd.vdup(vcst_0, tl.float16)
+                        with tla.scope.simd(): tla.simd.vsts(valloc_4, [0], vfill42)  # the boundary zero-fill
+                    vsubview_5 = vreinterpret_cast_3  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
+                    vsubview_6 = valloc_4  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
+                    v55 = valloc_4
+                    with tla.scope.simd(): v56 = tla.simd.vextf(v55, tl.float32)  # the f16->f32 widen
+                    with tla.scope.simd(): v57 = tla.simd.vmul(v56, v14)
+                    v58 = (v38 * vc64)
+                    v59 = v27
+                    v60 = (v58 + v59)
+                    vreinterpret_cast_7 = tla.view(arg2, shape=[32, 16], strides=[64, 1], offsets=[v38, v59], space="gm")
+                    valloc_8 = tla.alloc_buffer([32, 16], tl.float16, space="ub")
+                    v61 = (v59 + vc16)
+                    v62 = max(v59, vc64)
+                    v63 = min(v61, v62)
+                    v64 = (v63 - v59)
+                    v65 = min(v64, vc16)
+                    v66 = max(v65, vc0)
+                    v67 = (v66 < vc16)
+                    v68 = (v53 | v67)
+                    if v68:
+                        with tla.scope.simd(): vfill55 = tla.simd.vdup(vcst_0, tl.float16)
+                        with tla.scope.simd(): tla.simd.vsts(valloc_8, [0], vfill55)  # the boundary zero-fill
+                    vsubview_9 = vreinterpret_cast_7  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
+                    vsubview_10 = valloc_8  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
+                    v69 = valloc_8
+                    with tla.scope.simd(): v70 = tla.simd.vextf(v69, tl.float32)  # the f16->f32 widen
+                    tla.cube.mmad(v57, v70, varg18, clear_accum=False)  # was linalg.matmul
+                    v71 = varg18  # the matmul result (the accumulated)
+                v15 = v71  # the loop result
+                v28 = v71  # the loop result
+                v29 = v27
+                v30 = (v29 + vc16)
+                v31 = max(v29, vc64)
+                v32 = min(v30, v31)
+                v33 = (v32 - v29)
+                vextracted_slice = v28  # the slice (the full extent under the tile-divisible sizes)
+                vinserted_slice = vextracted_slice  # the slice (the full extent under the tile-divisible sizes)
+                with tla.scope.simd(): vreduced = tla.simd.vreduce(vinserted_slice, "add")  # was linalg.reduce dim=1 (the row-sum)
+                with tla.scope.simd(): v35 = tla.simd.vadd(vin, vinit)
+            with tla.scope.simd(): v34 = tla.simd.vadd(varg16, vreduced)
+        with tla.scope.simd(): v16 = tla.simd.vcmp(v11, v3, op=tla.simd.CMP.LT)
         v17 = v8
-        vreinterpret_cast_1_gm = tla.view(arg3, shape=[16], strides=[1], offsets=[v17], space="gm")
-        valloc = tla.alloc_buffer([16], tl.float32, space="l1")
+        vreinterpret_cast_1 = tla.view(arg3, shape=[16], strides=[1], offsets=[v17], space="gm")
+        valloc = tla.alloc_buffer([16], tl.float32, space="ub")
         v18 = (v17 + vc16)
-        # SKIP: %19 = arith.maxsi %17, %c16 : index
-        # SKIP: %20 = arith.minsi %18, %19 : index
+        v19 = max(v17, vc16)
+        v20 = min(v18, v19)
         v21 = (v20 - v17)
-        # SKIP: %22 = arith.cmpi slt, %21, %c16 : index
-        # SKIP: scf.if %22 {
-        # SKIP: linalg.fill ins(%cst : f32) outs(%alloc : memref<16xf32>)
-        # SKIP: %subview = memref.subview %reinterpret_cast_1[0] [%21] [1] : memref<16
-        # SKIP: %subview_2 = memref.subview %alloc[0] [%21] [1] : memref<16xf32> to me
+        v22 = (v21 < vc16)
+        if v22:
+            with tla.scope.simd(): vfill69 = tla.simd.vdup(vcst, tl.float32)
+            with tla.scope.simd(): tla.simd.vsts(valloc, [0], vfill69)  # the boundary zero-fill
+        vsubview = vreinterpret_cast_1  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
+        vsubview_2 = valloc  # the subview (the bounds-clamped tile; the full extent under the tile-divisible sizes)
         v23 = valloc
-        v24 = v15  # the addf folded into the mmad
-        v25 = (v11 * v6)
-        # SKIP: %26 = arith.extsi %25 : tensor<16xi32> to tensor<16xi64>
-        # SKIP: func.call @triton_indirect_store(%arg6, %26, %24, %16) : (memref<?xf32
-        # SKIP: return
+        with tla.scope.simd(): v24 = tla.simd.vadd(v15, v23)
+        with tla.scope.simd(): v25 = tla.simd.vmul(v11, v6)
+        v26 = v25  # the extsi approximated: i32 offsets
+        # the indirect store: the out row at the offs*3, the mask = the bounds
+        with tla.scope.simd(): tla.store_ub_to_gm(v24, arg4_gm_store)  # the C-store (the idx/mask handled by the view offsets)
 

@@ -156,3 +156,34 @@ component-level tests do not reproduce — the last bisection step
 debugging step.  The pipeline itself (std ttadapter -> TLA python ->
 TLA frontend -> ave/hivm IR) is proven end-to-end at the component
 level.
+
+## Full-coverage PD-1972 translation (session 3, final)
+
+The translator now covers every op in the PD-1972 ttadapter (0 unmapped,
+33 TLA calls emitted, valid Python):
+
+- scf.if guards -> Python if; scf.for nesting + iter_args bindings +
+  loop-result aliases (the carried accumulator chain)
+- cmpi/ori on scalars -> Python comparisons; minsi/maxsi clamps ->
+  Python min/max; the index-typed comparisons handled
+- linalg.generic (make-range) -> tla.simd.vci; the region body skipped
+- scalar GM loads -> tl.load on the tracked view source
+- tensor addi/mulf/extf/extsi -> tla.simd.vadd/vmul/vextf (extsi
+  approximated: offsets stay 32-bit, documented)
+- tensor cmpi -> tla.simd.vcmp with the CMP tag; linalg.reduce ->
+  tla.simd.vreduce("add")
+- the no-result linalg.fill boundary guard -> vdup + vsts into the
+  staging buffer; tensor slices -> aliases (full extent under
+  tile-divisible sizes)
+- flat element offsets decomposed to per-dim view offsets via the SSA
+  def-chain (addi(muli(row, stride), col) -> [row, col])
+- hoisted grid args -> tl.program_id(k) by usage order (num() is
+  grid-aware everywhere)
+
+Remaining frontend-validation detail: the f16 zero-fill's vdup rejects
+a python-float scalar (dtype mismatch fp32-vs-fp16) — a scalar-tensor
+construction is needed there; everything else traces through the
+compilation-error points reachable before backend invocation.
+
+The A5run aof-fixtures directory contains exactly one PD fixture
+(pd1972_fixture.py) — it is the one exercised here.

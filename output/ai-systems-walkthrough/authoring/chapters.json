@@ -1,0 +1,14 @@
+[
+  {"id":"start","title":"A request, a workflow, a kernel","group":"Orientation","file":"00-start.md"},
+  {"id":"flowcompile","title":"FlowCompile","group":"Optimizing a workflow","file":"01-flowcompile.md"},
+  {"id":"agent-jit","title":"Agent JIT","group":"Optimizing a workflow","file":"02-agent-jit.md"},
+  {"id":"cake","title":"CAKE","group":"Agents optimizing implementations","file":"03-cake.md"},
+  {"id":"hyperloom","title":"Hyperloom","group":"Agents optimizing implementations","file":"04-hyperloom.md"},
+  {"id":"kernelforge","title":"KernelForge","group":"Agents optimizing implementations","file":"05-kernelforge.md"},
+  {"id":"agentpro","title":"AgentPRO","group":"More workflow mechanisms","file":"06-agentpro.md"},
+  {"id":"workflow-ir","title":"Stanford / Gimlet and agent IR","group":"More workflow mechanisms","file":"07-workflow-ir.md"},
+  {"id":"fusion","title":"Fusion and compiler responsibilities","group":"Device execution","file":"08-fusion.md"},
+  {"id":"tilert","title":"TileRT","group":"Device execution","file":"09-tilert.md"},
+  {"id":"megakernels","title":"Megakernel boundaries","group":"Device execution","file":"10-megakernels.md"},
+  {"id":"compare","title":"Compare one artifact at a time","group":"Putting the systems together","file":"11-compare.md"}
+]

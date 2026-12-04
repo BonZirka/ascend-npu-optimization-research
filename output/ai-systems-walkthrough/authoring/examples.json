@@ -1,0 +1,142 @@
+{
+  "status": "Constructed examples for explanation; no cited benchmark reproduced",
+  "quote": {
+    "quantity": 2,
+    "unit_price_eur": "49.99",
+    "tax_fraction": "0.19",
+    "rounded_total_eur": "118.98"
+  },
+  "profiles": {
+    "generator": {
+      "small": [
+        0.75,
+        2
+      ],
+      "large": [
+        0.9,
+        6
+      ],
+      "inefficient": [
+        0.7,
+        3
+      ]
+    },
+    "formatter": {
+      "small": [
+        0.95,
+        1
+      ],
+      "large": [
+        0.99,
+        3
+      ]
+    }
+  },
+  "configurations": [
+    [
+      "A",
+      "small",
+      "small"
+    ],
+    [
+      "B",
+      "small",
+      "large"
+    ],
+    [
+      "C",
+      "large",
+      "small"
+    ],
+    [
+      "D",
+      "large",
+      "large"
+    ],
+    [
+      "E",
+      "inefficient",
+      "small"
+    ],
+    [
+      "F",
+      "inefficient",
+      "large"
+    ]
+  ],
+  "restaurant_review_counts": [
+    8,
+    27,
+    12,
+    40,
+    19
+  ],
+  "alternate_review_counts": [
+    1,
+    2,
+    3,
+    4,
+    25
+  ],
+  "independent_read_durations_s": [
+    3,
+    2,
+    4
+  ],
+  "vector_add": {
+    "x": [
+      1,
+      -2,
+      0,
+      4
+    ],
+    "y": [
+      3,
+      5,
+      0,
+      -1
+    ],
+    "expected": [
+      4,
+      3,
+      0,
+      3
+    ]
+  },
+  "fusion": {
+    "A": [
+      [
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "B": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "bias": [
+      -2,
+      1
+    ],
+    "expected": [
+      [
+        0,
+        3
+      ],
+      [
+        1,
+        5
+      ]
+    ]
+  }
+}

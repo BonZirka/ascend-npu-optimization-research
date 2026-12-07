@@ -22,7 +22,9 @@ Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analys
 - [[research/Workflow optimization - Resource map]]: identified workflow papers, optimization timing, harness boundaries, candidate figures and unresolved questions.
 - [[research/Fusion and cross-layer execution - Resource map]]: operator fusion, tile dependencies, persistent execution and serving integration; distinguishes the latency and throughput objectives.
 
-These are contextual resources, not additions to the selected MVP scope. Original PDFs and the LLVM Colombia slides are stored in `attachments/papers/`; the notes retain source versions and inspection limits.
+- [[research/Heterogeneous inference and co-design - Software work and resources|NVIDIA/Groq, Intel/SambaNova, AMD/Taalas and OpenAI Jalapeno]]: software opportunities and initiative-specific technical reading, with historical compiler references, publicly available code and unresolved access limits.
+
+These are contextual resources, not additions to the selected MVP scope. Individual notes distinguish sources archived in `attachments/papers/` from external reading leads, and retain source versions and inspection limits.
 
 ## Structured approach reviews
 

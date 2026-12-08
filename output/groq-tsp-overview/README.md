@@ -1,6 +1,6 @@
 # Groq TSP: static scheduling, explained
 
-Open `index.html` in a browser. It is a self-contained illustrated document: styles, scripts, ten original SVG diagrams and four cropped paper figures are embedded. No image CDN, external font or JavaScript dependency is required. The HTML remains readable with JavaScript disabled; enlargement, navigation highlighting and the timing widget use JavaScript.
+Open `index.html` in a browser. It is a self-contained illustrated document: styles, scripts, eleven original SVG diagrams and four cropped paper figures are embedded. No image CDN, external font or JavaScript dependency is required. The HTML remains readable with JavaScript disabled; enlargement, navigation highlighting and the timing widget use JavaScript.
 
 The walkthrough covers the historical 2020 single-chip TSP, 2022 scheduled multi-chip system, and 2022 BERT mapping. Explanatory timing examples are labelled; they are not simulations of undocumented hardware or new benchmark results. Modern product specifications are not mixed into the historical architecture.
 
@@ -20,3 +20,12 @@ The document also links the official LATTE 2022 keynote abstract and NVIDIA's NV
 ## Checks
 
 Rendered and inspected at desktop and mobile widths. Verified that all embedded images load, internal anchors resolve, SVG labels stay within their canvases, and no duplicate IDs or JavaScript errors occur. Exercised both valid and invalid timing configurations, reset, figure enlargement/zoom/Escape, and mobile contents navigation. Reading and interacting with the HTML made no network requests. A browser print rendering was inspected; a PDF is not a separate deliverable of this iteration.
+
+
+## Worked stream chaining (2026-12-08)
+
+Chapter **03b - Worked stream chaining** (`#chaining`) adds a numerical ADD → ReLU → SXM permutation → MUL example. It tracks seven symbolic operand/result streams, eastward and westward transport, three input SRAM reads and one final SRAM write. The SXM inset explicitly moves lane 16 to lane 0 across a superlane boundary.
+
+The diagram preserves the relative resource-region order and shows the trip from central VXM to east SXM and back. Rows outside the inset organize operations rather than physical lane coordinates. Eight selectable dependency events highlight the relevant operations and stream paths; a matching table explains issued instructions versus automatic hops. Event numbers are not hardware cycles or a complete issue order, and the independent C read may overlap earlier work.
+
+Checked the numerical result `[66, 0, 88, 110]`, all event selections and previous/next controls, figure enlargement, desktop/mobile layout, no-JavaScript fallback, anchors, SVG bounds and a print rendering. This is a constructed teaching example, not an executed device program or validated compiler mapping.

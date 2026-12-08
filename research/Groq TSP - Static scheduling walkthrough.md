@@ -4,7 +4,11 @@ Status: source-based architectural walkthrough, prepared 2026-12-08. No hardware
 
 [Open the illustrated HTML](../output/groq-tsp-overview/index.html).
 
-The HTML is self-contained: it embeds ten original SVG diagrams, four cropped source figures, navigation, figure enlargement, and an interactive vector-add timing example. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+The HTML is self-contained: it embeds eleven original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, and an event-by-event stream-chaining walkthrough. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+
+## Worked chaining example
+
+Chapter **03b - Worked stream chaining** in the HTML traces `D = C ⊙ P(ReLU(A + B))` through west SRAM, central VXM, east SXM and back. Four displayed lane positions span two superlanes. The diagram distinguishes stream changes, lane permutations, automatic register propagation and explicit READ/WRITE instructions. A selectable event highlights its data route and corresponding instruction-table row. Numbers and the logical walkthrough are illustrative; no hardware cycle schedule is claimed.
 
 ## Scope
 

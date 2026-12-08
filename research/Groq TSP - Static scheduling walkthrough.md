@@ -1,0 +1,35 @@
+# Groq TSP - Static scheduling walkthrough
+
+Status: source-based architectural walkthrough, prepared 2026-12-08. No hardware execution or new benchmark.
+
+[Open the illustrated HTML](../output/groq-tsp-overview/index.html).
+
+The HTML is self-contained: it embeds ten original SVG diagrams, four cropped source figures, navigation, figure enlargement, and an interactive vector-add timing example. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+
+## Scope
+
+The baseline is the first-generation Tensor Streaming Processor from ISCA 2020 and its scale-out system from ISCA 2022. The walkthrough explains:
+
+- Functional slices, superlanes, instruction dispatch, moving stream-register values and multi-byte types.
+- Operation latency, operand/dispatch alignment, transport delay and staggered SIMD execution.
+- Explicit SRAM placement and capacity, matrix/vector execution and layout transformations.
+- The published BERT GEMM/GELU overlap, including numeric conversions and measurement boundaries.
+- Compiler mapping/allocation/scheduling responsibilities, and the boundary of what is publicly disclosed.
+- Distributed placement, scheduled transfers, HAC/SAC counters, initial alignment, runtime deskew and fault recovery.
+- Potential software studies and the distinction between Groq C2C and NVIDIA NVLink Fusion.
+
+The explanatory schedules, capacity calculation and candidate studies are our constructions. They are labelled separately from source facts. The document does not apply historical capacities or timings to every newer LPU generation, and does not change the selected Ascend framework scope.
+
+## Archived primary sources
+
+- **Think Fast: A Tensor Streaming Processor (TSP) for Accelerating Deep Learning Workloads**, Abts et al., ISCA 2020. [[attachments/papers/Groq-TSP-ISCA-2020.pdf|PDF]]; [publication](https://doi.org/10.1109/ISCA45697.2020.00023). Architectural sections read in detail; Figures 4 and 5 reproduced in the HTML.
+- **A Software-defined Tensor Streaming Multiprocessor for Large-scale Machine Learning**, Abts, Kimmell et al., ISCA 2022. [[attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf|PDF]]; [publication](https://doi.org/10.1145/3470496.3527405). Detailed reading of topology, synchronization, scheduled networking, software stack and partitioning sections. Figure 12 reproduced.
+- **Answer Fast: Accelerating BERT on the Tensor Streaming Processor**, Ahmed et al., 2022. [[attachments/papers/Groq-Answer-Fast-BERT-2022.pdf|PDF]]; [paper](https://arxiv.org/abs/2206.11062). Full paper inspected; mapped GELU/normalization and measurement boundaries checked. Figure 2 reproduced.
+- **The Groq Software-defined Scale-out Tensor Streaming Multiprocessor: From chips-to-systems architectural overview**, Dennis Abts, Hot Chips 34, 2022. [[attachments/papers/Groq-TSP-Hot-Chips-2022.pdf|Slides]]; [official presentation](https://hc34.hotchips.org/assets/program/conference/day2/Machine%20Learning/HotChips34%20-%20Groq%20-%20Abts%20-%20final.pdf). Selected slides reviewed; this is a talk rather than a separate full paper.
+
+Source-download URLs, inspection limits and figure provenance are recorded in the HTML and its adjacent README.
+
+## Related notes
+
+- [[research/Heterogeneous inference and co-design - Software work and resources]]
+- [[research/Fusion and cross-layer execution - Resource map]]

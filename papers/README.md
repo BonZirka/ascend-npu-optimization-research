@@ -19,6 +19,8 @@ Further source analysis: [[research/LPO and PRAGMA - Workflow and diagram analys
 
 ## Broader context for the upcoming presentation
 
+- [[research/Groq TSP - Static scheduling walkthrough|Groq TSP: static scheduling, illustrated]]: self-contained HTML with worked timing examples, original/source figures, the BERT mapping, distributed synchronization and archived foundational sources.
+
 - [[research/Workflow optimization - Resource map]]: identified workflow papers, optimization timing, harness boundaries, candidate figures and unresolved questions.
 - [[research/Fusion and cross-layer execution - Resource map]]: operator fusion, tile dependencies, persistent execution and serving integration; distinguishes the latency and throughput objectives.
 

@@ -1,0 +1,22 @@
+# Groq TSP: static scheduling, explained
+
+Open `index.html` in a browser. It is a self-contained illustrated document: styles, scripts, ten original SVG diagrams and four cropped paper figures are embedded. No image CDN, external font or JavaScript dependency is required. The HTML remains readable with JavaScript disabled; enlargement, navigation highlighting and the timing widget use JavaScript.
+
+The walkthrough covers the historical 2020 single-chip TSP, 2022 scheduled multi-chip system, and 2022 BERT mapping. Explanatory timing examples are labelled; they are not simulations of undocumented hardware or new benchmark results. Modern product specifications are not mixed into the historical architecture.
+
+## Source archive and provenance
+
+All PDFs below were retrieved on 2026-12-08. Their vault copies are linked in the HTML. Existing source copyright notices are retained; reproduced figures have individual attributions.
+
+| Vault PDF | Retrieval source | Use |
+| --- | --- | --- |
+| `attachments/papers/Groq-TSP-ISCA-2020.pdf` | `http://pkamath.com/publications/papers/tsp-isca20.pdf` | Author-hosted copy; title/DOI checked. HTTPS certificate verification failed, so the public HTTP archive was used. Figure 4 stream map and Figure 5 die were rendered from PDF p.4 and cropped without surrounding prose. |
+| `attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf` | `https://cdn.sanity.io/files/chol0sk5/production/81d0c45ed70a10f1804bbd82f2d0076af1186ff0.pdf` | Public copy; title/DOI checked. Figure 12 software stack cropped from PDF p.9. |
+| `attachments/papers/Groq-Answer-Fast-BERT-2022.pdf` | `https://arxiv.org/pdf/2206.11062` | arXiv v1. Figure 2 matrix/nonlinear overlap cropped from PDF p.3. |
+| `attachments/papers/Groq-TSP-Hot-Chips-2022.pdf` | `https://hc34.hotchips.org/assets/program/conference/day2/Machine%20Learning/HotChips34%20-%20Groq%20-%20Abts%20-%20final.pdf` | Official 69-slide deck; selected slides used to cross-check architectural explanations. No slide image is reproduced in this HTML. |
+
+The document also links the official LATTE 2022 keynote abstract and NVIDIA's NVLink Fusion article, with narrower stated uses. Primary sources support architecture and published measurements; original diagrams explain the mechanisms rather than reproducing a production compiler's internal pipeline.
+
+## Checks
+
+Rendered and inspected at desktop and mobile widths. Verified that all embedded images load, internal anchors resolve, SVG labels stay within their canvases, and no duplicate IDs or JavaScript errors occur. Exercised both valid and invalid timing configurations, reset, figure enlargement/zoom/Escape, and mobile contents navigation. Reading and interacting with the HTML made no network requests. A browser print rendering was inspected; a PDF is not a separate deliverable of this iteration.

@@ -2,9 +2,12 @@
 
 Open [index.html](index.html) for the focused single-chip walkthrough. It introduces the actual hardware, preserves the three settled showcases, summarizes compiler responsibilities and offers a short published BERT example. The source floorplan and BERT figure are initially collapsed.
 
+The same HTML now has a second reading page: [How AOT scheduling works](index.html#schedule-start). Use the two page links under the header to switch between architecture and scheduling. Chapter links, browser Back/Forward and direct links preserve the selected page; printing includes only the active page. With JavaScript disabled, both pages appear in sequence and the new experiments retain their initial diagrams and tables.
+
 | Page | Contents |
 | --- | --- |
 | [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
+| [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
 | [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
 | [Distributed execution and runtime](distributed-execution.html) | Scheduled networking, partitioning, clock alignment, recovery and the runtime/service boundary. |
@@ -90,3 +93,20 @@ Detailed material was moved to the four supporting pages listed above. The origi
 Cross-page anchors and archived-PDF links were checked. Old main-page links/bookmarks for moved sections and figures redirect to the appropriate page; retired-figure anchors lead to the retained related discussion. The operand-arrival slider now initializes only on its experiment page, while the main page initializes the preserved showcases independently.
 
 Checked all five pages at desktop/mobile widths, embedded images, IDs/anchors and local/vault links, source-figure zoom, optional details, mobile contents, source/model evidence boundaries, all three showcase controls and final numeric results, independent model state, focus/scroll restoration, printing, and JavaScript-disabled reading. Confirmed the settled showcase sections and model/view code are preserved byte for byte. Browser checks reported no JavaScript errors or runtime network requests. QA print files are temporary checks, not committed deliverables.
+
+
+## TauLang scheduling page (2026-12-09)
+
+Added a second reading page inside `index.html`, rather than another HTML file. Its 13 chapters explain the published TauLang scheduling outline and derive the mechanisms using original, fully specified teaching examples. Sources include TauLang v3 §§2–8 and official OR-Tools and MLIR documentation. The explanation distinguishes a TSP-like research compiler from Groq’s production compiler, and reconstruction pseudocode from implementation details that remain unspecified.
+
+Four interactive experiments cover exact operand arrivals, timing-cluster substitution and contradictory pins, finite repeated-operation resource conflicts, and a bounded joint memory-placement/timing search. The last experiment actually enumerates all allowed placements and ADD issue cycles, accounts for rejected candidates, derives per-resource issue programs and compares the fixed-layout completion of 11 with the joint-layout completion of 9. These are teaching cycles, not performance measurements. The browser does not run TauLang or CP-SAT.
+
+The original chaining, single-batch and four-batch sections are preserved byte for byte. Their toolbar offsets accommodate the new page navigation. Switching pages retains each original model’s state. Supporting reference files remain available. All scripts, diagrams and initial experiment snapshots remain embedded; there are no runtime network requests.
+
+Run the dependency-free mathematical checks with:
+
+```sh
+node output/groq-tsp-overview/check-scheduling.cjs
+```
+
+The checker extracts and tests the actual model embedded in the HTML. It checks 36 aligned-arrival cases, three cluster modes, 600 finite-loop configurations and 1,105 placement/time candidates against independent arithmetic conditions. Browser checks cover all experiment controls, infeasible cases, page links, browser history, original simulation state, mobile contents, six viewport widths, SVG bounds, current-page printing, useful JavaScript-disabled reading, internal/local links, unique IDs and no page errors or external network requests.

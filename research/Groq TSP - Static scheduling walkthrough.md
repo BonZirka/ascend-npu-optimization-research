@@ -62,3 +62,12 @@ Source-download URLs, inspection limits and figure provenance are recorded in th
 
 - [[research/Heterogeneous inference and co-design - Software work and resources]]
 - [[research/Fusion and cross-layer execution - Resource map]]
+
+
+## TauLang: constructing the schedule
+
+[Open page 2 in the same HTML](../output/groq-tsp-overview/index.html#schedule-start). The page switch under the header returns to the existing architecture walkthrough.
+
+The detailed companion follows timing inputs, placement-independent validation, placement-first scheduling, timing clusters, joint memory placement, loop/resource constraints, integer optimization and instruction materialization. Four original interactive teaching models expose the equations and infeasible cases; the finite placement search computes its own solutions. The page explicitly separates the paper’s description from illustrative reconstruction and leaves unspecified compiler internals open.
+
+Primary reference: [TauLang, arXiv v3](https://arxiv.org/html/2611.06079v3), especially §§5–7. The simulated TSP-like target is not evidence of Groq’s production scheduling algorithm. Mathematical checks are available in `output/groq-tsp-overview/check-scheduling.cjs`; validation details are recorded in the output directory’s README.

@@ -29,3 +29,10 @@ Chapter **03b - Worked stream chaining** (`#chaining`) adds a numerical ADD → 
 The diagram preserves the relative resource-region order and shows the trip from central VXM to east SXM and back. Rows outside the inset organize operations rather than physical lane coordinates. Eight selectable dependency events highlight the relevant operations and stream paths; a matching table explains issued instructions versus automatic hops. Event numbers are not hardware cycles or a complete issue order, and the independent C read may overlap earlier work.
 
 Checked the numerical result `[66, 0, 88, 110]`, all event selections and previous/next controls, figure enlargement, desktop/mobile layout, no-JavaScript fallback, anchors, SVG bounds and a print rendering. This is a constructed teaching example, not an executed device program or validated compiler mapping.
+
+
+## Walkthrough layout revision (2026-12-09)
+
+The chaining chapter now keeps the event selector, previous/next buttons, current symbolic instruction and result in one persistent toolbar directly above a compact landscape diagram. Longer explanation and the full input calculation are expandable. The diagram's height adapts to the available viewport. A focus view expands the same live study panel, retains its controls and selected event, and returns it to the article without losing the reading position. Narrow layouts pan locally to the selected operation. Other source-figure enlargement remains available.
+
+Checked co-visibility of controls and the diagram viewport at 1440×900, 1366×768, 1280×720, 1024×768, 1200×650 and 390×844. All event changes kept the desktop page stationary. Checked full-diagram fit in desktop focus view, focus close/return state, mobile operation visibility after local panning, no-JavaScript fallback, internal anchors, duplicate IDs, SVG text bounds and JavaScript errors. Printing from focus view restores the diagram to its article position before rendering. The example's graph, values and architectural qualifications are unchanged.

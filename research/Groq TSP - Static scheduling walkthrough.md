@@ -10,6 +10,8 @@ The HTML is self-contained: it embeds eleven original SVG diagrams, four cropped
 
 Chapter **03b - Worked stream chaining** in the HTML traces `D = C ⊙ P(ReLU(A + B))` through west SRAM, central VXM, east SXM and back. Four displayed lane positions span two superlanes. The diagram distinguishes stream changes, lane permutations, automatic register propagation and explicit READ/WRITE instructions. A selectable event highlights its data route and corresponding instruction-table row. Numbers and the logical walkthrough are illustrative; no hardware cycle schedule is claimed.
 
+The 2026-12-09 layout revision places the event controls and live instruction/result above a compact diagram. Focus view retains those controls and the selected event; returning preserves the article position. Longer explanations are expandable.
+
 ## Scope
 
 The baseline is the first-generation Tensor Streaming Processor from ISCA 2020 and its scale-out system from ISCA 2022. The walkthrough explains:

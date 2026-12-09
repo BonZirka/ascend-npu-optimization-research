@@ -76,3 +76,10 @@ Primary reference: [TauLang, arXiv v3](https://arxiv.org/html/2611.06079v3), esp
 ### Readability revision
 
 Page 2 now starts with one addition rather than a symbol table: fix the operand meeting, improve memory placement, then inspect the resource programs. A short prose explanation introduces the compiler stages and timing clusters. The full derivations and exercises remain in expandable chapters; existing direct links reveal their enclosing chapters automatically.
+
+
+## Between-chip synchronization
+
+[Open page 3 in the same HTML](../output/groq-tsp-overview/index.html#clock-start). The two-chip example separates continuous reference maintenance, initial program alignment and scheduled runtime correction, naming the initiator at every event. It covers echoed counter samples, latency compensation, parent startup notification, local SYNC/NOTIFY and unequal deskew pauses.
+
+Source: ISCA 2022 §§3.1–3.3 and Figure 7, cross-checked against Hot Chips 2022 slides 40–42. Illustrative times and counter values are declared; exact SAC rebasing, scheduling policy, drift budgets and quiescence implementation are left unresolved.

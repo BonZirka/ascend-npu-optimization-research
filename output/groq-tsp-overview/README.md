@@ -2,12 +2,13 @@
 
 Open [index.html](index.html) for the focused single-chip walkthrough. It introduces the actual hardware, preserves the three settled showcases, summarizes compiler responsibilities and offers a short published BERT example. The source floorplan and BERT figure are initially collapsed.
 
-The same HTML now has a second reading page: [How AOT scheduling works](index.html#schedule-start). Use the two page links under the header to switch between architecture and scheduling. Chapter links, browser Back/Forward and direct links preserve the selected page; printing includes only the active page. With JavaScript disabled, both pages appear in sequence and the new experiments retain their initial diagrams and tables.
+The same HTML has two additional reading pages: [How AOT scheduling works](index.html#schedule-start) and [Between-chip synchronization](index.html#clock-start). Use the three page links under the header to switch between architecture, scheduling and clock synchronization. Chapter links, browser Back/Forward and direct links preserve the selected page; printing includes only the active page. With JavaScript disabled, both pages appear in sequence and the new experiments retain their initial diagrams and tables.
 
 | Page | Contents |
 | --- | --- |
 | [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
+| [Clock synchronization, page 3](index.html#clock-start) | Who initiates reference alignment, program startup and runtime drift correction, with a two-chip protocol-event walkthrough. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
 | [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
 | [Distributed execution and runtime](distributed-execution.html) | Scheduled networking, partitioning, clock alignment, recovery and the runtime/service boundary. |
@@ -119,3 +120,20 @@ Reworked page 2 after readability feedback. The default path follows one `D = A 
 The short narrative introduces pins and timing clusters in words before formal notation. The complete previous technical discussion, pseudocode and four experiments remain under expandable topic chapters. Deep links open the necessary chapters automatically, including on initial load and when revisiting a closed topic. The free-form arrival exercise now starts with the same M0/M1 layout and read times as the guided example.
 
 Verified every guided step and the retained exercises, direct and repeated deep links, architecture navigation and model state, six viewport sizes, diagram text bounds, printing and script/network errors. The existing dependency-free checker still verifies all 1,105 placement/time candidates and 600 loop configurations. Initial diagrams and tables are embedded for JavaScript-disabled reading, with a written four-step fallback.
+
+
+## Two-chip clock synchronization (2026-12-09)
+
+Added page 3 inside the same `index.html`. The default reading path identifies initiators before showing three selectable protocol phases: HAC reference-counter calibration/alignment, initial program startup, and runtime drift correction. Each of 16 events states its initiator, the crossing message or local action, the relevant counters or timing, and the resulting state.
+
+The worked reference example uses Figure 7(a)'s echoed parent snapshot and half-round-trip delay estimate, with an invented eight-count epoch, symmetric three-tick links, zero jitter and a two-count initial offset. The startup example follows Figure 7(b)'s parent/child program roles: parent launch at 2, transmit at 8, arrival at 11, and separate local wake-ups at 16. The runtime example compares constructed SAC/HAC phase samples and illustrates why an early program waits longer. Its unequal waits meet at teaching boundary 14.
+
+The page explicitly distinguishes timing samples, startup notifications, kernel payloads and chip-local NOTIFY. It does not claim a host invocation for every reference exchange, automatic compiler insertion of all deskew points, oscillator retuning, zero residual error or an implemented SAC rebasing policy. Exact drift/jitter bounds, correction cadence and safe quiescence remain open questions. The runtime drawing freezes additional drift during its normalized correction window and contains no workload transfer in flight.
+
+Run the embedded model's dependency-free checks with:
+
+```sh
+node output/groq-tsp-overview/check-clock-sync.cjs
+```
+
+Checked 181 counter-offset cases, 2,676 startup schedules and 490 ideal deskew cases, including invalid model domains. Browser checks exercise all events at six viewport widths, initiator labels, diagram bounds, mobile contents, all three reading pages, browser Back, existing tutorial state, deep links, current-page printing, unique IDs, local links, static reading fallbacks and no script errors or external network requests. The original architecture showcases are unchanged. The existing scheduling model checker still passes.

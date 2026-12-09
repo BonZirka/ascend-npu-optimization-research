@@ -24,4 +24,11 @@ for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++)for(let wait=3;wait<=12;wait++){
 assert(!M.deskew({aheadA:0,aheadB:-12,baseWait:10}).valid);
 const q=M.deskew();assert.equal(q.chips[0].wait,12);assert.equal(q.chips[1].wait,9);assert.equal(q.target,14);
 assert.equal(M.signed(4,2,8),q.chips[0].error);assert.equal(M.signed(4,5,8),q.chips[1].error);
-console.log(`Passed: ${reference} reference-offset cases, ${startup} startup schedules, ${deskew} normalized deskew cases and out-of-domain checks.`);
+for(let step=0;step<5;step++){
+ const s=M.instructionState(step);
+ if(s.parked){assert.equal(s.worker,1);assert.equal(s.coordinator,1);assert(!s.notifying);}
+ if(s.notifying){assert(!s.parked);assert.equal(s.coordinator,2);assert.equal(s.worker,2);}
+ assert.equal(s.sampled,step>=2);
+}
+assert.throws(()=>M.instructionState(-1));assert.throws(()=>M.instructionState(5));
+console.log(`Passed: 5 instruction-view events; ${reference} reference-offset cases, ${startup} startup schedules, ${deskew} normalized deskew cases and out-of-domain checks.`);

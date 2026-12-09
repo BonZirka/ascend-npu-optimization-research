@@ -246,6 +246,39 @@ main>section{scroll-margin-top:14px}
 @media(max-width:580px){.walkthrough-pages{gap:5px;padding-left:8px;padding-right:8px}.walkthrough-pages a{font-size:11px;padding:7px 3px}#clock-page h1{font-size:43px}#clock-page h2{font-size:28px}#clock-page .clock-lead{font-size:20px}#clock-page .clock-owners{grid-template-columns:1fr;gap:10px}#clock-page .clock-owners>div{padding:13px 15px}#clock-page .clock-owners h3{font-size:18px;margin:5px 0}#clock-page .clock-owners p{font-size:14px;margin:5px 0}#clock-page .clock-toolbar{top:110px;padding:11px 10px}#clock-page .clock-lessons{gap:5px}#clock-page .clock-toolbar button{font-size:11px;padding:6px 5px}#clock-page .clock-body{padding:16px 11px}#clock-page .clock-event-intro h3{font-size:21px}#clock-page .clock-event-intro p{font-size:15px}#clock-page #clock-svg{min-width:0}#clock-page .clock-answer{padding:17px}#clock-page .clock-result{font-size:14px;padding:11px}#clock-page .clock-footnav{flex-direction:column}}
 @media print{#clock-page .clock-toolbar{display:none}#clock-page main{padding:0;max-width:none}#clock-page h1{font-size:34pt}#clock-page h2{font-size:22pt}#clock-page .clock-owners{grid-template-columns:repeat(3,minmax(0,1fr))}#clock-page #clock-svg{min-width:0}#clock-page .clock-event-intro p{min-height:0}#clock-page .clock-owners>div{break-inside:avoid}#clock-page .eyebrow,#clock-page h2,#clock-page h3{break-after:avoid}#clock-page .clock-footnav{display:none}}
 
+
+#clock-page .clock-view-controls{display:flex;gap:7px;align-items:center;margin-top:11px;border-top:1px solid var(--line);padding-top:10px;font-size:12px}
+#clock-page .clock-view-controls button[aria-pressed=true]{background:var(--teal);color:var(--white);border-color:var(--teal)}
+#clock-page .clock-instruction-view{max-width:800px;margin:19px auto 0}
+#clock-page .clock-instruction-pair,#clock-page .clock-pseudocode-pair,#clock-page .clock-runtime-split{display:grid;grid-template-columns:1fr 1fr;gap:17px;margin:21px 0}
+#clock-page .clock-instruction-card{padding:16px;background:#f4f6f5;border:1px solid var(--line);min-width:0}
+#clock-page .clock-instruction-card h4{font-size:17px;line-height:1.45;margin:0 0 12px}
+#clock-page .clock-instruction-card>p{font-size:12px;line-height:1.7;margin:10px 0 0}
+#clock-page .clock-code-lines{padding:0;list-style:none;max-width:none;margin:0}
+#clock-page .clock-code-lines li{margin:0;padding:10px 11px;border-left:3px solid transparent;font-size:14px;line-height:1.6;display:flex;flex-direction:column;gap:3px;min-height:56px}
+#clock-page .clock-code-lines li[data-state=active]{border-color:var(--teal);background:#dfece6}
+#clock-page .clock-code-lines li[data-state=parked]{border-color:var(--violet);background:#eee8f5}
+#clock-page .clock-code-lines li[data-state=next]{border-color:#b8c7c3;background:#edf0f1}
+#clock-page .clock-code-lines code{background:transparent;padding:0;font-size:14px}
+#clock-page .clock-code-lines span{font-size:12px;color:var(--muted)}
+#clock-page .clock-code-lines .clock-placeholder{font-style:italic;color:var(--muted);font-size:13px}
+#clock-page .clock-live-values{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:14px 0;font-size:14px;line-height:1.7}
+#clock-page .clock-live-values>div{border-top:2px solid var(--teal);padding:12px 0}
+#clock-page .clock-live-values strong{display:block;font-size:15px}
+#clock-page .clock-live-values p{font-size:14px;margin:5px 0;line-height:1.7}
+#clock-page .clock-runtime-split{max-width:760px}
+#clock-page .clock-runtime-split>div{padding:17px;background:var(--tint)}
+#clock-page .clock-runtime-split h3{font-size:19px;margin:0 0 9px}
+#clock-page .clock-runtime-split p{font-size:16px;margin:0}
+#clock-page .clock-pseudocode-pair{max-width:800px}
+#clock-page .clock-pseudocode-pair>div{min-width:0}
+#clock-page .clock-pseudocode-pair h3{font-size:18px;margin:13px 0 5px}
+#clock-page .clock-pseudocode-pair pre{font-size:13px;line-height:1.8;padding:16px;margin:12px 0;white-space:pre-wrap}
+#clock-page .clock-instruction-table td:first-child{width:35%;min-width:170px}
+#clock-page #clock-code-caption{font-size:12px;line-height:1.7;margin-top:14px;color:var(--muted)}
+@media(max-width:580px){#clock-page .clock-instruction-pair,#clock-page .clock-pseudocode-pair,#clock-page .clock-runtime-split{grid-template-columns:1fr;gap:12px}#clock-page .clock-instruction-card{padding:13px}#clock-page .clock-live-values{gap:10px}#clock-page .clock-live-values strong{font-size:14px}#clock-page .clock-live-values p{font-size:13px}#clock-page .clock-view-controls{gap:6px}}
+@media print{#clock-page .clock-view-controls{display:none}#clock-page .clock-instruction-card{break-inside:avoid}#clock-page .clock-code-lines li{min-height:0;padding:7px 9px}#clock-page .clock-runtime-split{grid-template-columns:1fr 1fr}#clock-page .clock-instruction-view{break-inside:avoid}}
+
 </style></head><body><header><a href="#overview" class="brand">GROQ TSP <span>Execution, step by step</span></a><div class="head-actions"><button id="menu-button" class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button><button id="print-button" type="button">Print / save PDF</button></div></header><div class="walkthrough-pages" role="navigation" aria-label="Reading pages"><a href="#overview" data-page="architecture">1 · Chip</a><a href="#schedule-start" data-page="scheduling">2 · Scheduling</a><a href="#clock-start" data-page="clock">3 · Clock sync</a></div><div class="layout" id="architecture-page" data-reading-page="architecture"><aside id="sidebar"><p class="toc-label">The walkthrough</p><nav aria-label="Document contents"><a href="#overview"><b>00</b><span>Reading path</span></a><a href="#contract"><b>01</b><span>Static scheduling</span></a><a href="#chip"><b>02</b><span>The actual hardware</span></a><a href="#chaining"><b>03b</b><span>Follow the dataflow</span></a><a href="#ticks"><b>03c</b><span>Single-batch execution</span></a><a href="#batches"><b>03d</b><span>Overlapping batches</span></a><a href="#compiler"><b>04</b><span>Compiler responsibilities</span></a><a href="#published"><b>05</b><span>Published example</span></a><a href="#sources"><b>06</b><span>Further reading</span></a></nav><div class="reference-map">Optional depth<a href="architecture-reference.html">Architecture reference →</a><a href="timing-experiment.html">Timing experiment →</a><a href="#clock-start">Clock synchronization →</a><a href="distributed-execution.html">Distributed execution →</a><a href="research-notes.html">Research notes →</a></div></aside><main><section id="overview" class="hero">
 <p class="eyebrow">Single-chip walkthrough · historical TSP architecture</p>
 <h1>Groq TSP,<br>step by step</h1>
@@ -846,7 +879,7 @@ M7:      at 8: STORE sD → D
 
 <div class="layout" id="clock-page" data-reading-page="clock">
 <aside id="clock-sidebar"><p class="toc-label">Page 3 · Between chips</p><nav aria-label="Clock synchronization contents">
-<a href="#clock-start"><b>01</b><span>Who initiates it?</span></a><a href="#clock-example"><b>02</b><span>Follow two chips</span></a><a href="#clock-messages"><b>03</b><span>Three different messages</span></a><a href="#clock-details"><b>04</b><span>Details and open questions</span></a>
+<a href="#clock-start"><b>01</b><span>Who initiates it?</span></a><a href="#clock-example"><b>02</b><span>Follow two chips</span></a><a href="#clock-execution"><b>03</b><span>What executes dynamically?</span></a><a href="#clock-messages"><b>04</b><span>Three different messages</span></a><a href="#clock-details"><b>05</b><span>Details and open questions</span></a>
 </nav><div class="reference-map">Other reading pages<a href="#overview">Chip architecture →</a><a href="#schedule-start">AOT scheduling →</a><a href="distributed-execution.html">Distributed-system reference →</a></div></aside>
 <main id="clock-main">
 <section class="hero" id="clock-start"><p class="eyebrow">Page 3 · Groq · Clock drift and program alignment</p>
@@ -866,10 +899,15 @@ M7:      at 8: STORE sD → D
 <p class="small"><strong>Two counters:</strong> HAC follows the network reference; SAC counts local clock cycles. An <strong>epoch</strong> is one wrap of the reference counter.</p>
 <div class="clock-study" id="clock-study">
 <div class="clock-toolbar"><div class="clock-lessons" role="group" aria-label="Synchronization phase"><button type="button" data-clock-lesson="reference" aria-pressed="true">1 · Reference counters</button><button type="button" data-clock-lesson="startup" aria-pressed="false">2 · Initial startup</button><button type="button" data-clock-lesson="drift" aria-pressed="false">3 · Runtime drift</button></div>
-<div class="clock-stepbar"><span id="clock-progress">Event 1 of 6</span><div><button id="clock-prev" type="button">← Previous</button><button id="clock-next" type="button">Next event →</button></div></div></div>
+<div class="clock-stepbar"><span id="clock-progress">Event 1 of 6</span><div><button id="clock-prev" type="button">← Previous</button><button id="clock-next" type="button">Next event →</button></div></div><div id="clock-runtime-views" class="clock-view-controls" hidden><span>View:</span><button type="button" data-runtime-view="instructions" aria-pressed="true">Instructions</button><button type="button" data-runtime-view="timing" aria-pressed="false">Timing</button></div></div>
 <div class="clock-body"><div class="clock-event-intro"><span id="clock-actor" class="clock-actor">Initiator: Configuration establishes the parent–child relationship</span><h3 id="clock-event-title">Choose a reference parent.</h3><p id="clock-event-text" aria-live="polite">A and B use independent clocks. B’s hardware-aligned counter is initially two counts ahead of A.</p></div>
 <div class="clock-svg-scroll"><svg id="clock-svg" viewBox="0 0 800 300" role="img" aria-label="Two-chip synchronization example"><title>Choose a reference parent.</title><desc>A and B use independent clocks. B’s hardware-aligned counter is initially two counts ahead of A.</desc><rect x="20" y="60" width="275" height="136" rx="7" fill="#f3f5f4" stroke="#b8c7c3"></rect><text x="36" y="90" class="ctitle" text-anchor="start">Chip A · parent</text><text x="36" y="125" class="" text-anchor="start">Reference parent</text><text x="36" y="164" class="csmall" text-anchor="start">HAC phase: 0</text><rect x="505" y="60" width="275" height="136" rx="7" fill="#f3f5f4" stroke="#b8c7c3"></rect><text x="521" y="90" class="ctitle" text-anchor="start">Chip B · child</text><text x="521" y="125" class="" text-anchor="start">Child · offset +2</text><text x="521" y="164" class="csmall" text-anchor="start">HAC phase: 2</text><text x="400" y="114" class="csmall" text-anchor="middle">No message in this event</text><text x="20" y="245" class="" text-anchor="start">Teaching reference timeline: 0</text><text x="20" y="274" class="csmall" text-anchor="start">Epoch = 8 teaching ticks. Counter phases wrap; the timeline label is unwrapped.</text></svg></div>
-<div id="clock-result" class="clock-result" role="status">After setup, the link protocol maintains this reference relationship periodically.</div>
+<div id="clock-instruction-view" class="clock-instruction-view" hidden>
+<p class="small">One illustrative stream arrangement inside each chip. Highlighted rows follow the selected protocol event.</p>
+<div id="clock-program-cards" class="clock-instruction-pair"></div>
+<div id="clock-live-values" class="clock-live-values"></div>
+<p id="clock-code-caption">Italics denote prepared work, not ISA mnemonics. The coordinating ICU and complete safe-point implementation are unspecified in the public description.</p>
+</div><div id="clock-result" class="clock-result" role="status">After setup, the link protocol maintains this reference relationship periodically.</div>
 <div id="clock-numbers" class="clock-numbers">The echo carries A’s original counter snapshot.</div>
 <p id="clock-model-note" class="small clock-model-note">Teaching choices: epoch 8, equal three-tick delays each way, zero jitter and a full offset adjustment in one event. Actual calibration repeats samples and limits adjustment rate. The drawing does not retune oscillators.</p>
 </div></div>
@@ -877,19 +915,66 @@ M7:      at 8: STORE sD → D
 <noscript><div class="clock-answer"><h3>Example without interactive controls</h3><p>Reference alignment: A sends counter 0, receives its echo six teaching ticks later, and estimates a three-tick one-way delay. A later sample 0 should reach B when the reference phase is 3. B observes 5 and corrects that counter offset by two.</p><p>Startup: with eight-tick epochs, A launches at 2 and waits until 8 to transmit. B receives at 11 and consumes the notification at 16. Both prepared programs issue their local wake-up at that boundary.</p><p>Runtime: A reaches a planned pause two units early; B one unit late. With nominal wait 10, A waits 12 and B waits 9. Both resume at the same teaching boundary. This freezes additional drift during the correction window.</p></div></noscript>
 </section>
 
-<section id="clock-messages"><p class="eyebrow">03 · Messages are not interchangeable</p><h2>What is actually crossing the link?</h2>
+<section id="clock-execution"><p class="eyebrow">03 · What actually executes</p>
+<h2>A prepared program can contain a dynamic wait.</h2>
+<p><strong>“Runtime” has two meanings here.</strong> Host software launches and manages device programs. Runtime deskew happens while those device programs execute: an instruction’s delay depends on the counters at execution time.</p>
+<div class="clock-runtime-split"><div><h3>Prepared ahead of time</h3><p>The instruction sequence, its correction points and the base operand <code>10</code>.</p></div><div><h3>Determined during execution</h3><p>The current counter difference, the actual deskew delay and how long each worker remains parked.</p></div></div>
+<p>Thus chip A and chip B can execute the same <code>RUNTIME_DESKEW 10</code> instruction and wait for 12 and 9 teaching units respectively. The varying wait comes from the instruction’s counter-dependent behavior.</p>
+<p><a href="#clock-example" data-show-device-instructions>Follow the executing instruction streams →</a> Select <strong>Instructions</strong> or <strong>Timing</strong> in the runtime-drift example.</p>
+<details class="clock-detail"><summary>Read the conceptual instruction sequences</summary>
+<div class="clock-pseudocode-pair"><div><h3>Coordinating stream</h3><pre><code>; Finish the preceding segment.
+RUNTIME_DESKEW 10
+NOTIFY
+; Issue the next segment.</code></pre></div><div><h3>Other instruction streams</h3><pre><code>; Finish their preceding work.
+SYNC
+; Wait here until local NOTIFY.
+; Issue the next segment.</code></pre></div></div>
+<p>The coordinator remains able to execute deskew and the wake-up. Parking every stream on <code>SYNC</code>, including the only possible notifier, would leave nobody to release them.</p>
+<p>This is a conceptual arrangement consistent with the described mechanisms. It is not assembler output: the sources do not specify which ICU owns the coordinating role, exact instruction encodings, or a complete safe-point construction algorithm. Worker units must already be safely quiesced when required; no undocumented arrival-counting barrier is assumed.</p>
+</details>
+<details class="clock-detail"><summary>Does software read HAC and SAC and calculate a new command?</summary>
+<p><code>RUNTIME_DESKEW</code> takes one explicit operand: the base wait. The source describes the current correction being determined when the instruction executes. The conceptual local behavior is:</p>
+<pre><code>// Explanatory behavior inside the deskew operation.
+correction = current local-versus-reference offset
+actual_wait = base_wait + signed_correction
+delay instruction progress for actual_wait
+// The following local NOTIFY can then release workers.</code></pre>
+<p><code>READ_HAC</code>, <code>READ_SAC</code> and a host-side subtraction are not instructions established by these sources. They should not be invented as a required software sequence. Likewise, passing a pre-corrected wait to an instruction that itself applies the correction would count it twice.</p>
+<p>The live-value sampling statement comes from a described embodiment in <a href="https://patents.google.com/patent/US12277444B2/en">Groq’s patent, “Runtime Resynchronization”</a>. It clarifies the design description; it is not evidence of a particular shipping firmware version.</p>
+</details>
+<details class="clock-detail"><summary>What do the relevant instructions do?</summary>
+<div class="table-wrap"><table class="clock-instruction-table"><thead><tr><th>Instruction</th><th>Effect</th></tr></thead><tbody>
+<tr><td><code>NOP n</code></td><td>Delay by the specified count. It does not perform drift correction.</td></tr>
+<tr><td><code>SYNC</code></td><td>Park that instruction queue until a local notification releases it.</td></tr>
+<tr><td><code>NOTIFY</code></td><td>Send the chip-local wake-up to parked queues, through the known local control path.</td></tr>
+<tr><td><code>DESKEW</code></td><td>Wait for the next HAC epoch boundary; used in initial alignment.</td></tr>
+<tr><td><code>RUNTIME_DESKEW T</code></td><td>Delay using base T and the execution-time correction.</td></tr>
+<tr><td><code>TRANSMIT</code></td><td>Send the cross-chip startup notification; distinct from local NOTIFY.</td></tr>
+</tbody></table></div>
+<p class="small">Mnemonics and roles: ISCA 2022 Table 1 and §3; Hot Chips 2022 slides 30 and 41. The precise assembly grammar and host driver calls are not published there.</p>
+</details>
+<details class="clock-detail"><summary>What remains static after a dynamic wait?</summary>
+<p>Think in segments: a prepared compute/communication segment, a coordinated correction sequence, then another prepared segment. Within a segment, operations follow known relative timing under the synchronization assumptions. At the correction boundary, progress depends on the current counter offset and local wake-up.</p>
+<p>A fixed instruction order therefore does not imply that the entire distributed run has one drift-independent wall-clock timeline. Safe communication across the boundary still requires timing and quiescence rules. We do not infer arbitrary per-instruction dynamic scheduling from this supported wait mechanism.</p>
+</details>
+<details class="clock-detail"><summary>How often does it run, and who chooses the points?</summary>
+<p>The paper says runtime deskew is scheduled across the chips. The patent additionally describes periodic runtime deskew, with some embodiments correcting programs less frequently than HAC alignment updates.</p>
+<p>Neither provides a universal interval, a named automatic compiler pass, nor the exact host configuration API. Choosing and validating safe correction points remains a separate policy/implementation question.</p>
+</details>
+</section>
+<section id="clock-messages"><p class="eyebrow">04 · Messages are not interchangeable</p><h2>What is actually crossing the link?</h2>
 <div class="clock-message-list"><div><h3>A timing sample</h3><p>A counter snapshot helps estimate delay and align the reference. It is not the kernel’s tensor data.</p></div><div><h3>A startup notification</h3><p>A program-level message lets a waiting child coordinate its initial start with the parent. It is transmitted across the link.</p></div><div><h3>A workload payload</h3><p>A tensor travels according to the prepared communication schedule. Its arrival does not replace the reference-counter protocol.</p></div></div>
 <p><strong><code>NOTIFY</code> is local to a chip.</strong> It wakes that chip’s parked instruction queues. The startup example uses <code>TRANSMIT</code> for the cross-chip notification, followed by separate local wake-ups.</p>
 <p class="small">ISA terminology: <a href="https://hc34.hotchips.org/assets/program/conference/day2/Machine%20Learning/HotChips34%20-%20Groq%20-%20Abts%20-%20final.pdf#page=41">Hot Chips 2022, slide 41</a>. Distributed execution depends on bounded timing error; this page does not establish the hardware’s complete receive-buffer or jitter budget.</p>
 </section>
 
-<section id="clock-details"><p class="eyebrow">04 · Details, with evidence boundaries</p><h2>What the simplified example leaves out.</h2>
+<section id="clock-details"><p class="eyebrow">05 · Details, with evidence boundaries</p><h2>What the simplified example leaves out.</h2>
 <details class="clock-detail"><summary>What are HAC, SAC and an epoch?</summary><p><strong>HAC</strong> is the hardware-aligned periodic reference counter. Its child value is corrected relative to upstream timing samples. <strong>SAC</strong> counts local cycles without those peer corrections; the difference represents drift for program resynchronization.</p><p>An <strong>epoch</strong> is one counter period. The paper’s footnote specifies 252 clock cycles: an eight-bit counter has four values reserved for control. Our example uses eight solely to keep the arithmetic readable. A periodic phase counter is not an unbounded wall-clock timestamp.</p><p>The setup example shows a full two-count correction in one event. Actual HAC adjustment is rate-limited by a configurable mechanism, and samples are repeated to characterize latency and jitter.</p></details>
 <details class="clock-detail"><summary>How is link latency separated from clock offset?</summary><p>Figure 7(a) uses a returned counter snapshot: elapsed round-trip time divided by two gives the one-way estimate. A later parent sample plus that estimate predicts the child’s expected reference phase.</p><p>In our construction, the echo retains the original parent snapshot; it does not replace it with the child’s clock. The estimate assumes equal forward and return delays. Asymmetry or jitter can contaminate an offset estimate; the paper reports convergence within a neighborhood set by link jitter.</p><p>The teaching round trip is shorter than one epoch. Larger modulo ambiguities and the hardware’s complete estimator are not simulated.</p></details>
-<details class="clock-detail"><summary>What exactly is paused during runtime deskew?</summary><p>The paper describes other functional units parked by <code>SYNC</code> while a deskew instruction delays execution, then released by <code>NOTIFY</code>. This is program-progress correction; it does not imply stopping or retuning the oscillator.</p><p>The runtime diagram shows normalized program-arrival offsets and variable waits. It assumes a safe point with no workload transfer in flight, ignores fresh drift and jitter during the brief pause, and abstracts local control latency. It does not simulate instruction encodings, clock-domain crossings or the state of physical stream registers.</p><p>Those abstractions make the waits easy to compare. They are not a proof that physical clock edges or packet arrivals become perfectly simultaneous.</p></details>
+<details class="clock-detail"><summary>What exactly is paused during runtime deskew?</summary><p>The paper describes other functional units parked by <code>SYNC</code> while a deskew instruction delays execution, then released by <code>NOTIFY</code>. This is program-progress correction; it does not imply stopping or retuning the oscillator.</p><p>The runtime diagram shows normalized program-arrival offsets and variable waits. It assumes a safe point with no workload transfer in flight, ignores fresh drift and jitter during the brief pause, and abstracts local control latency. It does not simulate instruction encodings, clock-domain crossings or the state of physical stream registers.</p><p>The instruction view is a conceptual coordinator/worker arrangement using the documented mnemonics. It is not an ISA encoding or a claim about a named control core.</p><p>Those abstractions make the waits easy to compare. They are not a proof that physical clock edges or packet arrivals become perfectly simultaneous.</p></details>
 <details class="clock-detail"><summary>Does the compiler insert every correction automatically?</summary><p>The source says runtime deskew is scheduled across the participating chips. It does not identify a specific compiler pass, driver API or manual GroqAPI workflow responsible for selecting all such points.</p><p>We can identify the execution-time trigger—the prepared instruction sequence—without claiming an undocumented automation policy. The host’s exact setup/launch API is also outside the described protocol.</p></details>
-<details class="clock-detail"><summary>What still needs investigation?</summary><ul><li>The maximum permitted relative frequency error, residual link jitter and allowable interval between runtime corrections.</li><li>How those bounds translate into receive timing, buffering and scheduling margins between corrections.</li><li>Exactly how SAC is rebased or its offset accounted for after a correction, including signed modular differences.</li><li>Whether the deskew hardware samples drift once or tracks it during the wait.</li><li>The rules ensuring that a correction point safely quiesces pipelines and in-flight communication.</li></ul><p>Our event example does not invent answers to these implementation questions. A constant-frequency, zero-jitter teaching run cannot establish the full distributed correctness guarantee.</p></details>
-<details class="clock-detail"><summary>Sources and the exact claims being illustrated</summary><ol><li><a href="../../attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf">A Software-defined Tensor Streaming Multiprocessor for Large-scale Machine Learning</a>, §3.1: HAC and Figure 7(a); §3.2: initial program alignment and Figure 7(b); §3.3: runtime deskew; §5.1: runtime placement and launch.</li><li><a href="https://doi.org/10.1145/3470496.3527405">Publication record and DOI</a>.</li><li><a href="../../attachments/papers/Groq-TSP-Hot-Chips-2022.pdf">Groq Hot Chips 2022 slides</a>, slides 40–42: determinism, ISA support and independent reference clocks.</li></ol><p>All drawings, short epoch values, event timestamps and pause arithmetic are original teaching constructions. No device execution or measurement is claimed.</p></details>
+<details class="clock-detail"><summary>What still needs investigation?</summary><ul><li>The maximum permitted relative frequency error, residual link jitter and allowable interval between runtime corrections.</li><li>How those bounds translate into receive timing, buffering and scheduling margins between corrections.</li><li>Exactly how SAC is rebased or its offset accounted for after a correction, including signed modular differences.</li><li>The patent describes determining the offset at instruction execution; further feedback during the wait and the complete internal mechanism remain unspecified.</li><li>The rules ensuring that a correction point safely quiesces pipelines and in-flight communication, and which instruction stream owns the coordinating role.</li></ul><p>Our event example does not invent answers to these implementation questions. A constant-frequency, zero-jitter teaching run cannot establish the full distributed correctness guarantee.</p></details>
+<details class="clock-detail"><summary>Sources and the exact claims being illustrated</summary><ol><li><a href="../../attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf">A Software-defined Tensor Streaming Multiprocessor for Large-scale Machine Learning</a>, §3.1: HAC and Figure 7(a); §3.2: initial program alignment and Figure 7(b); §3.3: runtime deskew; §5.1: runtime placement and launch.</li><li><a href="https://doi.org/10.1145/3470496.3527405">Publication record and DOI</a>.</li><li><a href="https://patents.google.com/patent/US12277444B2/en">Groq patent US12277444B2</a>, “Runtime Resynchronization”: execution-time determination of the correction, periodic correction and the distinction from HAC alignment frequency. Patent embodiments are distinguished from a shipping implementation.</li><li><a href="../../attachments/papers/Groq-TSP-Hot-Chips-2022.pdf">Groq Hot Chips 2022 slides</a>, slides 40–42: determinism, ISA support and independent reference clocks.</li></ol><p>All drawings, short epoch values, event timestamps and pause arithmetic are original teaching constructions. No device execution or measurement is claimed.</p></details>
 <div class="clock-footnav"><a href="#schedule-start">← AOT scheduling</a><a href="distributed-execution.html">Distributed-system reference →</a></div>
 </section><footer>Groq · Two-chip synchronization walkthrough · Prepared 9 December 2026</footer>
 </main></div>
@@ -1862,14 +1947,21 @@ globalThis.GroqClockTeaching=(()=>{
   for(const c of chips){c.valid=c.wait>=0;c.resume=c.enter+c.wait;}
   return {aheadA,aheadB,baseWait,nominal,chips,valid:chips.every(c=>c.valid),target:nominal+baseWait};
  }
- return Object.freeze({mod,signed,calibration,startup,deskew});
+ function instructionState(step){
+  if(!Number.isInteger(step)||step<0||step>4)throw Error('Instruction-view event must be in 0…4.');
+  return {step,coordinator:step===0?0:step===4?2:1,worker:step===0?0:step===4?2:1,
+   sampled:step>=2,parked:step>=1&&step<=3,notifying:step===4,
+   coordinatorState:['executing previous work','ready to execute','sampling the current offset','delaying instruction progress','issuing local wake-up'][step]};
+ }
+ return Object.freeze({mod,signed,calibration,startup,deskew,instructionState});
 })();
+
 
 (() => {
  'use strict';
  const $=id=>document.getElementById(id),M=globalThis.GroqClockTeaching;
  const cal=M.calibration(),start=M.startup(),drift=M.deskew();
- let lesson='reference',step=0;
+ let lesson='reference',step=0,runtimeView='instructions';
  const events={
  reference:[
   {title:'Choose a reference parent.',actor:'Configuration establishes the parent–child relationship',text:'A and B use independent clocks. B’s hardware-aligned counter is initially two counts ahead of A.',time:0,result:'After setup, the link protocol maintains this reference relationship periodically.',a:'Reference parent',b:'Child · offset +2',message:null},
@@ -1889,7 +1981,7 @@ globalThis.GroqClockTeaching=(()=>{
  drift:[
   {title:'Independent clocks accumulate execution drift.',actor:'The physical clocks; no resynchronization command yet',text:'A reaches a planned program point two teaching units early; B one unit late. Their reference counters provide the shared timing comparison.',result:'The oscillators continue running. Ahead or behind describes program progress relative to the reference.'},
   {title:'Each program reaches its deskew sequence.',actor:'Each chip’s prepared instruction sequence',text:'The instruction schedules contain coordinated correction points. Other functional units park on local SYNC while the deskew operation executes.',result:'The parent does not need to transmit the startup notification again for this described runtime mechanism.'},
-  {title:'The correction compares local and reference counters.',actor:'Each chip’s local deskew logic',text:'At this checkpoint, use a constructed local phase of 4 on each chip. A’s reference phase is 2; B’s is 5. Local minus reference gives +2 for A and −1 for B.',result:'Positive means ahead in this example. These phase samples explain the comparison; they are not hardware register traces.'},
+  {title:'RUNTIME_DESKEW uses the live counter difference.',actor:'The executing deskew instruction on each chip',text:'The prepared operand remains 10. At execution, constructed local/reference phases give +2 on A and −1 on B. The correction is determined inside the deskew operation.',result:'The same instruction produces waits of 12 and 9. No new host command is needed to supply those corrected values.'},
   {title:'The early chip waits longer.',actor:'Each chip’s RUNTIME_DESKEW instruction',text:'With nominal wait 10, A waits 12 and B waits 9. Their different arrival times plus different waits reach the same teaching boundary.',result:'A enters at 2 and waits 12. B enters at 5 and waits 9. Both reach boundary 14.'},
   {title:'Local wake-ups resume the prepared computation.',actor:'Each chip’s local NOTIFY instruction',text:'After its correction, each chip releases its parked units. Repeated correction limits accumulated drift as the distributed program continues.',result:'The ideal drawing aligns program release; real alignment retains error from jitter and implementation tolerances.'}
  ]};
@@ -1945,6 +2037,11 @@ globalThis.GroqClockTeaching=(()=>{
   $('clock-progress').textContent=`Event ${step+1} of ${events[lesson].length}`;
   $('clock-actor').textContent='Initiator: '+e.actor;$('clock-event-title').textContent=e.title;$('clock-event-text').textContent=e.text;$('clock-result').textContent=e.result;
   const diagram=lesson==='drift'?driftDiagram(narrow):boxDiagram(e,narrow);$('clock-svg').setAttribute('viewBox',diagram.viewBox);$('clock-svg').innerHTML=diagram.s;
+  $('clock-runtime-views').hidden=lesson!=='drift';
+  $('clock-svg').parentElement.hidden=lesson==='drift'&&runtimeView==='instructions';
+  $('clock-instruction-view').hidden=lesson!=='drift'||runtimeView!=='instructions';
+  for(const b of $('clock-runtime-views').querySelectorAll('[data-runtime-view]'))b.setAttribute('aria-pressed',String(b.dataset.runtimeView===runtimeView));
+  if(lesson==='drift')showInstructions();
   let numbers='',note='';
   if(lesson==='reference'){
    numbers=step<3?'The echo carries A’s original counter snapshot.':step===3?`Round trip: <code>${cal.roundTrip}</code>; one-way estimate: <code>${cal.roundTrip} ÷ 2 = ${cal.L}</code>.`:step===4?`Parent snapshot <code>${cal.parentSample}</code> + transit <code>${cal.L}</code> predicts phase <code>${cal.expected}</code>.`:`Observed <code>${cal.observed}</code> − expected <code>${cal.expected}</code> = <code>+${cal.error}</code>; corrected HAC phase <code>${cal.corrected}</code>.`;
@@ -1958,9 +2055,22 @@ globalThis.GroqClockTeaching=(()=>{
   }
   $('clock-numbers').innerHTML=numbers;$('clock-model-note').textContent=note;
  }
+ function showInstructions(){
+  const state=M.instructionState(step);
+  const rows=(items,index,worker)=>items.map(([code,detail,placeholder],i)=>{
+   let status='';if(i===index)status=worker&&state.parked?'parked':!worker&&step===1?'next':'active';
+   return `<li data-state="${status}">${placeholder?`<span class="clock-placeholder">${code}</span>`:`<code>${code}</code>`}<span>${i===index?(worker?(state.parked?'Parked; later work cannot issue yet.':step===4?'Released by local NOTIFY.':'Finishing the segment.'):state.coordinatorState):detail}</span></li>`;
+  }).join('');
+  const coordinator=[['preceding work','Already prepared.',true],['RUNTIME_DESKEW 10','One explicit base operand; live correction is implicit.',false],['NOTIFY','After the deskew delay completes.',false],['next segment','Already prepared.',true]];
+  const worker=[['preceding work','Already prepared.',true],['SYNC','Wait for the chip-local wake-up.',false],['next segment','Already prepared.',true]];
+  $('clock-program-cards').innerHTML=`<div class="clock-instruction-card"><h4>Coordinating stream</h4><ol class="clock-code-lines">${rows(coordinator,state.coordinator,false)}</ol><p>It remains able to issue the deskew and wake-up.</p></div><div class="clock-instruction-card"><h4>Worker stream</h4><ol class="clock-code-lines">${rows(worker,state.worker,true)}</ol><p>This pattern represents each worker that must be parked.</p></div>`;
+  $('clock-live-values').innerHTML=drift.chips.map(c=>`<div><strong>Chip ${c.name}: same prepared instruction</strong><code>RUNTIME_DESKEW ${drift.baseWait}</code><p>${state.sampled?`Live correction ${c.error>0?'+':''}${c.error} → actual wait <strong>${c.wait}</strong>.`:'Base wait known; the current correction has not yet been sampled in this event walkthrough.'}</p></div>`).join('');
+ }
  $('clock-prev').addEventListener('click',()=>{step=Math.max(0,step-1);show();});
  $('clock-next').addEventListener('click',()=>{step=Math.min(events[lesson].length-1,step+1);show();});
  $('clock-study').querySelector('.clock-lessons').addEventListener('click',e=>{const b=e.target.closest('[data-clock-lesson]');if(b){lesson=b.dataset.clockLesson;step=0;show();}});
+ $('clock-runtime-views').addEventListener('click',e=>{const b=e.target.closest('[data-runtime-view]');if(b){runtimeView=b.dataset.runtimeView;show();}});
+ document.querySelector('[data-show-device-instructions]').addEventListener('click',()=>{lesson='drift';step=0;runtimeView='instructions';show();});
  let frame;addEventListener('resize',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(show);});
  show();
 })();

@@ -137,3 +137,14 @@ node output/groq-tsp-overview/check-clock-sync.cjs
 ```
 
 Checked 181 counter-offset cases, 2,676 startup schedules and 490 ideal deskew cases, including invalid model domains. Browser checks exercise all events at six viewport widths, initiator labels, diagram bounds, mobile contents, all three reading pages, browser Back, existing tutorial state, deep links, current-page printing, unique IDs, local links, static reading fallbacks and no script errors or external network requests. The original architecture showcases are unchanged. The existing scheduling model checker still passes.
+
+
+## Device-side runtime instruction view (2026-12-09)
+
+Extended page 3 with an Instructions/Timing switch for the runtime-drift lesson. The instruction view highlights a conceptual coordinating stream executing `RUNTIME_DESKEW 10` then `NOTIFY`, and worker streams parked on `SYNC`. The same prepared operand remains visible on both chips while live corrections produce the different modeled waits. The view distinguishes an operand that is known before execution from a correction that has not yet been sampled.
+
+A new “What actually executes” chapter distinguishes the host runtime from device-side runtime instruction behavior. It documents the relevant mnemonics, conceptual coordinating/worker sequences, implicit live-counter use, safe-point prerequisites and segment-relative scheduling. The coordinating ICU and actual instruction encoding remain explicitly unspecified.
+
+Additional evidence: Groq patent US12277444B2, “Runtime Resynchronization,” describes determining the current correction when the instruction executes; it also describes periodic runtime deskew and a lower correction frequency than HAC alignment in some embodiments. These are patent embodiments, not claims about a named shipping implementation. SAC rebasing and complete internal feedback remain open.
+
+Verified all five instruction-view events, unchanged base operand, worker parking/local release, view switching with preserved event, six viewport widths, chapter links and no browser errors or network requests. Mathematical checks and earlier page models remain in place.

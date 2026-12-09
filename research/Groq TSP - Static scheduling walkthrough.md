@@ -83,3 +83,10 @@ Page 2 now starts with one addition rather than a symbol table: fix the operand 
 [Open page 3 in the same HTML](../output/groq-tsp-overview/index.html#clock-start). The two-chip example separates continuous reference maintenance, initial program alignment and scheduled runtime correction, naming the initiator at every event. It covers echoed counter samples, latency compensation, parent startup notification, local SYNC/NOTIFY and unequal deskew pauses.
 
 Source: ISCA 2022 §§3.1–3.3 and Figure 7, cross-checked against Hot Chips 2022 slides 40–42. Illustrative times and counter values are declared; exact SAC rebasing, scheduling policy, drift budgets and quiescence implementation are left unresolved.
+
+
+### Device-side runtime instructions
+
+[What actually executes](../output/groq-tsp-overview/index.html#clock-execution) separates host orchestration from on-chip dynamic waits. The runtime-drift lesson now has an instruction view showing `RUNTIME_DESKEW 10` / `NOTIFY` in a conceptual coordinating stream, with worker streams parked on `SYNC`. The explicit base operand stays fixed while execution-time counter differences determine the waits.
+
+The added source is [Groq patent US12277444B2](https://patents.google.com/patent/US12277444B2/en), “Runtime Resynchronization.” Its embodiment describes execution-time correction measurement and periodic correction. It does not establish exact instruction encodings, a specific coordinating ICU, automatic placement policy or the details of SAC rebasing.

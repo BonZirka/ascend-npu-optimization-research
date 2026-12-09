@@ -4,7 +4,7 @@ Status: source-based architectural walkthrough, prepared 2026-12-08. No hardware
 
 [Open the illustrated HTML](../output/groq-tsp-overview/index.html).
 
-The HTML is self-contained: it embeds thirteen original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, an event-by-event stream-chaining walkthrough, and a clock-by-clock topology teaching model. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+The main HTML is a focused single-chip walkthrough with three preserved showcases: logical stream chaining, single-batch clock stepping and overlapping batches. Four diagrams form the default reading path; the published floorplan and BERT figure are expandable. Each page embeds its own figures and interactions. Share the output directory to retain the linked supporting material; archived PDFs remain in the vault.
 
 ## Worked chaining example
 
@@ -26,9 +26,18 @@ Chapter **03d - Multiple batches in flight** (`#batches`) duplicates the teachin
 
 The finite four-batch burst makes parallelism visible: at t=7, the two superlanes execute different batches in ADD and ReLU; at t=13, the modeled SXM pipeline accepts one batch while emitting an earlier one. Batch tags and colors identify data sharing the same stream channels. A selector inspects each batch's SRAM preview, and all output writes are tracked separately. All 128 outputs match a direct calculation. The 23-tick schedule, issue interval and pipelined SXM staging are teaching assumptions, not a hardware mapping or performance measurement.
 
+## Supporting material
+
+- [Architecture reference](../output/groq-tsp-overview/architecture-reference.html): detailed stream/timing and memory explanations, matrix resources, BERT mapping, software stack and full source provenance.
+- [Timing experiment](../output/groq-tsp-overview/timing-experiment.html#worked): the preserved operand-arrival slider and its invalid-schedule example.
+- [Distributed execution and runtime](../output/groq-tsp-overview/distributed-execution.html): networking, clock alignment, recovery and service boundaries.
+- [Research connections](../output/groq-tsp-overview/research-notes.html): tradeoffs, open questions and Ascend/MLIR/NVLink links.
+
+The 2026-12-09 editorial pass shortened the main page from nineteen sections to nine. The settled showcase sections and their model/view code are unchanged. Old main-page section links redirect to moved material. Two redundant constructed illustrations were retired: the simple 8-to-5-cycle overlap chart and the hypothetical compiler-pipeline diagram. All source figures and their attributions remain available.
+
 ## Scope
 
-The baseline is the first-generation Tensor Streaming Processor from ISCA 2020 and its scale-out system from ISCA 2022. The walkthrough explains:
+The baseline is the first-generation Tensor Streaming Processor from ISCA 2020 and its scale-out system from ISCA 2022. The collection covers:
 
 - Functional slices, superlanes, instruction dispatch, moving stream-register values and multi-byte types.
 - Operation latency, operand/dispatch alignment, transport delay and staggered SIMD execution.

@@ -1,8 +1,18 @@
-# Groq TSP: static scheduling, explained
+# Groq TSP: execution, step by step
 
-Open `index.html` in a browser. It is a self-contained illustrated document: styles, scripts, thirteen original SVG diagrams and four cropped paper figures are embedded. No image CDN, external font or JavaScript dependency is required. The HTML remains readable with JavaScript disabled; enlargement, navigation highlighting, the timing widget and clock simulation use JavaScript.
+Open [index.html](index.html) for the focused single-chip walkthrough. It introduces the actual hardware, preserves the three settled showcases, summarizes compiler responsibilities and offers a short published BERT example. The source floorplan and BERT figure are initially collapsed.
 
-The walkthrough covers the historical 2020 single-chip TSP, 2022 scheduled multi-chip system, and 2022 BERT mapping. Explanatory timing examples are labelled; they are not simulations of undocumented hardware or new benchmark results. Modern product specifications are not mixed into the historical architecture.
+| Page | Contents |
+| --- | --- |
+| [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
+| [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
+| [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
+| [Distributed execution and runtime](distributed-execution.html) | Scheduled networking, partitioning, clock alignment, recovery and the runtime/service boundary. |
+| [Research connections](research-notes.html) | Tradeoffs, open questions and Ascend/MLIR/NVLink connections. |
+
+Each HTML page embeds its own styles, scripts and figures, with no external font, image CDN or JavaScript dependency. Keep this directory together to preserve the supporting-page links. The main examples remain readable as a standalone file; archived-PDF links require the vault, and external publication links require a connection.
+
+The collection uses the historical 2020 single-chip TSP, 2022 distributed system and 2022 BERT mapping. Constructed schedules and capacity examples remain labelled. No Groq hardware execution or new benchmark is claimed. The earlier iteration notes below record how the collection developed.
 
 ## Source archive and provenance
 
@@ -69,3 +79,14 @@ A finite burst launches batches b0–b3 in consecutive ticks. The constructed sc
 Each batch has separate modeled SRAM storage, while all batches reuse the same seven symbolic stream paths. Provenance tags do not add extra channels. The model rejects wrong-batch or missing operands, stream-register collisions, duplicate output writes, multiple useful issues from one resource in a tick, overlapping arithmetic/input phases at a tile, and INT8 overflow. PERMUTE is issued once per batch; its output phase does not consume an extra issue slot. The assumed overlapping permutation pipeline needs at most 64 staged scalar values in this trace. This is not a claim about real SXM capacity, timing or throughput. A longer continuous burst would need a revised memory schedule. Other architectural omissions from the single-batch model still apply.
 
 Checked all 128 results against a direct array-based reference, the unchanged b0 displayed outputs `[66, 0, 88, 110]`, every one of the 23 transitions, shared-channel uniqueness, per-resource queue coverage, partial/final writes and the simultaneous operations at t=7 and t=13. Checked backward/reset/jump, the SRAM inspector, viewport fit at seven desktop/mobile sizes, all-state SVG text bounds, focus/state/scroll restoration, printing and independent operation of the original model. Embedded initial topology and tables work without JavaScript. Checked unique IDs, anchors, legacy event/source-figure controls and no JavaScript errors or runtime network requests. Print snapshots are QA artifacts, not a separate deliverable.
+
+
+## Shorter reading path and supporting pages (2026-12-09)
+
+The main page now has nine top-level sections, down from nineteen, and six figures, down from seventeen. Four figures are in the default reading path: the introductory hardware drawing and the three settled showcases. The published floorplan and BERT figure remain available in closed details. The complete chaining, single-batch and four-batch sections, their executable model/view code and all numeric examples are unchanged.
+
+Detailed material was moved to the four supporting pages listed above. The original execution-contract explanation, VLIW analogy, memory-capacity calculation, matrix details, BERT mapping/measurement context, software-stack source figure, networking, synchronization, runtime boundary, tradeoffs and research notes remain available there. The redundant constructed 8-to-5-cycle overlap illustration and hypothetical compiler-pipeline diagram were removed; previous commits retain them. Source figures and their attributions remain intact. Figure letters are retained across the collection.
+
+Cross-page anchors and archived-PDF links were checked. Old main-page links/bookmarks for moved sections and figures redirect to the appropriate page; retired-figure anchors lead to the retained related discussion. The operand-arrival slider now initializes only on its experiment page, while the main page initializes the preserved showcases independently.
+
+Checked all five pages at desktop/mobile widths, embedded images, IDs/anchors and local/vault links, source-figure zoom, optional details, mobile contents, source/model evidence boundaries, all three showcase controls and final numeric results, independent model state, focus/scroll restoration, printing, and JavaScript-disabled reading. Confirmed the settled showcase sections and model/view code are preserved byte for byte. Browser checks reported no JavaScript errors or runtime network requests. QA print files are temporary checks, not committed deliverables.

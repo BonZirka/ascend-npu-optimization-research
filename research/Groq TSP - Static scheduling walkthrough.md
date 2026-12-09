@@ -4,7 +4,7 @@ Status: source-based architectural walkthrough, prepared 2026-12-08. No hardware
 
 [Open the illustrated HTML](../output/groq-tsp-overview/index.html).
 
-The HTML is self-contained: it embeds twelve original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, an event-by-event stream-chaining walkthrough, and a clock-by-clock topology teaching model. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+The HTML is self-contained: it embeds thirteen original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, an event-by-event stream-chaining walkthrough, and a clock-by-clock topology teaching model. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
 
 ## Worked chaining example
 
@@ -19,6 +19,12 @@ Chapter **03c - Clock-by-clock topology** (`#ticks`) lets the reader advance one
 The queue revision adds one shared instruction program per modeled resource, with pending heads, issue ticks, NOP waits and northward control arrows. At tick 2, for example, W0's READ A reaches SL1 while W1 issues READ B to SL0. Full queue programs and a tick table distinguish dispatch from later superlane execution and permutation output. A separate omissions section identifies the remaining abstractions: preloaded queues and SRAM, omitted IFETCH/startup work, simplified decode timing, the rest of the chip and unspecified enable/masking circuitry. These are functional-resource queues, not independent programs for each superlane or general-purpose CPU cores.
 
 The 20-tick trace is calculated from the inputs and fixed schedule. The model checks scheduled operand availability; C is read late to meet the returning permutation result. Used operands continue propagating, input SRAM remains intact, and D changes only on its explicit writes. Exact positions, latencies and SXM staging are invented teaching assumptions; this is not a Groq emulator or an executed hardware schedule. The chapter states its update rules and source boundaries explicitly.
+
+## Larger dataset and overlapping batches
+
+Chapter **03d - Multiple batches in flight** (`#batches`) duplicates the teaching model as an independent second example. It calculates four batches of 32 initialized INT8 elements each, displays four selected lane positions and provides all 128 input/output positions in a reference table. The original model remains unchanged.
+
+The finite four-batch burst makes parallelism visible: at t=7, the two superlanes execute different batches in ADD and ReLU; at t=13, the modeled SXM pipeline accepts one batch while emitting an earlier one. Batch tags and colors identify data sharing the same stream channels. A selector inspects each batch's SRAM preview, and all output writes are tracked separately. All 128 outputs match a direct calculation. The 23-tick schedule, issue interval and pipelined SXM staging are teaching assumptions, not a hardware mapping or performance measurement.
 
 ## Scope
 

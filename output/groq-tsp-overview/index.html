@@ -10,7 +10,13 @@
 @media print{#chain-study .chain-study-toolbar{position:static;padding:9px 12px;backdrop-filter:none}#chain-study .chain-controls,#chain-focus,#chain-study .chain-explanation{display:none!important}#chain-study .chain-stage{height:auto!important;overflow:visible;padding:8px}#chain-study .chain-stage>svg{width:100%!important;height:auto!important;min-width:0!important}#chain-study .chain-readout{display:none}#chain-trace td{font-size:8pt}#fig-chaining{break-inside:avoid}#chaining .chain-formula pre{break-inside:avoid}#chaining .chain-formula:not([open]){display:none}}
 
 body.chain-reading>.back-top{display:none}
-</style></head><body><header><a href="#overview" class="brand">GROQ TSP <span>Static scheduling, explained</span></a><div class="head-actions"><button id="menu-button" class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button><button id="print-button" type="button">Print / save PDF</button></div></header><div class="layout"><aside id="sidebar"><p class="toc-label">The walkthrough</p><nav aria-label="Document contents"><a href="#overview"><b>00</b><span>Reading map</span></a><a href="#contract"><b>01</b><span>Static scheduling</span></a><a href="#chip"><b>02</b><span>Chip organization</span></a><a href="#streams"><b>03</b><span>Moving register streams</span></a><a href="#chaining"><b>03b</b><span>Worked stream chaining</span></a><a href="#timing"><b>04</b><span>Latency and wavefronts</span></a><a href="#worked"><b>05</b><span>Interactive vector addition</span></a><a href="#memory"><b>06</b><span>Memory and capacity</span></a><a href="#engines"><b>07</b><span>Matrix, vector and layout</span></a><a href="#bert"><b>08</b><span>BERT: a real optimization</span></a><a href="#compiler"><b>09</b><span>Compiler responsibilities</span></a><a href="#distributed"><b>10</b><span>Distributed scheduling</span></a><a href="#boundary"><b>11</b><span>The runtime boundary</span></a><a href="#tradeoffs"><b>12</b><span>Benefits and limits</span></a><a href="#relevance"><b>13</b><span>Software research</span></a><a href="#glossary"><b>14</b><span>Terminology</span></a><a href="#sources"><b>15</b><span>Sources and provenance</span></a></nav><p class="nav-note">Historical architecture baseline:<br>ISCA 2020 + ISCA 2022.<br><br>Solid teal arrows carry data.<br>Dashed purple arrows carry instructions, unless a figure explicitly states otherwise.<br><br>Eleven explanatory diagrams.<br>Four original source figures.<br>A timing model and a chaining walkthrough.</p></aside><main><section id="overview" class="hero">
+/* Tick simulator: live controls and the topology remain in the same viewport. */
+#ticks{scroll-margin-top:0}#fig-ticks{overflow:visible}#tick-study{--tick-toolbar-height:155px;--tick-site-header:68px;scroll-margin-top:0;min-width:0;background:var(--white)}#tick-study .tick-toolbar{position:sticky;top:var(--tick-site-header);z-index:5;background:#fffffff7;backdrop-filter:blur(8px);padding:12px 16px;display:grid;gap:8px;border-bottom:1px solid var(--line)}#tick-study .tick-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;line-height:1.4}#tick-study button{font-size:13px;white-space:nowrap}#tick-study button:disabled{opacity:.4;cursor:default}#tick-study .tick-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px}#tick-study .tick-controls label{display:flex;align-items:center;gap:8px}#tick-study select{font:inherit;color:var(--ink);background:var(--white);border:1px solid #bccbc8;border-radius:5px;padding:6px 9px;max-width:100%}#tick-study .tick-buttons{display:flex;flex-wrap:wrap;gap:7px}#tick-study #tick-next{background:var(--teal);border-color:var(--teal);color:white}#tick-study .tick-readout{display:grid;grid-template-columns:155px minmax(0,1fr);gap:8px;font-size:13px;line-height:1.5;min-height:40px;align-items:center}#tick-now{font-variant-numeric:tabular-nums}#tick-action{overflow-wrap:anywhere}#tick-study .tick-stage{height:max(210px,min(660px,calc(100dvh - var(--tick-toolbar-height) - 105px)));overflow:auto;padding:6px 10px}#tick-study .tick-stage>svg{display:block;width:100%;height:100%;max-height:none;min-width:0}#tick-svg text{font-family:Arial,sans-serif;fill:var(--ink);font-size:18px;letter-spacing:normal}#tick-svg .tk-small{font-size:15px;fill:var(--muted)}#tick-svg .tk-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}#tick-svg .tk-strong{font-weight:700}#tick-svg .tk-band{fill:#f0f5f1}#tick-svg .tk-vxm{fill:#f1edf6}#tick-svg .tk-sxm{fill:#f7f1e9}#tick-svg .tk-cell{fill:#fff;stroke:#d4dfdc;stroke-width:1}#tick-svg .tk-cell-active{stroke:var(--violet);stroke-width:2}#tick-svg .tk-slot{fill:#fff;stroke:#d4dfdc;stroke-width:1}#tick-svg .tk-slot-active{fill:#e9e1f5;stroke:var(--violet)}#tick-svg .tk-op{fill:#62458f;font-size:16px;font-weight:700}#tick-svg .tk-token rect{fill:#d9eee6;stroke:none}#tick-svg .tk-token text{font-size:18px;fill:#104e47}#tick-svg .tk-token{transition:transform .16s ease;will-change:transform}#tick-svg .tk-spent{opacity:.38}#tick-svg .tk-hop{stroke:#137b70;stroke-width:2;fill:none}#tick-svg .tk-wave{stroke:var(--violet);stroke-width:2;fill:none}#tick-svg .tk-sxm-route{stroke:#ad6838;stroke-width:2;fill:none}#tick-svg .tk-memory{fill:#edf4ef;stroke:#c3d6cb;stroke-width:1}#tick-svg .tk-memory-write{fill:#daeade;stroke:var(--teal);stroke-width:2}#tick-svg .tk-unknown{fill:#84938f}#tick-svg .tk-pipeline{fill:#f7f1e9;stroke:#d8c9b9;stroke-width:1}#ticks .tick-details{border-top:1px solid var(--line);padding:13px 0;font-size:15px}#ticks .tick-details>summary{color:var(--teal);cursor:pointer}#tick-detail p{font-size:15px;margin:12px 0}#tick-detail ul{font-size:15px}#tick-schedule tr[aria-current=true] td{background:#dfece5}#tick-focus-dialog{padding:0;margin:auto;width:calc(100vw - 28px);height:calc(100dvh - 28px);max-height:none;max-width:1760px;overflow:hidden}#tick-focus-dialog #tick-study{height:100%;display:flex;flex-direction:column}#tick-focus-dialog .tick-toolbar{position:relative;top:auto;flex:0 0 auto}#tick-focus-dialog #tick-study .tick-stage{height:auto;min-height:0;flex:1 1 auto}body.tick-focus-open{overflow:hidden}body.tick-reading .back-top{display:none}
+@media(max-width:580px){.glossary dd{min-width:0;overflow-wrap:anywhere}#tick-study{--tick-site-header:62px}#tick-study .tick-toolbar{padding:10px;gap:6px}#tick-study .tick-heading{font-size:14px}#tick-study .tick-readout{grid-template-columns:1fr;gap:2px;font-size:12px;min-height:62px;align-content:start}#tick-study .tick-controls{gap:6px}#tick-study .tick-controls label{width:100%}#tick-study .tick-buttons{width:100%;justify-content:flex-end;gap:5px}#tick-study button{font-size:12px;padding:7px 9px}#tick-study select{font-size:16px;flex:1;min-width:0}#tick-study .tick-stage{height:max(210px,min(470px,calc(100dvh - var(--tick-toolbar-height) - 100px)))}#tick-study .tick-stage>svg{width:900px;height:465px;min-width:900px}#tick-focus-dialog{width:calc(100vw - 10px);height:calc(100dvh - 10px)}}
+@media(prefers-reduced-motion:reduce){#tick-svg .tk-token{transition:none}}
+@media print{#tick-study .tick-toolbar{position:static;backdrop-filter:none}#tick-study .tick-controls,#tick-focus{display:none!important}#tick-study .tick-stage{height:auto!important;overflow:visible}#tick-study .tick-stage>svg{width:100%!important;min-width:0!important;height:auto!important}#ticks .tick-details{display:block}#ticks .tick-details>div,#ticks .tick-details>ul{display:block}#tick-svg .tk-token{transition:none}#tick-svg text{fill:#213342}}
+
+</style></head><body><header><a href="#overview" class="brand">GROQ TSP <span>Static scheduling, explained</span></a><div class="head-actions"><button id="menu-button" class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button><button id="print-button" type="button">Print / save PDF</button></div></header><div class="layout"><aside id="sidebar"><p class="toc-label">The walkthrough</p><nav aria-label="Document contents"><a href="#overview"><b>00</b><span>Reading map</span></a><a href="#contract"><b>01</b><span>Static scheduling</span></a><a href="#chip"><b>02</b><span>Chip organization</span></a><a href="#streams"><b>03</b><span>Moving register streams</span></a><a href="#chaining"><b>03b</b><span>Worked stream chaining</span></a><a href="#ticks"><b>03c</b><span>Clock-by-clock topology</span></a><a href="#timing"><b>04</b><span>Latency and wavefronts</span></a><a href="#worked"><b>05</b><span>Interactive vector addition</span></a><a href="#memory"><b>06</b><span>Memory and capacity</span></a><a href="#engines"><b>07</b><span>Matrix, vector and layout</span></a><a href="#bert"><b>08</b><span>BERT: a real optimization</span></a><a href="#compiler"><b>09</b><span>Compiler responsibilities</span></a><a href="#distributed"><b>10</b><span>Distributed scheduling</span></a><a href="#boundary"><b>11</b><span>The runtime boundary</span></a><a href="#tradeoffs"><b>12</b><span>Benefits and limits</span></a><a href="#relevance"><b>13</b><span>Software research</span></a><a href="#glossary"><b>14</b><span>Terminology</span></a><a href="#sources"><b>15</b><span>Sources and provenance</span></a></nav><p class="nav-note">Historical architecture baseline:<br>ISCA 2020 + ISCA 2022.<br><br>Solid teal arrows carry data.<br>Dashed purple arrows carry instructions, unless a figure explicitly states otherwise.<br><br>Twelve explanatory diagrams.<br>Four original source figures.<br>A timing model, a chaining walkthrough<br>and a clock-by-clock topology simulation.</p></aside><main><section id="overview" class="hero">
 <p class="eyebrow">Architecture walkthrough · compiler perspective · 8 December 2026</p>
 <h1>Groq’s statically<br>scheduled TSP</h1>
 <p class="lead">How a compiler turns a tensor program into coordinated computation, memory access and communication—with explicit timing.</p>
@@ -18,7 +24,7 @@ body.chain-reading>.back-top{display:none}
 <p>This walkthrough starts with the original Tensor Streaming Processor, follows a vector addition through its moving register streams, then builds up to fused transformer operations and a network of chips. It assumes familiarity with programs and compilers, rather than accelerator microarchitecture.</p>
 <div class="reading"><strong>Scope.</strong> The baseline is the first-generation TSP described in ISCA 2020 and the distributed system described in ISCA 2022. These are historical architectural specifications, not specifications of every later Groq LPU or NVIDIA Groq product. Newer capacity, interconnect and performance numbers should not be substituted into this model without checking their generation.</div>
 <div class="route"><a href="#contract">Start with the execution model <span>01 →</span></a><a href="#worked">Try the timing example <span>05 →</span></a><a href="#bert">See an actual BERT optimization <span>08 →</span></a></div>
-<p class="small">All explanatory diagrams are original. Reproduced source figures have individual captions. A new worked chaining chapter follows streams through ADD, ReLU, an SXM lane permutation and MUL. Every image is embedded: this HTML can be read offline and shared as one file. External source links require a connection.</p>
+<p class="small">All explanatory diagrams are original. Reproduced source figures have individual captions. A new worked chaining chapter follows streams through ADD, ReLU, an SXM lane permutation and MUL. A clock-by-clock teaching machine adds live register, instruction and memory state. Every image is embedded: this HTML can be read offline and shared as one file. External source links require a connection.</p>
 </section>
 
 <section id="contract">
@@ -117,6 +123,38 @@ D              = [66,  0, 88,110]</code></pre></details>
 <li><strong>Instructions still control computation and SRAM access.</strong> The compiler must issue READ, ADD, ReLU, PERMUTE, MUL and WRITE at suitable times. Only the intervening register propagation is automatic.</li>
 <li><strong>The chain avoids materializing its intermediate vectors.</strong> For this graph it has three input-vector SRAM reads and one final-vector SRAM write. The sum, activation and permutation outputs pass directly between consumers.</li></ul>
 <div class="note"><strong>This is a routing example, not a claimed optimization result.</strong> The graph and numbers are constructed for explanation. The round trip to the SXM has real latency/resource costs; no exact cycle count or production compiler mapping has been established. The VXM boxes name operations inside the same central resource region, rather than independent CPU cores. The shown route relies on the published ability to chain operations and select result-stream directions; a complete machine program must additionally satisfy the target's allocation and timing constraints.</div>
+</section>
+
+<section id="ticks">
+<p class="eyebrow">03C · Clock-by-clock teaching machine</p>
+<h2>Advance the clock; inspect the chip</h2>
+<p>The previous picture shows dependencies. This one shows <strong>state at successive clock boundaries</strong> for the same calculation. Press <strong>Next tick</strong> to move the values one step, execute the scheduled operations and update memory. Instructions reach the lower superlane first and the upper superlane one tick later.</p>
+<p class="small"><strong>Reduced model, invented timings.</strong> Seven register positions replace the much larger chip. Three positions inside VXM stand for modeled arithmetic stages, rather than its physical floorplan. Only four lanes of two superlanes are displayed. This is an executable explanation of the mechanisms, not Groq assembly or a cycle-accurate device emulator. <a href="#tick-rules">Model rules and limitations ↓</a></p>
+<figure id="fig-ticks">
+<div id="tick-study" role="group" aria-labelledby="tick-study-title">
+<div class="tick-toolbar">
+<div class="tick-heading"><strong id="tick-study-title">L. Clock-by-clock TSP teaching model</strong><button id="tick-focus" type="button" aria-haspopup="dialog" aria-controls="tick-focus-dialog" aria-expanded="false" hidden>Focus view</button></div>
+<div class="tick-controls" hidden><label for="tick-position">Boundary <select id="tick-position" aria-label="Clock boundary"></select></label><div class="tick-buttons"><button id="tick-reset" type="button">Reset</button><button id="tick-prev" type="button" disabled>Previous tick</button><button id="tick-next" type="button">Next tick →</button></div></div>
+<div class="tick-readout" role="status" aria-live="polite"><strong id="tick-now">t = 0 · initial state</strong><span id="tick-action">SRAM holds A, B and C. No tracked values are in the streams yet.</span></div>
+</div>
+<div class="tick-stage"><svg xmlns="http://www.w3.org/2000/svg" id="tick-svg" viewBox="0 0 1200 620" role="img" aria-labelledby="tick-svg-title tick-svg-desc"><title id="tick-svg-title">Clock-by-clock reduced TSP topology</title><desc id="tick-svg-desc">West memory, three modeled VXM stages, east memory and SXM. Two superlanes show selected lane register contents. The clock controls update stream positions, instructions, permutation staging and the stored result.</desc><g id="tick-topology"><defs><marker id="tick-data-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#137b70"></path></marker><marker id="tick-instruction-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#7456a6"></path></marker><marker id="tick-permute-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#ad6838"></path></marker></defs><rect x="86" y="77" width="296" height="419" rx="5" class="tk-band"></rect><text x="234" y="99" class="tk-small tk-strong" text-anchor="middle">WEST MEM</text><rect x="382" y="77" width="444" height="419" rx="5" class="tk-band tk-vxm"></rect><text x="604" y="99" class="tk-small tk-strong" text-anchor="middle">VXM · MODELED STAGES</text><rect x="826" y="77" width="148" height="419" rx="5" class="tk-band"></rect><text x="900" y="99" class="tk-small tk-strong" text-anchor="middle">EAST MEM</text><rect x="974" y="77" width="148" height="419" rx="5" class="tk-band tk-sxm"></rect><text x="1048" y="99" class="tk-small tk-strong" text-anchor="middle">EAST SXM</text><text x="160" y="124" class="tk-small" text-anchor="middle">W0 · READ A</text><text x="308" y="124" class="tk-small" text-anchor="middle">W1 · B / C / D</text><text x="456" y="124" class="tk-small" text-anchor="middle">V0 · ADD</text><text x="604" y="124" class="tk-small" text-anchor="middle">V1 · ReLU</text><text x="752" y="124" class="tk-small" text-anchor="middle">V2 · MUL</text><text x="900" y="124" class="tk-small" text-anchor="middle">E0 · MEM · transit</text><text x="1048" y="124" class="tk-small" text-anchor="middle">S0 · SXM · permute</text><text x="25" y="161" class="tk-strong" text-anchor="start">SL1</text><text x="25" y="361" class="tk-strong" text-anchor="start">SL0</text><text x="25" y="416" class="tk-mono" text-anchor="start">L0</text><text x="25" y="471" class="tk-mono" text-anchor="start">L1</text><text x="25" y="216" class="tk-mono" text-anchor="start">L16</text><text x="25" y="271" class="tk-mono" text-anchor="start">L17</text><line x1="86" x2="1122" y1="307" y2="307" stroke="#c7d3cf" stroke-width="1"></line><text x="92" y="604" class="tk-small" text-anchor="start">Teal: values / hops   ·   Purple: activity / northward instruction   ·   Faded: already used</text></g><g id="tick-routes"></g><g id="tick-registers"><g data-tick-cell="0-0" aria-label="Lane 0, W0: no tracked value"><rect x="93" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="160" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-1" aria-label="Lane 0, W1: no tracked value"><rect x="241" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="308" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-2" aria-label="Lane 0, V0: no tracked value"><rect x="389" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="456" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-3" aria-label="Lane 0, V1: no tracked value"><rect x="537" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="604" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-4" aria-label="Lane 0, V2: no tracked value"><rect x="685" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="752" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-5" aria-label="Lane 0, E0: no tracked value"><rect x="833" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="900" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="0-6" aria-label="Lane 0, S0: no tracked value"><rect x="981" y="387" width="134" height="46" rx="5" class="tk-cell"></rect><text x="1048" y="416" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-0" aria-label="Lane 1, W0: no tracked value"><rect x="93" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="160" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-1" aria-label="Lane 1, W1: no tracked value"><rect x="241" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="308" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-2" aria-label="Lane 1, V0: no tracked value"><rect x="389" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="456" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-3" aria-label="Lane 1, V1: no tracked value"><rect x="537" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="604" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-4" aria-label="Lane 1, V2: no tracked value"><rect x="685" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="752" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-5" aria-label="Lane 1, E0: no tracked value"><rect x="833" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="900" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="1-6" aria-label="Lane 1, S0: no tracked value"><rect x="981" y="442" width="134" height="46" rx="5" class="tk-cell"></rect><text x="1048" y="471" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-0" aria-label="Lane 16, W0: no tracked value"><rect x="93" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="160" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-1" aria-label="Lane 16, W1: no tracked value"><rect x="241" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="308" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-2" aria-label="Lane 16, V0: no tracked value"><rect x="389" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="456" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-3" aria-label="Lane 16, V1: no tracked value"><rect x="537" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="604" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-4" aria-label="Lane 16, V2: no tracked value"><rect x="685" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="752" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-5" aria-label="Lane 16, E0: no tracked value"><rect x="833" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="900" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="16-6" aria-label="Lane 16, S0: no tracked value"><rect x="981" y="187" width="134" height="46" rx="5" class="tk-cell"></rect><text x="1048" y="216" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-0" aria-label="Lane 17, W0: no tracked value"><rect x="93" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="160" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-1" aria-label="Lane 17, W1: no tracked value"><rect x="241" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="308" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-2" aria-label="Lane 17, V0: no tracked value"><rect x="389" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="456" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-3" aria-label="Lane 17, V1: no tracked value"><rect x="537" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="604" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-4" aria-label="Lane 17, V2: no tracked value"><rect x="685" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="752" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-5" aria-label="Lane 17, E0: no tracked value"><rect x="833" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="900" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g><g data-tick-cell="17-6" aria-label="Lane 17, S0: no tracked value"><rect x="981" y="242" width="134" height="46" rx="5" class="tk-cell"></rect><text x="1048" y="271" class="tk-unknown" text-anchor="middle" style="visibility: visible;">—</text></g></g><g id="tick-instructions"><g data-tick-instruction="1-0" data-op="none"><rect x="94" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="160" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-1" data-op="none"><rect x="242" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="308" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-2" data-op="none"><rect x="390" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="456" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-3" data-op="none"><rect x="538" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="604" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-4" data-op="none"><rect x="686" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="752" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-5" data-op="none"><rect x="834" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="900" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="1-6" data-op="none"><rect x="982" y="136" width="132" height="30" rx="5" class="tk-slot"></rect><text x="1048" y="156" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-0" data-op="none"><rect x="94" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="160" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-1" data-op="none"><rect x="242" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="308" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-2" data-op="none"><rect x="390" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="456" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-3" data-op="none"><rect x="538" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="604" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-4" data-op="none"><rect x="686" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="752" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-5" data-op="none"><rect x="834" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="900" y="356" class="tk-small" text-anchor="middle">no instruction</text></g><g data-tick-instruction="0-6" data-op="none"><rect x="982" y="336" width="132" height="30" rx="5" class="tk-slot"></rect><text x="1048" y="356" class="tk-small" text-anchor="middle">no instruction</text></g></g><g id="tick-tokens"></g><g id="tick-memory"><g data-tick-sram="A" data-values="[-3,2,3,4]"><rect x="90" y="6" width="248" height="58" rx="5" class="tk-memory"></rect><text x="102" y="27" class="tk-small" text-anchor="start">SRAM A · unchanged</text><text x="102" y="51" class="tk-mono tk-strong" text-anchor="start">[-3, 2, 3, 4]</text></g><g data-tick-sram="B" data-values="[1,20,30,40]"><rect x="348" y="6" width="248" height="58" rx="5" class="tk-memory"></rect><text x="360" y="27" class="tk-small" text-anchor="start">SRAM B · unchanged</text><text x="360" y="51" class="tk-mono tk-strong" text-anchor="start">[1, 20, 30, 40]</text></g><g data-tick-sram="C" data-values="[2,3,2,5]"><rect x="606" y="6" width="248" height="58" rx="5" class="tk-memory"></rect><text x="618" y="27" class="tk-small" text-anchor="start">SRAM C · unchanged</text><text x="618" y="51" class="tk-mono tk-strong" text-anchor="start">[2, 3, 2, 5]</text></g><g data-tick-sram="D" data-values="[null,null,null,null]"><rect x="864" y="6" width="248" height="58" rx="5" class="tk-memory"></rect><text x="876" y="27" class="tk-small" text-anchor="start">SRAM D · destination</text><text x="876" y="51" class="tk-mono tk-strong" text-anchor="start">[—, —, —, —]</text></g><rect x="90" y="516" width="1022" height="62" rx="5" class="tk-pipeline"></rect><text x="105" y="540" class="tk-mono" text-anchor="start">SXM model staging: empty</text><text x="105" y="563" class="tk-small" text-anchor="start">Waiting for the staggered sAct pieces.</text></g></svg></div>
+<noscript><p class="small" style="padding:16px">The tick simulation requires JavaScript. The complete static route and instruction trace are available in the preceding chapter.</p></noscript>
+</div>
+<figcaption>Teal values occupy stream registers; purple labels identify instruction or pipeline activity in the latest tick. Upward purple arrows show an instruction reaching the next superlane. Faded values have already had their last consumer but continue moving. SRAM changes only at WRITE. Empty cells mean no tracked example value, rather than known zero bits. <a class="cite" href="#source-1">[1: §II, §III-C/E, Figs. 4–6]</a></figcaption>
+</figure>
+<details class="tick-details" id="tick-explanation"><summary>Explain the current tick</summary><div id="tick-detail"></div></details>
+<details class="tick-details" id="tick-rules"><summary>Model rules, timing assumptions and source boundaries</summary>
+<ul>
+<li><strong>Clock boundary:</strong> <code>t = n</code> shows the state after tick n. In the transition from n−1 to n, instructions read the previous state, surviving values move one location, and new results appear at the producing location. A produced value starts moving on the following tick. All updates are simultaneous; the visual order of the labels is not an execution order.</li>
+<li><strong>Invented latencies:</strong> reads, arithmetic and writes take one model tick. Horizontal movement takes one tick per displayed register position. An instruction executes on superlane 0, then superlane 1 one tick later. Fetch, decode, instruction-to-input delay and the other 18 superlanes are omitted.</li>
+<li><strong>Compressed topology:</strong> W0 and W1 are separate west MEM locations. W1 supplies B and C and later stores D. V0, V1 and V2 represent ADD, ReLU and MUL stages inside VXM. E0 is a MEM location used only for stream transit. S0 represents east SXM. Neither the count nor the spacing of these model locations matches silicon.</li>
+<li><strong>Permutation staging:</strong> the model captures the two staggered input pieces at ticks 10 and 11, then emits reordered pieces westward at 12 and 13. Its visible staging retains values until their permutation use. CAPTURE and EMIT are input/output phases of one modeled PERMUTE, not two ISA instructions. This is an invented pipeline to make cross-superlane exchange explicit, not a claim about SXM’s internal buffers or its actual latency.</li>
+<li><strong>Fixed schedule:</strong> there is no automatic readiness check or dynamic scheduler. Reads and instructions occur at the listed ticks. C is read late so that its eastbound values and westbound permutation results meet at MUL. The simulation checks that each scheduled operand is at its required location.</li>
+<li><strong>Tracked values:</strong> seven symbolic stream names identify independent modeled paths; physical channel IDs, byte packing and VXM operand-group widths are omitted. Used operands continue advancing until they leave the displayed region. Original inputs remain in SRAM. Zero-filled omitted lanes remain unchanged; the four displayed lanes are <code>[0, 1, 16, 17]</code>, with final D equal to <code>[66, 0, 88, 110]</code>.</li>
+<li><strong>Source-backed mechanisms:</strong> horizontal streaming, explicit READ/WRITE, staggered instruction propagation, VXM chaining and SXM lane permutation follow the ISCA 2020 description. Every exact position and tick in this model is our teaching construction. <a href="#source-1">Read the primary paper</a>.</li>
+</ul>
+</details>
+<details class="tick-details"><summary>Inspect the fixed tick schedule</summary><div class="table-wrap"><table id="tick-schedule"><thead><tr><th>Tick completed</th><th>Operations in this tick</th><th>Stored D [L0, L1, L16, L17]</th></tr></thead><tbody></tbody></table></div></details>
 </section>
 
 <section id="timing">
@@ -325,10 +363,10 @@ The consumer must encounter the intended operand at that arrival time.</code></p
 <li id="source-5"><strong>A Kernel-less Approach to Deep Learning Compilers.</strong><br>Andrew Ling, LATTE 2022 keynote. <a href="https://capra.cs.cornell.edu/latte22/#keynotes">Official abstract and recording link</a>.<p>Used for the stated compiler-design motivation. The abstract was reviewed; this document does not claim a full review of the recording or undocumented compiler internals.</p></li>
 <li id="source-6"><strong>Integrating Semi-Custom Compute into Rack-Scale Architecture with NVIDIA NVLink Fusion.</strong><br>Joe DeLaere and Ivan Goldwasser, NVIDIA technical article, 18 May 2025. <a href="https://developer.nvidia.com/blog/integrating-custom-compute-into-rack-scale-architecture-with-nvidia-nvlink-fusion/">Article</a>.<p>Context for the preceding NVLink discussion. Used only to distinguish system integration from Groq’s 2022 scheduled C2C fabric; not a TSP architecture specification.</p></li>
 </ol>
-<div class="reading"><strong>Evidence boundaries.</strong> Architectural descriptions and the BERT numbers come from published sources. Schematics A–K, the vector-add timings, the five-chip capacity calculation and the research experiments are explanatory constructions. No Groq hardware was executed and no new benchmark was performed for this document.</div>
+<div class="reading"><strong>Evidence boundaries.</strong> Architectural descriptions and the BERT numbers come from published sources. Schematics A–L, the vector-add timings, the five-chip capacity calculation and the research experiments are explanatory constructions. No Groq hardware was executed and no new benchmark was performed for this document.</div>
 <p class="small">Prepared for the Ascend optimization research vault. The document explains an adjacent architecture; it does not settle the framework’s open research questions or change its approved scope.</p>
 </section>
-<footer>Groq TSP · Illustrated technical overview · Prepared 8 December 2026 · Layout revised 9 December 2026</footer></main></div><a class="back-top" href="#overview">Back to start ↑</a><dialog id="chain-focus-dialog" aria-labelledby="chain-study-title"></dialog><dialog id="figure-dialog" aria-labelledby="dialog-title"><div class="dialog-tools"><span id="dialog-title">Figure</span><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="close-dialog" type="button">Close</button></div><div id="zoom-view" class="zoom-view"></div></dialog><script>(() => {
+<footer>Groq TSP · Illustrated technical overview · Prepared 8 December 2026 · Layout revised 9 December 2026</footer></main></div><a class="back-top" href="#overview">Back to start ↑</a><dialog id="tick-focus-dialog" aria-labelledby="tick-study-title"></dialog><dialog id="chain-focus-dialog" aria-labelledby="chain-study-title"></dialog><dialog id="figure-dialog" aria-labelledby="dialog-title"><div class="dialog-tools"><span id="dialog-title">Figure</span><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="close-dialog" type="button">Close</button></div><div id="zoom-view" class="zoom-view"></div></dialog><script>(() => {
  const nav = document.querySelector('aside');
  document.querySelector('#menu-button').addEventListener('click', e => {
   const open=nav.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',String(open));
@@ -338,7 +376,7 @@ The consumer must encounter the intended operand at that arrival time.</code></p
  }));
  const links=[...document.querySelectorAll('nav a')];
  const sections=[...document.querySelectorAll('main>section')];
- function updateNav(){let current=sections[0];for(const s of sections){if(s.getBoundingClientRect().top<=145)current=s;else break}document.body.classList.toggle('chain-reading',current.id==='chaining');for(const a of links){if(a.hash==='#'+current.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}}
+ function updateNav(){let current=sections[0];for(const s of sections){if(s.getBoundingClientRect().top<=145)current=s;else break}document.body.classList.toggle('chain-reading',current.id==='chaining');document.body.classList.toggle('tick-reading',current.id==='ticks');for(const a of links){if(a.hash==='#'+current.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}}
  window.addEventListener('scroll',updateNav,{passive:true});updateNav();
  document.querySelector('#print-button').addEventListener('click',()=>window.print());
  const slider=document.querySelector('#b-issue');
@@ -451,6 +489,198 @@ The consumer must encounter the intended operand at that arrival time.</code></p
  chainFocusDialog.addEventListener('close',()=>restoreChainStudy());
  window.addEventListener('beforeprint',()=>{if(chainFocusDialog.open)closeChainFocus();});
  showChainEvent();
+
+ // A reduced teaching machine. Timings and register positions below are invented;
+ // they must not be used as a schedule for a Groq device.
+ const tickModel = (() => {
+  const lanes=[0,1,16,17], inputs={A:[-3,2,3,4],B:[1,20,30,40],C:[2,3,2,5]};
+  const permutation={0:16,1:0,16:17,17:1};
+  const locations=[['W0','READ A'],['W1','READ B / C · WRITE D'],['V0','ADD'],['V1','ReLU'],['V2','MUL'],['E0','MEM · transit'],['S0','SXM · permute']];
+  const lastUse={sA:4,sB:4,sSum:6,sAct:10,sPerm:15,sC:15,sOut:19};
+  const schedule=[];
+  for(let sl=0;sl<2;sl++){
+   for(const [tick,x,op] of [[1,0,'READ A'],[2,1,'READ B'],[4,2,'ADD'],[6,3,'ReLU'],[10,6,'CAPTURE'],[11,1,'READ C'],[12,6,'EMIT'],[15,4,'MUL'],[19,1,'WRITE D']])
+    schedule.push({tick:tick+sl,x,sl,op});
+  }
+  const snapshots=[{tick:0,regs:[],memory:[null,null,null,null],buffer:{},actions:[],moves:[],born:[]}];
+  const lanePair=sl=>sl===0?[0,1]:[16,17];
+  const get=(state,stream,lane,x)=>{
+   const token=state.regs.find(r=>r.stream===stream&&r.lane===lane&&r.x===x);
+   if(!token)throw Error(`Model schedule mismatch: ${stream}, lane ${lane}, position ${x}, boundary ${state.tick}`);
+   return token.value;
+  };
+  for(let tick=1;tick<=20;tick++){
+   const previous=snapshots.at(-1);
+   const state={tick,regs:[],memory:[...previous.memory],buffer:{...previous.buffer},actions:[],moves:[],born:[]};
+   // Every tracked register value advances, including already-used operands.
+   for(const token of previous.regs){
+    const x=token.x+token.dir;
+    if(x>=0&&x<locations.length){state.regs.push({...token,x});state.moves.push({id:token.id,lane:token.lane,from:token.x,to:x});}
+   }
+   const emit=(stream,lane,x,dir,value)=>{
+    if(state.regs.some(r=>r.stream===stream&&r.lane===lane&&r.x===x))throw Error('Stream collision in teaching schedule');
+    const token={id:`${stream}-${lane}`,stream,lane,x,dir,value,lastUse:lastUse[stream]+(lane>=16?1:0)};
+    state.regs.push(token);state.born.push(token.id);
+   };
+   for(const action of schedule.filter(a=>a.tick===tick)){
+    const {x,sl,op}=action, pair=lanePair(sl), results=[];
+    for(const lane of pair){
+     const i=lanes.indexOf(lane);
+     if(op.startsWith('READ ')){
+      const name=op.at(-1),value=inputs[name][i];emit('s'+name,lane,x,1,value);results.push(value);
+     }else if(op==='ADD'){
+      const value=get(previous,'sA',lane,x)+get(previous,'sB',lane,x);emit('sSum',lane,x,1,value);results.push(value);
+     }else if(op==='ReLU'){
+      const value=Math.max(0,get(previous,'sSum',lane,x));emit('sAct',lane,x,1,value);results.push(value);
+     }else if(op==='CAPTURE'){
+      const value=get(previous,'sAct',lane,x);state.buffer[lane]=value;results.push(value);
+     }else if(op==='EMIT'){
+      const source=permutation[lane],value=previous.buffer[source];
+      if(value===undefined)throw Error('Permutation source not captured');
+      emit('sPerm',lane,x,-1,value);results.push(value);
+      // This model retains a captured element until its one permutation use.
+      delete state.buffer[source];
+     }else if(op==='MUL'){
+      const value=get(previous,'sPerm',lane,x)*get(previous,'sC',lane,x);emit('sOut',lane,x,-1,value);results.push(value);
+     }else if(op==='WRITE D'){
+      const value=get(previous,'sOut',lane,x);state.memory[i]=value;results.push(value);
+     }
+    }
+    state.actions.push({...action,results});
+   }
+   snapshots.push(state);
+  }
+  return {lanes,inputs,permutation,locations,schedule,snapshots};
+ })();
+
+ const tickStudy=document.querySelector('#tick-study'),tickSvg=document.querySelector('#tick-svg');
+ const tickToolbar=tickStudy.querySelector('.tick-toolbar'),tickStage=tickStudy.querySelector('.tick-stage');
+ const tickSelect=document.querySelector('#tick-position'),tickFocus=document.querySelector('#tick-focus');
+ const tickDialog=document.querySelector('#tick-focus-dialog');
+ const tickLayers=Object.fromEntries(['topology','routes','registers','instructions','tokens','memory'].map(name=>[name,document.querySelector('#tick-'+name)]));
+ const tickX=[160,308,456,604,752,900,1048],tickY={0:410,1:465,16:210,17:265};
+ let tickIndex=0,tickHome=null,tickScroll=null;
+ const svgNode=(tag,attrs={},text)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;return n;};
+ const tickText=(parent,x,y,text,cls='',anchor='start')=>{const n=svgNode('text',{x,y,class:cls,'text-anchor':anchor},text);parent.append(n);return n;};
+ const tickRect=(parent,x,y,width,height,cls)=>parent.append(svgNode('rect',{x,y,width,height,rx:5,class:cls}));
+ const fmt=values=>'['+values.map(v=>v===null?'—':v).join(', ')+']';
+ const actionLabel=a=>`${a.op==='CAPTURE'?'PERMUTE input':a.op==='EMIT'?'PERMUTE output':a.op} · SL${a.sl}`;
+ const actionSummary=s=>s.actions.length?s.actions.map(actionLabel).join(' · '):'Transport only; no new arithmetic or SRAM access.';
+ Object.values(tickLayers).forEach(layer=>layer.replaceChildren());
+ const top=tickLayers.topology;
+ top.append(svgNode('defs'));
+ const defs=top.firstChild;
+ for(const [id,cls]of [['tick-data-arrow','tk-hop'],['tick-instruction-arrow','tk-wave'],['tick-permute-arrow','tk-sxm-route']]){
+  const marker=svgNode('marker',{id,markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:'auto'});
+  marker.append(svgNode('path',{d:'M0 0 L7 3.5 L0 7 Z',fill:cls==='tk-hop'?'#137b70':cls==='tk-wave'?'#7456a6':'#ad6838'}));defs.append(marker);
+ }
+ for(const [left,width,label,cls]of [[86,296,'WEST MEM','tk-band'],[382,444,'VXM · MODELED STAGES','tk-band tk-vxm'],[826,148,'EAST MEM','tk-band'],[974,148,'EAST SXM','tk-band tk-sxm']]){
+  tickRect(top,left,77,width,419,cls);tickText(top,left+width/2,99,label,'tk-small tk-strong','middle');
+ }
+ tickModel.locations.forEach(([name,role],i)=>{tickText(top,tickX[i],124,name+' · '+(i===1?'B / C / D':role),'tk-small','middle');});
+ tickText(top,25,161,'SL1','tk-strong');tickText(top,25,361,'SL0','tk-strong');
+ for(const lane of tickModel.lanes){
+  tickText(top,25,tickY[lane]+6,'L'+lane,'tk-mono');
+  for(let x=0;x<7;x++){
+   const cell=svgNode('g',{'data-tick-cell':`${lane}-${x}`});
+   tickRect(cell,tickX[x]-67,tickY[lane]-23,134,46,'tk-cell');
+   tickText(cell,tickX[x],tickY[lane]+6,'—','tk-unknown','middle');tickLayers.registers.append(cell);
+  }
+ }
+ top.append(svgNode('line',{x1:86,x2:1122,y1:307,y2:307,stroke:'#c7d3cf','stroke-width':1}));
+ tickText(top,92,604,'Teal: values / hops   ·   Purple: activity / northward instruction   ·   Faded: already used','tk-small');
+ const tableBody=document.querySelector('#tick-schedule tbody');tableBody.replaceChildren();
+ for(const s of tickModel.snapshots){
+  const option=document.createElement('option');option.value=s.tick;option.textContent=`t = ${s.tick}${s.tick===0?' · initial':s.tick===20?' · D complete':''}`;tickSelect.append(option);
+  const row=document.createElement('tr');row.dataset.tick=s.tick;
+  for(const text of [s.tick===0?'Initial':s.tick,actionSummary(s),fmt(s.memory)]){const td=document.createElement('td');td.textContent=text;row.append(td);}tableBody.append(row);
+ }
+ function measureTickToolbar(){tickStudy.style.setProperty('--tick-toolbar-height',tickToolbar.getBoundingClientRect().height+'px');}
+ function showTick(){
+  const s=tickModel.snapshots[tickIndex],previous=tickModel.snapshots[Math.max(0,tickIndex-1)];
+  tickSelect.value=tickIndex;document.querySelector('#tick-prev').disabled=tickIndex===0;document.querySelector('#tick-next').disabled=tickIndex===20;document.querySelector('#tick-reset').disabled=tickIndex===0;
+  document.querySelector('#tick-now').textContent=`t = ${tickIndex} / 20${tickIndex===0?' · initial':tickIndex===20?' · done':''}`;
+  document.querySelector('#tick-action').textContent=tickIndex===0?'A, B and C are in SRAM; streams contain no tracked values.':actionSummary(s);
+  tickSvg.dataset.tick=tickIndex;
+  tickSvg.querySelector('#tick-svg-desc').textContent=`Teaching-model boundary ${tickIndex}. ${actionSummary(s)} Stored D: ${fmt(s.memory)}. Positions and timings are invented.`;
+  tickLayers.instructions.replaceChildren();tickLayers.routes.replaceChildren();tickLayers.memory.replaceChildren();
+  for(const sl of [1,0])for(let x=0;x<7;x++){
+   const a=s.actions.find(a=>a.sl===sl&&a.x===x), y=sl?151:351;
+   const g=svgNode('g',{'data-tick-instruction':`${sl}-${x}`,'data-op':a?a.op:'none'});
+   tickRect(g,tickX[x]-66,y-15,132,30,a?'tk-slot tk-slot-active':'tk-slot');
+   tickText(g,tickX[x],y+5,a?(a.op==='CAPTURE'?'PERMUTE in':a.op==='EMIT'?'PERMUTE out':a.op):'no instruction',a?'tk-op':'tk-small','middle');
+   tickLayers.instructions.append(g);
+   if(a&&sl===1&&a.op!=='EMIT'){
+    const same=previous.actions.some(p=>p.op===a.op&&p.x===a.x&&p.sl===0);
+    if(same){tickLayers.routes.append(svgNode('path',{d:`M${tickX[x]} 337 V316`,class:'tk-wave','marker-end':'url(#tick-instruction-arrow)'}));}
+   }
+  }
+  for(const lane of tickModel.lanes)for(let x=0;x<7;x++){
+   const group=tickLayers.registers.querySelector(`[data-tick-cell="${lane}-${x}"]`),tokens=s.regs.filter(r=>r.lane===lane&&r.x===x);
+   group.querySelector('text').style.visibility=tokens.length?'hidden':'visible';
+   const active=s.actions.some(a=>a.x===x&&a.sl===(lane>=16?1:0));
+   group.querySelector('rect').setAttribute('class',active?'tk-cell tk-cell-active':'tk-cell');
+   group.setAttribute('aria-label',`Lane ${lane}, ${tickModel.locations[x][0]}: ${tokens.length?tokens.map(t=>t.stream+'='+t.value).join(', '):'no tracked value'}`);
+  }
+  const currentIds=new Set(s.regs.map(r=>r.id));
+  for(const old of [...tickLayers.tokens.children])if(!currentIds.has(old.dataset.token))old.remove();
+  for(const token of s.regs){
+   let g=tickLayers.tokens.querySelector(`[data-token="${token.id}"]`);
+   if(!g){g=svgNode('g',{'data-token':token.id});tickRect(g,0,0,122,19,'');g.append(svgNode('text',{x:5,y:15,class:'tk-mono'}));g.append(svgNode('title'));tickLayers.tokens.append(g);}
+   const occupants=s.regs.filter(r=>r.x===token.x&&r.lane===token.lane),slot=occupants.findIndex(r=>r.id===token.id);
+   g.setAttribute('class','tk-token'+(tickIndex>=token.lastUse?' tk-spent':''));
+   g.style.transform=`translate(${tickX[token.x]-61}px,${tickY[token.lane]+(occupants.length===1?-10:slot===0?-20:1)}px)`;
+   g.dataset.stream=token.stream;g.dataset.lane=token.lane;g.dataset.x=token.x;g.dataset.value=token.value;
+   g.querySelector('text').textContent=`${token.stream}${token.dir===1?'→':'←'} ${token.value}`;
+   g.querySelector('title').textContent=`${token.stream} = ${token.value}; lane ${token.lane}; register ${tickModel.locations[token.x][0]}; moving ${token.dir===1?'east':'west'}. ${tickIndex>=token.lastUse?'Its last scheduled consumer has already used it.':'Still needed by a scheduled consumer.'}`;
+  }
+  const hops=new Set(s.moves.map(m=>`${m.lane}-${m.from}-${m.to}`));
+  for(const key of hops){const [lane,from,to]=key.split('-').map(Number),dir=to>from?1:-1,y=tickY[lane];tickLayers.routes.append(svgNode('path',{d:`M${tickX[from]+dir*69} ${y} H${tickX[to]-dir*69}`,class:'tk-hop','marker-end':'url(#tick-data-arrow)'}));}
+  for(const a of s.actions.filter(a=>a.op==='EMIT'))for(const lane of (a.sl?[16,17]:[0,1])){
+   const source=tickModel.permutation[lane],y0=tickY[source],y1=tickY[lane],bend=lane===0||lane===16?1168:1140;
+   tickLayers.routes.append(svgNode('path',{d:`M1123 ${y0} C${bend} ${y0},${bend} ${y1},1123 ${y1}`,class:'tk-sxm-route','marker-end':'url(#tick-permute-arrow)'}));
+  }
+  for(const [i,name]of ['A','B','C','D'].entries()){
+   const x=90+i*258,write=name==='D'&&s.actions.some(a=>a.op==='WRITE D');
+   const box=svgNode('g',{'data-tick-sram':name,'data-values':JSON.stringify(name==='D'?s.memory:tickModel.inputs[name])});
+   tickRect(box,x,6,248,58,write?'tk-memory tk-memory-write':'tk-memory');
+   tickText(box,x+12,27,`SRAM ${name}${name==='D'?(write?' · WRITE this tick':' · destination'):' · unchanged'}`,'tk-small');
+   tickText(box,x+12,51,fmt(name==='D'?s.memory:tickModel.inputs[name]),'tk-mono tk-strong');tickLayers.memory.append(box);
+  }
+  const captured=Object.keys(s.buffer).sort((a,b)=>a-b).map(l=>`L${l}: ${s.buffer[l]}`).join('   ');
+  tickRect(tickLayers.memory,90,516,1022,62,'tk-pipeline');
+  tickText(tickLayers.memory,105,540,'SXM model staging: '+(captured||'empty'),'tk-mono');
+  tickText(tickLayers.memory,105,563,tickIndex<10?'Waiting for the staggered sAct pieces.':tickIndex<12?'Captured values retained for lane permutation; this is not SRAM.':tickIndex===12?'Lower output piece emitted; remaining captured values feed the upper output next tick.':'Permutation staging drained; sPerm moves west.','tk-small');
+  const detail=document.querySelector('#tick-detail');detail.replaceChildren();
+  const p=document.createElement('p');p.textContent=tickIndex===0?'Initial state. A, B and C are already placed in SRAM. The next tick executes READ A on superlane 0. No values are created by moving the clock alone.':`Boundary ${tickIndex-1} → ${tickIndex}: instructions consume operands from the previous boundary. ${s.moves.length} tracked lane values advance one register location. New results appear at their producer’s register.`;detail.append(p);
+  if(s.actions.length){const ul=document.createElement('ul');for(const a of s.actions){const li=document.createElement('li'),pair=a.sl?[16,17]:[0,1];li.textContent=`${tickModel.locations[a.x][0]} · ${actionLabel(a)} · lanes ${pair.join(', ')}: ${fmt(a.results)}. `+(a.op.startsWith('READ')?'Copied from SRAM; the original is unchanged.':a.op==='CAPTURE'?'Copied into the invented SXM pipeline; arriving stream values still propagate.':a.op==='EMIT'?'Permutation source lanes '+pair.map(l=>tickModel.permutation[l]).join(', ')+'. A westbound stream is produced.':a.op==='WRITE D'?'Stored in SRAM D. The stream itself still propagates.':'A new result stream is produced; its inputs still propagate.');ul.append(li);}detail.append(ul);}
+  const next=tickModel.snapshots[tickIndex+1],q=document.createElement('p');q.textContent=next?'Next tick: '+actionSummary(next):'All four D values are now stored. The remaining outgoing copies have no further consumer in this example.';detail.append(q);
+  for(const row of tableBody.rows)row.setAttribute('aria-current',String(Number(row.dataset.tick)===tickIndex));
+  measureTickToolbar();
+ }
+ function selectTick(n){tickIndex=Math.max(0,Math.min(20,n));showTick();}
+ tickSelect.addEventListener('change',()=>selectTick(Number(tickSelect.value)));
+ document.querySelector('#tick-next').addEventListener('click',()=>selectTick(tickIndex+1));
+ document.querySelector('#tick-prev').addEventListener('click',()=>selectTick(tickIndex-1));
+ document.querySelector('#tick-reset').addEventListener('click',()=>selectTick(0));
+ tickStudy.querySelector('.tick-controls').hidden=false;tickFocus.hidden=false;
+ if(window.ResizeObserver)new ResizeObserver(measureTickToolbar).observe(tickToolbar);
+ window.addEventListener('resize',measureTickToolbar);
+ function restoreTickPanel(){
+  if(!tickHome)return;
+  const position=tickScroll;tickHome.replaceWith(tickStudy);tickHome=null;tickScroll=null;
+  document.body.classList.remove('tick-focus-open');tickFocus.textContent='Focus view';tickFocus.setAttribute('aria-expanded','false');measureTickToolbar();
+  if(position){window.scrollTo({left:position.x,top:position.y,behavior:'instant'});requestAnimationFrame(()=>window.scrollTo({left:position.x,top:position.y,behavior:'instant'}));}
+ }
+ function closeTickFocus(){restoreTickPanel();tickDialog.close();tickFocus.focus({preventScroll:true});}
+ tickFocus.addEventListener('click',()=>{
+  if(tickDialog.open){closeTickFocus();return;}
+  tickScroll={x:scrollX,y:scrollY};tickHome=document.createElement('div');tickHome.setAttribute('aria-hidden','true');tickHome.style.height=tickStudy.getBoundingClientRect().height+'px';tickStudy.before(tickHome);
+  tickDialog.append(tickStudy);document.body.classList.add('tick-focus-open');tickFocus.textContent='Back to article';tickFocus.setAttribute('aria-expanded','true');tickDialog.showModal();measureTickToolbar();document.querySelector('#tick-next').focus({preventScroll:true});
+ });
+ tickDialog.addEventListener('cancel',event=>{event.preventDefault();closeTickFocus();});tickDialog.addEventListener('close',restoreTickPanel);
+ window.addEventListener('beforeprint',()=>{if(tickDialog.open)closeTickFocus();});
+ showTick();
 
  const dialog=document.querySelector('#figure-dialog'),viewport=document.querySelector('#zoom-view');
  let opener=null,scale=1;

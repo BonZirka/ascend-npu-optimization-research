@@ -4,13 +4,19 @@ Status: source-based architectural walkthrough, prepared 2026-12-08. No hardware
 
 [Open the illustrated HTML](../output/groq-tsp-overview/index.html).
 
-The HTML is self-contained: it embeds eleven original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, and an event-by-event stream-chaining walkthrough. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
+The HTML is self-contained: it embeds twelve original SVG diagrams, four cropped source figures, navigation, figure enlargement, an interactive vector-add timing example, an event-by-event stream-chaining walkthrough, and a clock-by-clock topology teaching model. It can be shared as one file. Archived-PDF links work from this vault; external publication links remain available for standalone copies.
 
 ## Worked chaining example
 
 Chapter **03b - Worked stream chaining** in the HTML traces `D = C ⊙ P(ReLU(A + B))` through west SRAM, central VXM, east SXM and back. Four displayed lane positions span two superlanes. The diagram distinguishes stream changes, lane permutations, automatic register propagation and explicit READ/WRITE instructions. A selectable event highlights its data route and corresponding instruction-table row. Numbers and the logical walkthrough are illustrative; no hardware cycle schedule is claimed.
 
 The 2026-12-09 layout revision places the event controls and live instruction/result above a compact diagram. Focus view retains those controls and the selected event; returning preserves the article position. Longer explanations are expandable.
+
+## Clock-by-clock topology
+
+Chapter **03c - Clock-by-clock topology** (`#ticks`) lets the reader advance one clock tick at a time through the same calculation. It shows register values and their direction at seven fixed model positions, two staggered superlanes, each tick's instruction/pipeline activity, explanatory SXM staging and the stored result. Previous/next, reset and direct boundary selection are available, with a focus view that keeps the controls and topology together.
+
+The 20-tick trace is calculated from the inputs and fixed schedule. The model checks scheduled operand availability; C is read late to meet the returning permutation result. Used operands continue propagating, input SRAM remains intact, and D changes only on its explicit writes. Exact positions, latencies and SXM staging are invented teaching assumptions; this is not a Groq emulator or an executed hardware schedule. The chapter states its update rules and source boundaries explicitly.
 
 ## Scope
 

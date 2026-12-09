@@ -16,6 +16,8 @@ The 2026-12-09 layout revision places the event controls and live instruction/re
 
 Chapter **03c - Clock-by-clock topology** (`#ticks`) lets the reader advance one clock tick at a time through the same calculation. It shows register values and their direction at seven fixed model positions, two staggered superlanes, each tick's instruction/pipeline activity, explanatory SXM staging and the stored result. Previous/next, reset and direct boundary selection are available, with a focus view that keeps the controls and topology together.
 
+The queue revision adds one shared instruction program per modeled resource, with pending heads, issue ticks, NOP waits and northward control arrows. At tick 2, for example, W0's READ A reaches SL1 while W1 issues READ B to SL0. Full queue programs and a tick table distinguish dispatch from later superlane execution and permutation output. A separate omissions section identifies the remaining abstractions: preloaded queues and SRAM, omitted IFETCH/startup work, simplified decode timing, the rest of the chip and unspecified enable/masking circuitry. These are functional-resource queues, not independent programs for each superlane or general-purpose CPU cores.
+
 The 20-tick trace is calculated from the inputs and fixed schedule. The model checks scheduled operand availability; C is read late to meet the returning permutation result. Used operands continue propagating, input SRAM remains intact, and D changes only on its explicit writes. Exact positions, latencies and SXM staging are invented teaching assumptions; this is not a Groq emulator or an executed hardware schedule. The chapter states its update rules and source boundaries explicitly.
 
 ## Scope

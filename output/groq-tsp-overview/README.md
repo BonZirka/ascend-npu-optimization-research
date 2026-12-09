@@ -110,3 +110,12 @@ node output/groq-tsp-overview/check-scheduling.cjs
 ```
 
 The checker extracts and tests the actual model embedded in the HTML. It checks 36 aligned-arrival cases, three cluster modes, 600 finite-loop configurations and 1,105 placement/time candidates against independent arithmetic conditions. Browser checks cover all experiment controls, infeasible cases, page links, browser history, original simulation state, mobile contents, six viewport widths, SVG bounds, current-page printing, useful JavaScript-disabled reading, internal/local links, unique IDs and no page errors or external network requests.
+
+
+## Example-first scheduling reading path (2026-12-09)
+
+Reworked page 2 after readability feedback. The default path follows one `D = A + B` example through four selectable steps: a mismatched operand arrival, corrected read timing, improved input placement, and emitted resource programs. The topology, times and explanation stay together, with persistent step controls. Mobile uses compact diagrams that fit the viewport.
+
+The short narrative introduces pins and timing clusters in words before formal notation. The complete previous technical discussion, pseudocode and four experiments remain under expandable topic chapters. Deep links open the necessary chapters automatically, including on initial load and when revisiting a closed topic. The free-form arrival exercise now starts with the same M0/M1 layout and read times as the guided example.
+
+Verified every guided step and the retained exercises, direct and repeated deep links, architecture navigation and model state, six viewport sizes, diagram text bounds, printing and script/network errors. The existing dependency-free checker still verifies all 1,105 placement/time candidates and 600 loop configurations. Initial diagrams and tables are embedded for JavaScript-disabled reading, with a written four-step fallback.

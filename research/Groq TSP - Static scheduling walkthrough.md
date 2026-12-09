@@ -71,3 +71,8 @@ Source-download URLs, inspection limits and figure provenance are recorded in th
 The detailed companion follows timing inputs, placement-independent validation, placement-first scheduling, timing clusters, joint memory placement, loop/resource constraints, integer optimization and instruction materialization. Four original interactive teaching models expose the equations and infeasible cases; the finite placement search computes its own solutions. The page explicitly separates the paper’s description from illustrative reconstruction and leaves unspecified compiler internals open.
 
 Primary reference: [TauLang, arXiv v3](https://arxiv.org/html/2611.06079v3), especially §§5–7. The simulated TSP-like target is not evidence of Groq’s production scheduling algorithm. Mathematical checks are available in `output/groq-tsp-overview/check-scheduling.cjs`; validation details are recorded in the output directory’s README.
+
+
+### Readability revision
+
+Page 2 now starts with one addition rather than a symbol table: fix the operand meeting, improve memory placement, then inspect the resource programs. A short prose explanation introduces the compiler stages and timing clusters. The full derivations and exercises remain in expandable chapters; existing direct links reveal their enclosing chapters automatically.

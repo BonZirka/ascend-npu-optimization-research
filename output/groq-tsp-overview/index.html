@@ -130,6 +130,71 @@ main>section{scroll-margin-top:14px}
 @media(max-width:580px){.walkthrough-pages{top:62px;padding:7px 10px;gap:7px;min-height:47px}.walkthrough-pages a{font-size:12px;padding:7px 5px}.layout>aside{top:110px;height:calc(100vh - 110px)}html{scroll-padding-top:116px}#architecture-page #chain-study{--chain-site-header:110px}#architecture-page #tick-study{--tick-site-header:110px}#architecture-page #batch-study{--batch-site-header:110px}.brand span{display:none}#scheduling-page main{padding-top:26px}#scheduling-page h1{font-size:41px}#scheduling-page .schedule-lead{font-size:19px}#scheduling-page .schedule-pair{grid-template-columns:1fr}#scheduling-page .lab-head,#scheduling-page .lab-body{padding:14px 12px}#scheduling-page .lab-controls{gap:10px}#scheduling-page .lab-controls label{min-width:90px}#scheduling-page .lab-controls button{flex:1}#scheduling-page .lab-metrics{gap:9px}#scheduling-page .lab-metrics strong{font-size:20px}#scheduling-page pre{padding:12px;font-size:12px}#scheduling-page .schedule-equation{font-size:13px;padding:12px}#scheduling-page .schedule-section-intro{font-size:18px}#scheduling-page .lab-steps button{flex:1}.back-top{font-size:11px}}
 @media print{.walkthrough-pages{display:none}.layout>aside{display:none}#scheduling-page main{max-width:none;padding:0}#scheduling-page h1{font-size:32pt}#scheduling-page h2{font-size:21pt}#scheduling-page .schedule-lab{break-inside:auto}#scheduling-page .lab-head{break-after:avoid}#scheduling-page .lab-controls,#scheduling-page .lab-steps,#scheduling-page .schedule-footnav{display:none}#scheduling-page .lab-svg{min-width:0}#scheduling-page .lab-svg-wrap{overflow:visible}#scheduling-page pre{white-space:pre-wrap;font-size:8pt}#scheduling-page .lab-table{font-size:8pt}#scheduling-page .placement-grid button{border:0;min-height:0;font-size:8pt}#scheduling-page .schedule-pipeline{grid-template-columns:repeat(4,minmax(0,1fr))}#scheduling-page section{padding:18px 0 25px}}
 
+
+/* A short, example-first reading path; the derivations remain available below. */
+#scheduling-page main{max-width:1120px}
+#scheduling-page p{max-width:65ch}
+#scheduling-page h1{font-size:clamp(42px,4.6vw,65px);max-width:18ch;letter-spacing:-.035em}
+#scheduling-page h2{font-size:31px;max-width:32ch}
+#scheduling-page .schedule-lead{font-size:22px;max-width:47ch}
+#scheduling-page section{padding-bottom:38px}
+#scheduling-page .readable-provenance{border-top:1px solid var(--line);padding-top:15px;margin:25px 0 18px}
+#scheduling-page .readable-start{display:inline-block;padding:9px 14px;background:var(--teal);color:var(--white);text-decoration:none;font-size:14px;border-radius:5px}
+#scheduling-page .readable-study{margin:28px 0;background:var(--white);border:1px solid var(--line);border-radius:7px;max-width:100%;min-width:0}
+#scheduling-page .readable-toolbar{position:sticky;top:121px;z-index:6;padding:13px 17px;background:#f2f6f3;border-bottom:1px solid var(--line);border-radius:7px 7px 0 0}
+#scheduling-page .readable-stepbar{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;font-weight:600}
+#scheduling-page .readable-stepbar>div{display:flex;gap:7px}
+#scheduling-page .readable-toolbar button{font-size:12px;padding:6px 10px}
+#scheduling-page .readable-step-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px}
+#scheduling-page .readable-step-tabs button{text-align:center;font-size:12px;line-height:1.5;padding:7px 6px}
+#scheduling-page .readable-step-tabs button[aria-pressed=true]{background:var(--teal);color:var(--white);border-color:var(--teal)}
+#scheduling-page .readable-story-body{padding:18px 20px}
+#scheduling-page .readable-explanation{max-width:760px;margin:0 auto 12px}
+#scheduling-page .readable-explanation h3{margin:5px 0 9px;font-size:23px;line-height:1.35}
+#scheduling-page .readable-explanation p{font-size:16px;line-height:1.65;margin:0;max-width:67ch;min-height:53px}
+#scheduling-page .readable-visual-scroll,#scheduling-page .readable-timeline-scroll{overflow:auto;max-width:100%}
+#scheduling-page .readable-visual-scroll svg,#scheduling-page .readable-timeline-scroll svg{display:block;width:100%;max-width:800px;min-width:560px;height:auto;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#scheduling-page #story-topology text,#scheduling-page #story-timeline text{fill:var(--ink);font-size:14px}
+#scheduling-page #story-topology .story-small,#scheduling-page #story-timeline .story-small{font-size:12px;fill:var(--muted)}
+#scheduling-page #story-timeline .story-grid{stroke:var(--line);stroke-width:1}
+#scheduling-page #story-timeline .story-data{stroke:var(--teal);stroke-width:2;fill:none;marker-end:url(#story-data-arrow)}
+#scheduling-page #story-timeline .story-wrong{stroke:var(--rust);stroke-width:2;fill:none;marker-end:url(#story-wrong-arrow)}
+#scheduling-page .readable-takeaway{max-width:760px;margin:13px auto 0;padding:12px 15px;border-left:3px solid var(--teal);background:var(--tint);font-size:15px;line-height:1.6}
+#scheduling-page .readable-takeaway[data-valid=false]{border-left-color:var(--rust);background:#fbefeb}
+#scheduling-page .readable-programs{max-width:760px;margin:18px auto 0;overflow:auto}
+#scheduling-page .readable-programs table{font-size:14px}
+#scheduling-page .readable-programs th,#scheduling-page .readable-programs td{padding:9px 12px;min-width:80px}
+#scheduling-page .readable-programs caption{text-align:left;font-size:13px;margin:0 0 8px;color:var(--muted)}
+#scheduling-page .readable-bridge{font-size:18px;line-height:1.7;margin:25px 0}
+#scheduling-page .readable-detail{padding:14px 0;border-top:1px solid var(--line);margin:12px 0;font-size:16px}
+#scheduling-page .readable-detail summary{font-size:16px;font-weight:600;line-height:1.6}
+#scheduling-page .readable-detail p{font-size:16px;line-height:1.75}
+#scheduling-page .readable-method{list-style:none;margin:28px 0 20px;padding:0;max-width:760px}
+#scheduling-page .readable-method li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:16px;margin:0;padding:19px 0;border-top:1px solid var(--line)}
+#scheduling-page .readable-method li>span{color:var(--teal);font-size:15px;padding-top:3px;font-weight:650}
+#scheduling-page .readable-method h3{font-size:21px;margin:0 0 7px}
+#scheduling-page .readable-method p{font-size:17px;line-height:1.7;margin:0}
+#scheduling-page .readable-question{background:var(--tint);padding:19px 22px;margin:25px 0;max-width:760px}
+#scheduling-page .readable-question h3{font-size:20px;margin:0 0 9px}
+#scheduling-page .readable-question p{font-size:16px;line-height:1.7;margin:0}
+#scheduling-page .readable-offsets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;max-width:760px;margin:26px 0}
+#scheduling-page .readable-offsets>div{background:var(--tint);padding:17px 12px;border-top:2px solid var(--teal);font-size:13px;line-height:1.6}
+#scheduling-page .readable-offsets span{display:block;color:var(--muted)}
+#scheduling-page .readable-offsets strong{font-size:18px;font-weight:600}
+#scheduling-page .readable-reference-links{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;max-width:760px;margin:25px 0}
+#scheduling-page .readable-reference-links a{font-size:15px;line-height:1.6;border-bottom:1px solid var(--line);padding:13px 0;text-decoration:none}
+#scheduling-page .readable-full-reference{border-top:2px solid var(--teal);padding-top:17px;margin:25px 0}
+#scheduling-page .readable-full-reference>summary{font-size:18px;line-height:1.6}
+#scheduling-page .readable-full-reference>section{padding-top:35px}
+#scheduling-page .readable-full-reference h2{font-size:28px}
+#scheduling-page .readable-reference-chapter{margin:13px 0;padding:13px 0;border-top:1px solid var(--line)}
+#scheduling-page .readable-reference-chapter>summary{font-size:15px;font-weight:500;line-height:1.65}
+#scheduling-page .readable-reference-chapter>section{padding:12px 0 25px}
+#scheduling-page #schedule-reference>.small{margin-top:32px}
+@media(max-width:900px){#scheduling-page .readable-toolbar{top:121px}#scheduling-page main{max-width:none}}
+@media(max-width:580px){#scheduling-page h1{font-size:44px}#scheduling-page h2{font-size:28px}#scheduling-page .schedule-lead{font-size:20px}#scheduling-page .readable-toolbar{top:110px;padding:11px 10px}#scheduling-page .readable-step-tabs{grid-template-columns:1fr 1fr;gap:6px}#scheduling-page .readable-story-body{padding:16px 11px}#scheduling-page .readable-visual-scroll svg,#scheduling-page .readable-timeline-scroll svg{min-width:0}#scheduling-page .readable-explanation h3{font-size:21px}#scheduling-page .readable-explanation p{font-size:15px}#scheduling-page .readable-takeaway{font-size:14px;padding:10px 11px}#scheduling-page .readable-method{margin-top:20px}#scheduling-page .readable-method li{gap:9px;grid-template-columns:24px minmax(0,1fr)}#scheduling-page .readable-method h3{font-size:19px}#scheduling-page .readable-method p{font-size:16px}#scheduling-page .readable-offsets{grid-template-columns:1fr 1fr}#scheduling-page .readable-question{padding:16px}#scheduling-page .readable-reference-links{grid-template-columns:1fr}#scheduling-page .readable-programs th,#scheduling-page .readable-programs td{min-width:60px;font-size:12px;padding:7px}#scheduling-page .readable-detail summary{font-size:15px}}
+@media print{#scheduling-page .readable-toolbar{position:static;display:none}#scheduling-page .readable-story-body{padding:12px}#scheduling-page .readable-visual-scroll svg,#scheduling-page .readable-timeline-scroll svg{min-width:0;max-width:650px}#scheduling-page .readable-explanation p{min-height:0}#scheduling-page .readable-detail[open],#scheduling-page .readable-full-reference[open]{display:block}#scheduling-page .readable-reference-links{display:none}#scheduling-page .readable-start{display:none}#scheduling-page .readable-method li{break-inside:avoid}#scheduling-page .readable-offsets{grid-template-columns:repeat(4,minmax(0,1fr))}#scheduling-page h1{font-size:34pt}}
+
 </style></head><body><header><a href="#overview" class="brand">GROQ TSP <span>Execution, step by step</span></a><div class="head-actions"><button id="menu-button" class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button><button id="print-button" type="button">Print / save PDF</button></div></header><div class="walkthrough-pages" role="navigation" aria-label="Reading pages"><a href="#overview" data-page="architecture">1 · Groq architecture</a><a href="#schedule-start" data-page="scheduling">2 · AOT scheduling</a></div><div class="layout" id="architecture-page" data-reading-page="architecture"><aside id="sidebar"><p class="toc-label">The walkthrough</p><nav aria-label="Document contents"><a href="#overview"><b>00</b><span>Reading path</span></a><a href="#contract"><b>01</b><span>Static scheduling</span></a><a href="#chip"><b>02</b><span>The actual hardware</span></a><a href="#chaining"><b>03b</b><span>Follow the dataflow</span></a><a href="#ticks"><b>03c</b><span>Single-batch execution</span></a><a href="#batches"><b>03d</b><span>Overlapping batches</span></a><a href="#compiler"><b>04</b><span>Compiler responsibilities</span></a><a href="#published"><b>05</b><span>Published example</span></a><a href="#sources"><b>06</b><span>Further reading</span></a></nav><div class="reference-map">Optional depth<a href="architecture-reference.html">Architecture reference →</a><a href="timing-experiment.html">Timing experiment →</a><a href="distributed-execution.html">Distributed execution →</a><a href="research-notes.html">Research notes →</a></div></aside><main><section id="overview" class="hero">
 <p class="eyebrow">Single-chip walkthrough · historical TSP architecture</p>
 <h1>Groq TSP,<br>step by step</h1>
@@ -340,43 +405,113 @@ D              = [66,  0, 88,110]</code></pre></details>
 <p class="small">No Groq hardware was executed for this walkthrough. <a href="architecture-reference.html#sources">Full source provenance and inspection notes →</a></p>
 </section>
 <footer>Groq TSP · Historical architecture walkthrough · Prepared 8 December 2026 · Edited 9 December 2026</footer></main></div><div class="layout" id="scheduling-page" data-reading-page="scheduling">
-<aside id="schedule-sidebar"><p class="toc-label">Page 2 · Construct the schedule</p>
-<nav aria-label="Scheduling contents">
-<a href="#schedule-start"><b>00</b><span>What this page explains</span></a>
-<a href="#schedule-contract"><b>01</b><span>The machine contract</span></a>
-<a href="#schedule-input"><b>02</b><span>Program → timing constraints</span></a>
-<a href="#schedule-validation"><b>03</b><span>Reject impossible timing</span></a>
-<a href="#schedule-baseline"><b>04</b><span>Placement-first scheduling</span></a>
-<a href="#schedule-clusters"><b>05</b><span>Reduce to timing clusters</span></a>
-<a href="#schedule-joint"><b>06</b><span>Let placement vary</span></a>
-<a href="#schedule-loops"><b>07</b><span>Repeated-operation conflicts</span></a>
-<a href="#schedule-model"><b>08</b><span>Build the constraint model</span></a>
-<a href="#schedule-search"><b>09</b><span>Search a complete tiny model</span></a>
-<a href="#schedule-output"><b>10</b><span>Schedule → instructions</span></a>
-<a href="#schedule-boundaries"><b>11</b><span>What remains unspecified</span></a>
-<a href="#schedule-sources"><b>12</b><span>Sources and reading order</span></a>
-</nav><div class="reference-map">The companion walkthrough<a href="#overview">← Page 1 · Groq architecture</a><a href="#ticks">Watch the fixed execution model</a></div></aside>
+<aside id="schedule-sidebar"><p class="toc-label">Page 2 · Build a schedule</p><nav aria-label="Scheduling contents">
+<a href="#schedule-start"><b>01</b><span>The task</span></a>
+<a href="#schedule-example"><b>02</b><span>Follow one example</span></a>
+<a href="#schedule-method"><b>03</b><span>What the compiler does</span></a>
+<a href="#schedule-shortcut"><b>04</b><span>Why timing clusters help</span></a>
+<a href="#schedule-reference"><b>05</b><span>Full technical reference</span></a>
+</nav><div class="reference-map">Architecture<a href="#overview">← Page 1 · Groq TSP</a><a href="#ticks">Clock-by-clock execution</a></div></aside>
 <main id="schedule-main">
 <section class="hero" id="schedule-start">
-<p class="eyebrow">Page 2 · TauLang · AOT placement and scheduling</p>
-<h1>Construct the schedule before execution.</h1>
-<p class="schedule-lead">From operations and timing requirements to a coordinated program: derive the constraints, remove redundant choices, search what remains, then emit instructions.</p>
-<div class="schedule-status"><strong>Reading contract.</strong> TauLang supplies the published algorithmic outline. The arithmetic examples, miniature machine, diagrams and executable search below are original teaching constructions. This page does not run TauLang, OR-Tools or Groq hardware, and does not claim to reveal Groq’s production scheduler.</div>
-<p>Page 1 asks what happens when a prepared instruction reaches moving data. Here we ask the inverse question: <strong>how do we choose the instruction times and data locations so that every required meeting happens?</strong> You can move between the pages without leaving this HTML; each chapter also has a direct link.</p>
-<ol class="schedule-pipeline" aria-label="Compilation stages">
-<li><span>01 · Describe</span><b>Operations + intent</b>Dependencies, hardware delays, optional timing requirements.</li>
-<li><span>02 · Simplify</span><b>Validate + cluster</b>Reject contradictions; express linked times through fewer variables.</li>
-<li><span>03 · Search</span><b>Place + schedule</b>Choose the remaining memory locations and issue cycles.</li>
-<li><span>04 · Materialize</span><b>Tracks + programs</b>Turn a feasible solution into coordinated instruction streams.</li>
-</ol>
-<details><summary>Published outline: what comes specifically from TauLang?</summary>
-<p>TauLang captures call times, loop time maps and operation pins in timed MLIR. It composes timing and checks contradictions before scheduling. Its space-first baseline uses rule-based placement and critical-path-prioritized greedy scheduling, draining each loop. The cluster flow keeps functional-unit placement fixed while jointly choosing contiguous memory-buffer placement and issue cycles. Exact timing relations reduce variables; repeated operations use forbidden start-time differences. CP-SAT minimizes makespan. Backend passes allocate stream-register tracks and emit per-slice programs. Evaluation uses a simulator checked against the authors’ RTL, rather than execution on a Groq device.</p>
-<p class="small">Source: <a href="https://arxiv.org/html/2611.06079v3#S3">TauLang §§3–8</a>. The detailed derivations below explain these ideas using a deliberately smaller, fully specified model. Pseudocode is explanatory, not a transcription of the implementation.</p>
-</details>
-<p class="small">Prepared 9 December 2026 · Paper version: 2611.06079v3 · No source-code inspection used.</p>
+<p class="eyebrow">Page 2 · TauLang scheduling, step by step</p>
+<h1>Build a schedule,<br>step by step.</h1>
+<p class="schedule-lead">The compiler must arrange for each instruction and its data to reach the same place at the same clock cycle.</p>
+<p>We will schedule one operation: <code>D = A + B</code>. Read A and B from memory, add them, then write D. Follow the four steps below before opening the equations.</p>
+<p class="small readable-provenance">Based on <a href="https://arxiv.org/html/2611.06079v3#S6">TauLang’s scheduling description</a>. The small machine and numeric timings below are teaching examples.</p>
+<a class="readable-start" href="#schedule-example">Start with the example ↓</a>
 </section>
 
-<section id="schedule-contract">
+<section id="schedule-example">
+<p class="eyebrow">02 · One computation, four steps</p>
+<h2>Make the inputs meet. Then make them meet sooner.</h2>
+<p>In this example, memory has four possible input locations. A location closer to ADD delivers its data sooner. Each location can start one read per cycle.</p>
+<div class="readable-study" id="schedule-story">
+<div class="readable-toolbar">
+<div class="readable-stepbar"><span id="story-progress">Step 1 of 4</span><div><button id="story-prev" type="button">← Previous</button><button id="story-next" type="button">Next step →</button></div></div>
+<div id="story-tabs" class="readable-step-tabs" role="group" aria-label="Worked example steps">
+<button type="button" data-story-step="0" aria-pressed="true">1 · A timing mistake</button>
+<button type="button" data-story-step="1" aria-pressed="false">2 · Fix the timing</button>
+<button type="button" data-story-step="2" aria-pressed="false">3 · Improve placement</button>
+<button type="button" data-story-step="3" aria-pressed="false">4 · Emit instructions</button>
+</div></div>
+<div class="readable-story-body">
+<div class="readable-explanation"><span id="story-label" class="schedule-tag">The first attempt</span><h3 id="story-title">Reading both inputs together does not work.</h3><p id="story-explanation" aria-live="polite">A travels farther than B. If both reads start at cycle 0, B reaches ADD at cycle 4 and A at cycle 5. They miss each other.</p></div>
+<div class="readable-visual-scroll"><svg id="story-topology" viewBox="0 0 800 170" role="img" aria-label="Input memory locations, fixed ADD unit and output memory"><title>Memory placement in step 1</title><desc>A is in M0, B is in M1; ADD and output memory stay fixed.</desc><text x="20" y="18" class="story-small" text-anchor="start">Input memory positions · closer to ADD →</text><rect x="20" y="58" width="80" height="47" rx="5" fill="#edf4f1" stroke="#116c63"></rect><text x="60" y="87" class="" text-anchor="middle">M0</text><rect x="40" y="29" width="40" height="23" rx="4" fill="#116c63"></rect><text x="60" y="45" text-anchor="middle" style="fill:#fff;font-size:13px">A</text><text x="60" y="128" class="story-small" text-anchor="middle">5 cycles</text><rect x="130" y="58" width="80" height="47" rx="5" fill="#edf4f1" stroke="#116c63"></rect><text x="170" y="87" class="" text-anchor="middle">M1</text><rect x="150" y="29" width="40" height="23" rx="4" fill="#116c63"></rect><text x="170" y="45" text-anchor="middle" style="fill:#fff;font-size:13px">B</text><text x="170" y="128" class="story-small" text-anchor="middle">4 cycles</text><rect x="240" y="58" width="80" height="47" rx="5" fill="#f2f2f0" stroke="#d7dfdf"></rect><text x="280" y="87" class="" text-anchor="middle">M2</text><text x="280" y="128" class="story-small" text-anchor="middle">3 cycles</text><rect x="350" y="58" width="80" height="47" rx="5" fill="#f2f2f0" stroke="#d7dfdf"></rect><text x="390" y="87" class="" text-anchor="middle">M3</text><text x="390" y="128" class="story-small" text-anchor="middle">2 cycles</text><rect x="495" y="58" width="90" height="47" rx="5" fill="#edf0f1" stroke="#b8c7c3"></rect><text x="540" y="87" class="" text-anchor="middle">ADD</text><text x="540" y="128" class="story-small" text-anchor="middle">fixed unit</text><path d="M592 81 H675" stroke="#b8c7c3" stroke-width="1.5" fill="none"></path><path d="M669 76 L675 81 L669 86" stroke="#b8c7c3" stroke-width="1.5" fill="none"></path><rect x="686" y="58" width="94" height="47" rx="5" fill="#edf0f1" stroke="#b8c7c3"></rect><text x="733" y="87" class="" text-anchor="middle">D</text><text x="733" y="128" class="story-small" text-anchor="middle">output memory</text><text x="20" y="158" class="story-small" text-anchor="start">Times below each input position: read start → arrival at ADD.</text></svg></div>
+<div class="readable-timeline-scroll"><svg id="story-timeline" viewBox="0 0 800 220" role="img" aria-label="Read issues, operand arrivals and final result"><title>Reading both inputs together does not work.</title><desc>A travels farther than B. Starting both reads at 0 brings B to ADD at 4 and A at 5. ADD at 5 cannot use both correctly.</desc><defs><marker id="story-data-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"></path></marker><marker id="story-wrong-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#ad4929"></path></marker></defs><line x1="157" y1="25" x2="157" y2="193" class="story-grid"></line><text x="157" y="17" class="story-small" text-anchor="middle">0</text><line x1="203" y1="25" x2="203" y2="193" class="story-grid"></line><text x="203" y="17" class="story-small" text-anchor="middle">1</text><line x1="249" y1="25" x2="249" y2="193" class="story-grid"></line><text x="249" y="17" class="story-small" text-anchor="middle">2</text><line x1="295" y1="25" x2="295" y2="193" class="story-grid"></line><text x="295" y="17" class="story-small" text-anchor="middle">3</text><line x1="341" y1="25" x2="341" y2="193" class="story-grid"></line><text x="341" y="17" class="story-small" text-anchor="middle">4</text><line x1="387" y1="25" x2="387" y2="193" class="story-grid"></line><text x="387" y="17" class="story-small" text-anchor="middle">5</text><line x1="433" y1="25" x2="433" y2="193" class="story-grid"></line><text x="433" y="17" class="story-small" text-anchor="middle">6</text><line x1="479" y1="25" x2="479" y2="193" class="story-grid"></line><text x="479" y="17" class="story-small" text-anchor="middle">7</text><line x1="525" y1="25" x2="525" y2="193" class="story-grid"></line><text x="525" y="17" class="story-small" text-anchor="middle">8</text><line x1="571" y1="25" x2="571" y2="193" class="story-grid"></line><text x="571" y="17" class="story-small" text-anchor="middle">9</text><line x1="617" y1="25" x2="617" y2="193" class="story-grid"></line><text x="617" y="17" class="story-small" text-anchor="middle">10</text><line x1="663" y1="25" x2="663" y2="193" class="story-grid"></line><text x="663" y="17" class="story-small" text-anchor="middle">11</text><line x1="709" y1="25" x2="709" y2="193" class="story-grid"></line><text x="709" y="17" class="story-small" text-anchor="middle">12</text><text x="780" y="17" class="story-small" text-anchor="end">cycle</text><text x="5" y="59" class="" text-anchor="start">READ A</text><text x="5" y="99" class="" text-anchor="start">READ B</text><text x="5" y="149" class="" text-anchor="start">ADD at 5</text><text x="5" y="189" class="" text-anchor="start">WRITE D</text><path d="M157 55 L387 138" class="story-data"></path><path d="M157 95 L341 152" class="story-wrong"></path><line x1="387" y1="119" x2="387" y2="164" stroke="#7456a6" stroke-width="2" stroke-dasharray="4 3"></line><circle cx="157" cy="55" r="5" fill="#116c63"></circle><circle cx="157" cy="95" r="5" fill="#116c63"></circle><text x="157" y="189" class="story-small" text-anchor="start">No valid result from this schedule.</text></svg></div>
+<div id="story-takeaway" class="readable-takeaway" role="status">The nearer input arrives too early. The chip does not hold it at ADD while it waits for A.</div>
+<div id="story-programs" class="readable-programs" hidden><table><caption>Explanatory resource programs; not target assembly.</caption><thead><tr><th>Resource</th><th>Planned instruction</th><th>Issue cycle</th></tr></thead><tbody><tr><td>M0</td><td>READ A</td><td>0</td></tr><tr><td>M1</td><td>READ B</td><td>0</td></tr><tr><td>ADD unit</td><td>ADD A, B</td><td>5</td></tr><tr><td>Output memory</td><td>STORE D</td><td>10</td></tr></tbody></table></div>
+</div></div>
+<noscript><div class="readable-question"><h3>The four steps without interactive controls</h3><p>1. With A in M0 and B in M1, reading both at 0 brings them to ADD at 5 and 4: invalid.</p><p>2. Read A at 0 and B at 1. ADD at 5 is valid, STORE starts at 10, and D is ready at 11.</p><p>3. Move A to M2 and B to M3. The same read times now support ADD at 3, STORE at 8, and D ready at 9.</p><p>4. Emit those instructions on their owning resources.</p></div></noscript>
+<p class="readable-bridge"><strong>What changed?</strong> First we changed the read times while keeping the locations. Then we changed the locations and calculated new times. A useful scheduler must consider both.</p>
+<details class="readable-detail"><summary>Where do the example’s cycle counts come from?</summary>
+<p>A read from M0 reaches ADD five cycles after it starts. From M1 it takes four cycles, from M2 three, and from M3 two. These totals include the load and transport delays.</p>
+<div class="table-wrap"><table><thead><tr><th>Input location</th><th>M0</th><th>M1</th><th>M2</th><th>M3</th></tr></thead><tbody><tr><th>Read → ADD</th><td>5 cycles</td><td>4 cycles</td><td>3 cycles</td><td>2 cycles</td></tr></tbody></table></div>
+<p>After ADD starts, its result reaches the output STORE five cycles later; writing D takes one further cycle. Thus ADD at 5 gives D at 11. ADD at 3 gives D at 9.</p>
+<p>These are deliberately chosen teaching delays. The full reference shows their decomposition into instruction and transport terms.</p>
+</details>
+</section>
+
+<section id="schedule-method">
+<p class="eyebrow">03 · From this example to the algorithm</p>
+<h2>The compiler builds and checks a set of choices.</h2>
+<p>The arrows in the example are consequences of the schedule. The compiler has to discover a schedule that makes all of them work.</p>
+<ol class="readable-method">
+<li><span>1</span><div><h3>Describe the work.</h3><p>Record the operations, their inputs, and the hardware delays. In our case: two reads feed ADD, then its result feeds STORE.</p></div></li>
+<li><span>2</span><div><h3>Record any required timing.</h3><p>A programmer can require an operation to start at a particular time. This requirement is called a <strong>pin</strong>. Without a pin, the compiler chooses the time.</p></div></li>
+<li><span>3</span><div><h3>Reject contradictions.</h3><p>For example, do not schedule a read before the value has been written, or demand an ADD before either input can arrive.</p></div></li>
+<li><span>4</span><div><h3>Reduce the number of independent choices.</h3><p>If one instruction must always follow another by a known number of cycles, their times are linked. A timing cluster represents that link.</p></div></li>
+<li><span>5</span><div><h3>Search the remaining placements and times.</h3><p>Keep choices where operands arrive together and resources do not conflict. Compare when the whole computation finishes.</p></div></li>
+<li><span>6</span><div><h3>Generate the resource programs.</h3><p>Assign the streams and turn the chosen times into coordinated instruction sequences.</p></div></li>
+</ol>
+<div class="readable-question"><h3>Why not put both inputs in the closest location?</h3><p>They would both need a read at the same cycle. This example’s memory bank can serve only one. M2 and M3 are the closest usable pair.</p></div>
+<details class="readable-detail"><summary>How does this map to TauLang’s two scheduling approaches?</summary>
+<p><strong>Placement first:</strong> fix where buffers live, then choose instruction times. The example’s second step follows that restriction.</p>
+<p><strong>Joint search:</strong> choose memory-buffer placement and instruction timing together. The third step demonstrates the extra freedom. TauLang keeps the functional units’ placement fixed in this search.</p>
+<p>The paper uses CP-SAT, a constraint solver, for joint search. The interactive placement experiment in the reference instead exhaustively checks a small finite set so every result can be inspected.</p>
+</details>
+<details class="readable-detail"><summary>What changes when the computation repeats?</summary>
+<p>Instructions from different iterations can overlap. A schedule must check that a read from the next iteration does not collide with a previous iteration’s use of the same bank or execution unit.</p>
+<p>The time between iteration starts is the <strong>initiation interval</strong>. Starting a new iteration every cycle is possible only if all the required resources and dependencies permit it.</p>
+<p><a href="#schedule-loops">Open the repeated-operation experiment →</a></p>
+</details>
+</section>
+
+<section id="schedule-shortcut">
+<p class="eyebrow">04 · The important search shortcut</p>
+<h2>Some instruction times can move together.</h2>
+<p>Return to the valid fixed-location schedule. Its useful instructions start at cycles 0, 1, 5 and 10:</p>
+<div class="readable-offsets" role="img" aria-label="READ A at 0, READ B one cycle later, ADD five cycles later, STORE ten cycles later">
+<div><span>READ A</span><strong>start</strong></div><div><span>READ B</span><strong>start + 1</strong></div><div><span>ADD</span><strong>start + 5</strong></div><div><span>STORE</span><strong>start + 10</strong></div>
+</div>
+<p>If we delay all four by two cycles, the inputs still meet correctly. Their times become 2, 3, 7 and 12. We have changed <strong>one starting time</strong>, while preserving the gaps between instructions.</p>
+<p>That is the idea of a <strong>timing cluster</strong>: express linked instruction times through one common start. The solver has fewer independent times to search.</p>
+<p>Storing data can separate clusters. A later read can wait in memory, so it need not have a fixed gap from the write. An extra pin may fix that gap too.</p>
+<details class="readable-detail"><summary>When is it safe to combine operations into a cluster?</summary>
+<p>The relative gap must actually be fixed. If moving a buffer still changes its travel time, retain that placement dependence rather than treating the gap as a constant.</p>
+<p><a href="#schedule-clusters">Open the step-by-step cluster derivation →</a></p>
+</details>
+</section>
+
+<section id="schedule-reference">
+<p class="eyebrow">05 · Continue at your own depth</p>
+<h2>Keep the example. Open the details you need.</h2>
+<p>The complete derivations and all four experiments are below. Start with a specific topic or expand the full reference.</p>
+<div class="readable-reference-links">
+<a href="#schedule-contract">Operand timing and equations →</a>
+<a href="#schedule-validation">Timing validation →</a>
+<a href="#schedule-baseline">Placement-first algorithm →</a>
+<a href="#schedule-clusters">Timing-cluster derivation →</a>
+<a href="#schedule-loops">Repeated-operation conflicts →</a>
+<a href="#schedule-model">Constraint model →</a>
+<a href="#schedule-search">Placement-search experiment →</a>
+<a href="#schedule-output">Instruction generation →</a>
+</div>
+<details id="schedule-technical" class="readable-full-reference"><summary>Expand the full technical reference</summary>
+<p class="small">The extended exercises add their own declared assumptions. The material distinguishes published TauLang mechanisms, teaching constructions, and implementation details the paper does not specify.</p>
+
+
+<details class="readable-reference-chapter"><summary>01 · A dependency has a location and an exact meeting time.</summary><section id="schedule-contract">
 <p class="eyebrow">01 · The machine contract</p><h2>A dependency has a location and an exact meeting time.</h2>
 <p class="schedule-section-intro">“Execute the consumer after its producer” is insufficient when the producer’s result travels past the consumer instead of waiting there.</p>
 <div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Meaning</th><th>Chosen or supplied?</th></tr></thead><tbody>
@@ -396,18 +531,18 @@ D              = [66,  0, 88,110]</code></pre></details>
 <div class="lab-head"><h3>Experiment 1 · Make two inputs meet ADD</h3><p>Teaching delays: LOAD F=1, ADD K=0/F=2, STORE K=0. Output δ=2; SRAM commit takes one cycle. Every numeric delay here is invented.</p>
 <div class="lab-controls">
 <label>A transport δ<select id="arrival-da"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
-<label>B transport δ<select id="arrival-db"><option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+<label>B transport δ<select id="arrival-db"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
 <label>READ A issue<input id="arrival-a" type="number" min="0" max="9" value="0"></label>
-<label>READ B issue<input id="arrival-b" type="number" min="0" max="9" value="2"></label>
+<label>READ B issue<input id="arrival-b" type="number" min="0" max="9" value="1"></label>
 <label>ADD issue<input id="arrival-add" type="number" min="0" max="16" value="5"></label>
 <button type="button" id="arrival-align">Find earliest aligned reads</button><button type="button" id="arrival-bad">Show an early operand</button>
-</div></div><div class="lab-body"><div id="arrival-status" class="lab-feedback" role="status" aria-live="polite">Valid meeting: A and B both arrive at cycle 5. STORE issues at 10; D commits at 11.</div><div class="lab-svg-wrap"><svg id="arrival-svg" class="lab-svg" viewBox="0 0 800 265" role="img" aria-label="Issue and operand-arrival timeline"><title>Operand-arrival constraints</title><desc>Valid meeting: A and B both arrive at cycle 5. STORE issues at 10; D commits at 11.</desc><defs><marker id="arrival-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"></path></marker><marker id="arrival-bad-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#ad4929"></path></marker></defs><line x1="132" y1="30" x2="132" y2="241" class="grid"></line><text x="132" y="20" class="axis" text-anchor="middle">0</text><line x1="176.28571428571428" y1="30" x2="176.28571428571428" y2="241" class="grid"></line><text x="176.28571428571428" y="20" class="axis" text-anchor="middle">1</text><line x1="220.57142857142856" y1="30" x2="220.57142857142856" y2="241" class="grid"></line><text x="220.57142857142856" y="20" class="axis" text-anchor="middle">2</text><line x1="264.8571428571429" y1="30" x2="264.8571428571429" y2="241" class="grid"></line><text x="264.8571428571429" y="20" class="axis" text-anchor="middle">3</text><line x1="309.1428571428571" y1="30" x2="309.1428571428571" y2="241" class="grid"></line><text x="309.1428571428571" y="20" class="axis" text-anchor="middle">4</text><line x1="353.42857142857144" y1="30" x2="353.42857142857144" y2="241" class="grid"></line><text x="353.42857142857144" y="20" class="axis" text-anchor="middle">5</text><line x1="397.7142857142857" y1="30" x2="397.7142857142857" y2="241" class="grid"></line><text x="397.7142857142857" y="20" class="axis" text-anchor="middle">6</text><line x1="442" y1="30" x2="442" y2="241" class="grid"></line><text x="442" y="20" class="axis" text-anchor="middle">7</text><line x1="486.2857142857143" y1="30" x2="486.2857142857143" y2="241" class="grid"></line><text x="486.2857142857143" y="20" class="axis" text-anchor="middle">8</text><line x1="530.5714285714286" y1="30" x2="530.5714285714286" y2="241" class="grid"></line><text x="530.5714285714286" y="20" class="axis" text-anchor="middle">9</text><line x1="574.8571428571429" y1="30" x2="574.8571428571429" y2="241" class="grid"></line><text x="574.8571428571429" y="20" class="axis" text-anchor="middle">10</text><line x1="619.1428571428571" y1="30" x2="619.1428571428571" y2="241" class="grid"></line><text x="619.1428571428571" y="20" class="axis" text-anchor="middle">11</text><line x1="663.4285714285714" y1="30" x2="663.4285714285714" y2="241" class="grid"></line><text x="663.4285714285714" y="20" class="axis" text-anchor="middle">12</text><line x1="707.7142857142857" y1="30" x2="707.7142857142857" y2="241" class="grid"></line><text x="707.7142857142857" y="20" class="axis" text-anchor="middle">13</text><text x="757" y="20" class="axis" text-anchor="end">cycle</text><text x="7" y="69" class="" text-anchor="start">READ A</text><text x="7" y="114" class="" text-anchor="start">READ B</text><text x="7" y="174" class="" text-anchor="start">ADD samples</text><text x="7" y="229" class="" text-anchor="start">STORE / commit</text><line x1="132" y1="65" x2="353.42857142857144" y2="163" class="transport"></line><line x1="220.57142857142856" y1="110" x2="353.42857142857144" y2="177" class="transport"></line><circle cx="132" cy="65" r="5" class="issue"></circle><circle cx="220.57142857142856" cy="110" r="5" class="issue"></circle><circle cx="353.42857142857144" cy="163" r="5" class="issue"></circle><circle cx="353.42857142857144" cy="177" r="5" class="issue"></circle><line x1="353.42857142857144" y1="145" x2="353.42857142857144" y2="194" class="pin-edge"></line><circle cx="353.42857142857144" cy="170" r="6" class="issue"></circle><line x1="353.42857142857144" y1="185" x2="574.8571428571429" y2="225" class="constraint"></line><circle cx="574.8571428571429" cy="225" r="5" class="issue"></circle><circle cx="619.1428571428571" cy="225" r="3" class="issue"></circle><text x="132" y="253" class="axis" text-anchor="start">LOAD: F=1 · ADD: K=0, F=2 · output δ=2 · commit +1</text></svg></div><div id="arrival-equations" class="schedule-equation">A: 0 + 1 + 1 + 3 = 5 = ADD@5
-B: 2 + 1 + 1 + 1 = 5 = ADD@5
+</div></div><div class="lab-body"><div id="arrival-status" class="lab-feedback" role="status" aria-live="polite">Valid meeting: A and B both arrive at cycle 5. STORE issues at 10; D commits at 11.</div><div class="lab-svg-wrap"><svg id="arrival-svg" class="lab-svg" viewBox="0 0 800 265" role="img" aria-label="Issue and operand-arrival timeline"><title>Operand-arrival constraints</title><desc>Valid meeting: A and B both arrive at cycle 5. STORE issues at 10; D commits at 11.</desc><defs><marker id="arrival-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"></path></marker><marker id="arrival-bad-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#ad4929"></path></marker></defs><line x1="132" y1="30" x2="132" y2="241" class="grid"></line><text x="132" y="20" class="axis" text-anchor="middle">0</text><line x1="176.28571428571428" y1="30" x2="176.28571428571428" y2="241" class="grid"></line><text x="176.28571428571428" y="20" class="axis" text-anchor="middle">1</text><line x1="220.57142857142856" y1="30" x2="220.57142857142856" y2="241" class="grid"></line><text x="220.57142857142856" y="20" class="axis" text-anchor="middle">2</text><line x1="264.8571428571429" y1="30" x2="264.8571428571429" y2="241" class="grid"></line><text x="264.8571428571429" y="20" class="axis" text-anchor="middle">3</text><line x1="309.1428571428571" y1="30" x2="309.1428571428571" y2="241" class="grid"></line><text x="309.1428571428571" y="20" class="axis" text-anchor="middle">4</text><line x1="353.42857142857144" y1="30" x2="353.42857142857144" y2="241" class="grid"></line><text x="353.42857142857144" y="20" class="axis" text-anchor="middle">5</text><line x1="397.7142857142857" y1="30" x2="397.7142857142857" y2="241" class="grid"></line><text x="397.7142857142857" y="20" class="axis" text-anchor="middle">6</text><line x1="442" y1="30" x2="442" y2="241" class="grid"></line><text x="442" y="20" class="axis" text-anchor="middle">7</text><line x1="486.2857142857143" y1="30" x2="486.2857142857143" y2="241" class="grid"></line><text x="486.2857142857143" y="20" class="axis" text-anchor="middle">8</text><line x1="530.5714285714286" y1="30" x2="530.5714285714286" y2="241" class="grid"></line><text x="530.5714285714286" y="20" class="axis" text-anchor="middle">9</text><line x1="574.8571428571429" y1="30" x2="574.8571428571429" y2="241" class="grid"></line><text x="574.8571428571429" y="20" class="axis" text-anchor="middle">10</text><line x1="619.1428571428571" y1="30" x2="619.1428571428571" y2="241" class="grid"></line><text x="619.1428571428571" y="20" class="axis" text-anchor="middle">11</text><line x1="663.4285714285714" y1="30" x2="663.4285714285714" y2="241" class="grid"></line><text x="663.4285714285714" y="20" class="axis" text-anchor="middle">12</text><line x1="707.7142857142857" y1="30" x2="707.7142857142857" y2="241" class="grid"></line><text x="707.7142857142857" y="20" class="axis" text-anchor="middle">13</text><text x="757" y="20" class="axis" text-anchor="end">cycle</text><text x="7" y="69" class="" text-anchor="start">READ A</text><text x="7" y="114" class="" text-anchor="start">READ B</text><text x="7" y="174" class="" text-anchor="start">ADD samples</text><text x="7" y="229" class="" text-anchor="start">STORE / commit</text><line x1="132" y1="65" x2="353.42857142857144" y2="163" class="transport"></line><line x1="176.28571428571428" y1="110" x2="353.42857142857144" y2="177" class="transport"></line><circle cx="132" cy="65" r="5" class="issue"></circle><circle cx="176.28571428571428" cy="110" r="5" class="issue"></circle><circle cx="353.42857142857144" cy="163" r="5" class="issue"></circle><circle cx="353.42857142857144" cy="177" r="5" class="issue"></circle><line x1="353.42857142857144" y1="145" x2="353.42857142857144" y2="194" class="pin-edge"></line><circle cx="353.42857142857144" cy="170" r="6" class="issue"></circle><line x1="353.42857142857144" y1="185" x2="574.8571428571429" y2="225" class="constraint"></line><circle cx="574.8571428571429" cy="225" r="5" class="issue"></circle><circle cx="619.1428571428571" cy="225" r="3" class="issue"></circle><text x="132" y="253" class="axis" text-anchor="start">LOAD: F=1 · ADD: K=0, F=2 · output δ=2 · commit +1</text></svg></div><div id="arrival-equations" class="schedule-equation">A: 0 + 1 + 1 + 3 = 5 = ADD@5
+B: 1 + 1 + 1 + 2 = 5 = ADD@5
 Output: 5 + 2 + 1 + 2 = STORE@10; commit @11</div><p class="lab-caption">Dots mark instruction issues; the two arrows end at actual operand-arrival cycles on the ADD row. The vertical line marks ADD’s sampling cycle. A value arriving before that line does not wait in a FIFO.</p></div></div>
 <p>Notice that a valid schedule is a set of mutually consistent choices. An “earliest possible” read is not necessarily the right read time. The useful question is: <em>earliest as part of which complete feasible schedule?</em></p>
-</section>
+</section></details>
 
-<section id="schedule-input">
+<details class="readable-reference-chapter"><summary>02 · Keep the computation separate from the schedule.</summary><section id="schedule-input">
 <p class="eyebrow">02 · Program → timing constraints</p><h2>Keep the computation separate from the schedule.</h2>
 <p>A scheduler needs more than a list of arithmetic operators. Its input must identify which operation produces each operand, whether the connection uses a moving stream or persistent storage, which units support the operation, and which timing requirements are mandatory.</p>
 <pre><code>// Explanatory IR; not executable TauLang or MLIR syntax.
@@ -431,9 +566,9 @@ global arithmetic issue = 20 + 6*i + 2</div>
 <h3>Represent repeated work without duplicating every decision</h3>
 <p>For a rolled operation, write <code>t[o,i] = s[o] + i*II</code>. The unknown is its base time s, not an unrelated time for every iteration. Inner loops may instead be unrolled to expose distinct operations. Whichever representation is chosen, iteration identity must survive in dependency and resource checks.</p>
 <p class="small">Background: <a href="https://mlir.llvm.org/docs/Dialects/Affine/">MLIR affine expressions, maps and integer sets</a>. For fixed compile-time parameters, expressions such as <code>20 + 6*i</code> allow timing relationships to be checked over an iteration domain.</p>
-</section>
+</section></details>
 
-<section id="schedule-validation">
+<details class="readable-reference-chapter"><summary>03 · Prove easy contradictions before expensive search.</summary><section id="schedule-validation">
 <p class="eyebrow">03 · Reject impossible timing</p><h2>Prove easy contradictions before expensive search.</h2>
 <p>Early validation should check necessary conditions that do not require an exact placement. Passing these checks does not guarantee a feasible schedule: bank conflicts, routes or exact transport distances can still rule it out later.</p>
 <div class="table-wrap"><table><thead><tr><th>Teaching case</th><th>Constraint</th><th>Reason to reject</th></tr></thead><tbody>
@@ -453,9 +588,9 @@ for each required timing relationship:
         report the conflicting events, indices and source locations
 leave unresolved placement-dependent conditions for scheduling</code></pre>
 <p>“Rejected by validation” and “search failed to find a schedule” are different outcomes. Preserve that distinction in diagnostics.</p>
-</section>
+</section></details>
 
-<section id="schedule-baseline">
+<details class="readable-reference-chapter"><summary>04 · Fix locations, then search only the timeline.</summary><section id="schedule-baseline">
 <p class="eyebrow">04 · Placement-first scheduling</p><h2>Fix locations, then search only the timeline.</h2>
 <p>With locations fixed, each transport delay becomes a constant. The remaining task is to assign times that satisfy dependencies, resource limits and pins. This smaller problem is a useful baseline even when its placement choices limit the final result.</p>
 <h3>Why prioritize the critical path?</h3>
@@ -482,19 +617,19 @@ if a mandatory pin cannot be met: report failure</code></pre>
 <p><strong>What this deliberately leaves open:</strong> eligibility rules, tie breaking, reservation data structures, repair/backtracking and the treatment of a failed placement. The published high-level description does not justify inventing specific answers to those implementation questions.</p>
 <div class="schedule-pair"><div><h3>What becomes simpler</h3><p>The scheduler no longer asks whether moving A makes a new timing possible. Every hop count is known, so there are fewer interacting choices.</p></div><div><h3>What it cannot recover</h3><p>A poor memory placement remains poor even if its timing is optimized perfectly. Draining each loop also rules out schedules that overlap work across loop boundaries.</p></div></div>
 <p>Do not equate greedy placement-first scheduling with “the Groq algorithm.” Here it is the baseline against which joint search is explained.</p>
-</section>
+</section></details>
 
-<section id="schedule-clusters">
+<details class="readable-reference-chapter"><summary>05 · Do not search six times when two offsets suffice.</summary><section id="schedule-clusters">
 <p class="eyebrow">05 · Reduce to timing clusters</p><h2>Do not search six times when two offsets suffice.</h2>
 <p class="schedule-section-intro">An exact relative time lets us express one variable through another. A connected group of such relations can move as one unit.</p>
 <p>Consider six operations with fixed teaching delays. READ A and READ B feed ADD, which feeds STORE. Later, RELOAD reads that stored result and feeds a unary arithmetic operation. The SRAM edge permits waiting; the stream edges have exact gaps.</p>
 <div class="schedule-lab" id="schedule-cluster-lab">
 <div class="lab-head"><h3>Experiment 2 · Eliminate dependent variables</h3><p>Fixed placement for this example. Solid arrows: exact issue-time gaps. Dashed arrow: a minimum storage delay. The optional violet edge is an extra timing requirement.</p>
 <div class="lab-controls"><label>Extra timing requirement<select id="cluster-pin"><option value="none">None</option><option value="good">RELOAD = STORE + 2</option><option value="bad">RELOAD = STORE + 0</option></select></label><button id="cluster-prev" type="button">← Previous step</button><button id="cluster-next" type="button">Next step →</button></div>
-<div id="cluster-steps" class="lab-steps" role="group" aria-label="Cluster derivation step"><button type="button" data-cluster-step="0" aria-pressed="false">1 · Relations</button><button type="button" data-cluster-step="1" aria-pressed="false">2 · Components</button><button type="button" data-cluster-step="2" aria-pressed="false">3 · Substitute</button><button type="button" data-cluster-step="3" aria-pressed="false">4 · Anchor</button><button type="button" data-cluster-step="4" aria-pressed="true">5 · Add a pin</button></div></div>
-<div class="lab-body"><div id="cluster-status" class="lab-feedback" role="status" aria-live="polite">An additional relative pin can fix the remaining offset. A consistent pin removes a choice; an inconsistent pin makes this model infeasible. The new pin gives C1=12, satisfying C1≥11.</div><div class="lab-svg-wrap"><svg id="cluster-svg" class="lab-svg" viewBox="0 0 800 255" role="img" aria-label="Six operations grouped into timing clusters"><title>Timing-cluster derivation, step 5</title><desc>An additional relative pin can fix the remaining offset. A consistent pin removes a choice; an inconsistent pin makes this model infeasible. The new pin gives C1=12, satisfying C1≥11.</desc><defs><marker id="cluster-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"></path></marker><marker id="cluster-storage-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#526574"></path></marker></defs><rect x="12" y="22" width="450" height="190" rx="9" fill="#edf4f1"></rect><rect x="480" y="63" width="308" height="106" rx="9" fill="#f1edf6"></rect><text x="184" y="43" class="axis" text-anchor="start">C0 · one common start</text><text x="580" y="52" class="axis" text-anchor="start">C1 · one common start</text><line x1="133" y1="65" x2="190" y2="108" class="transport"></line><text x="159" y="65" class="axis" text-anchor="middle">+5</text><line x1="133" y1="170" x2="190" y2="118" class="transport"></line><text x="160" y="166" class="axis" text-anchor="middle">+4</text><line x1="301" y1="112" x2="335" y2="112" class="transport"></line><text x="318" y="96" class="axis" text-anchor="middle">+5</text><line x1="445" y1="112" x2="493" y2="112" class="constraint"></line><text x="469" y="96" class="axis" text-anchor="middle">≥1</text><line x1="603" y1="112" x2="656" y2="112" class="transport"></line><text x="630" y="96" class="axis" text-anchor="middle">+3</text><rect x="23" y="45" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="78" y="69" class="" text-anchor="middle">READ A</text><text x="78" y="100" class="axis" text-anchor="middle">0</text><rect x="23" y="150" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="78" y="174" class="" text-anchor="middle">READ B</text><text x="78" y="205" class="axis" text-anchor="middle">1</text><rect x="191" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="246" y="116" class="" text-anchor="middle">ADD</text><text x="246" y="147" class="axis" text-anchor="middle">5</text><rect x="335" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="390" y="116" class="" text-anchor="middle">STORE</text><text x="390" y="147" class="axis" text-anchor="middle">10</text><rect x="493" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="548" y="116" class="" text-anchor="middle">RELOAD</text><text x="548" y="147" class="axis" text-anchor="middle">12</text><rect x="656" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="711" y="116" class="" text-anchor="middle">UNARY</text><text x="711" y="147" class="axis" text-anchor="middle">15</text><path d="M390 147 V225 H548 V147" class="pin-edge" fill="none"></path><text x="469" y="246" class="axis" text-anchor="middle">extra equality: RELOAD − STORE = 2</text></svg></div><div id="cluster-algebra" class="schedule-equation">RELOAD = STORE + 2
-C1 = 10 + 2 = 12
-Valid: the write committed at 11.</div><div id="cluster-table" class="lab-table-wrap"><table class="lab-table"><caption>Search variables after this step: 0 free cluster starts</caption><thead><tr><th>Component</th><th>Internal offsets</th><th>Remaining relation</th></tr></thead><tbody><tr><td>C0</td><td>A:+0, B:+1, ADD:+5, STORE:+10</td><td>C0=0</td></tr><tr><td>C1</td><td>RELOAD:+0, UNARY:+3</td><td>C1=12; C1≥11</td></tr></tbody></table></div><p class="lab-caption">The numbers are constructed to show substitution. They are not latencies measured on a TSP or copied from a TauLang kernel.</p></div></div>
+<div id="cluster-steps" class="lab-steps" role="group" aria-label="Cluster derivation step"><button type="button" data-cluster-step="0" aria-pressed="true">1 · Relations</button><button type="button" data-cluster-step="1" aria-pressed="false">2 · Components</button><button type="button" data-cluster-step="2" aria-pressed="false">3 · Substitute</button><button type="button" data-cluster-step="3" aria-pressed="false">4 · Anchor</button><button type="button" data-cluster-step="4" aria-pressed="false">5 · Add a pin</button></div></div>
+<div class="lab-body"><div id="cluster-status" class="lab-feedback" role="status" aria-live="polite">Start with six issue-time variables. Four edges have exact constant gaps; the STORE → RELOAD dependency permits waiting.</div><div class="lab-svg-wrap"><svg id="cluster-svg" class="lab-svg" viewBox="0 0 800 255" role="img" aria-label="Six operations grouped into timing clusters"><title>Timing-cluster derivation, step 1</title><desc>Start with six issue-time variables. Four edges have exact constant gaps; the STORE → RELOAD dependency permits waiting.</desc><defs><marker id="cluster-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"></path></marker><marker id="cluster-storage-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#526574"></path></marker></defs><line x1="133" y1="65" x2="190" y2="108" class="transport"></line><text x="159" y="65" class="axis" text-anchor="middle">+5</text><line x1="133" y1="170" x2="190" y2="118" class="transport"></line><text x="160" y="166" class="axis" text-anchor="middle">+4</text><line x1="301" y1="112" x2="335" y2="112" class="transport"></line><text x="318" y="96" class="axis" text-anchor="middle">+5</text><line x1="445" y1="112" x2="493" y2="112" class="constraint"></line><text x="469" y="96" class="axis" text-anchor="middle">≥1</text><line x1="603" y1="112" x2="656" y2="112" class="transport"></line><text x="630" y="96" class="axis" text-anchor="middle">+3</text><rect x="23" y="45" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="78" y="69" class="" text-anchor="middle">READ A</text><text x="78" y="100" class="axis" text-anchor="middle">t0</text><rect x="23" y="150" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="78" y="174" class="" text-anchor="middle">READ B</text><text x="78" y="205" class="axis" text-anchor="middle">t1</text><rect x="191" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="246" y="116" class="" text-anchor="middle">ADD</text><text x="246" y="147" class="axis" text-anchor="middle">t2</text><rect x="335" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="390" y="116" class="" text-anchor="middle">STORE</text><text x="390" y="147" class="axis" text-anchor="middle">t3</text><rect x="493" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="548" y="116" class="" text-anchor="middle">RELOAD</text><text x="548" y="147" class="axis" text-anchor="middle">t4</text><rect x="656" y="92" width="110" height="40" rx="5" fill="white" stroke="#b8c7c3"></rect><text x="711" y="116" class="" text-anchor="middle">UNARY</text><text x="711" y="147" class="axis" text-anchor="middle">t5</text></svg></div><div id="cluster-algebra" class="schedule-equation">tADD − tA = 5; tADD − tB = 4
+tSTORE − tADD = 5; tUNARY − tRELOAD = 3
+tRELOAD − tSTORE ≥ 1</div><div id="cluster-table" class="lab-table-wrap"><table class="lab-table"><caption>Search variables after this step: 6 operation times</caption><thead><tr><th>Component</th><th>Internal offsets</th><th>Remaining relation</th></tr></thead><tbody><tr><td>C0</td><td>A:+0, B:+1, ADD:+5, STORE:+10</td><td>C0 can shift as a unit.</td></tr><tr><td>C1</td><td>RELOAD:+0, UNARY:+3</td><td>C1≥C0+11</td></tr></tbody></table></div><p class="lab-caption">The numbers are constructed to show substitution. They are not latencies measured on a TSP or copied from a TauLang kernel.</p></div></div>
 <h3>Derive a component’s offsets with a spanning tree</h3>
 <p>For an edge <code>t[v]−t[u]=g</code>, assign an arbitrary representative r. Start with <code>offset[r]=0</code>; traversing an edge gives <code>offset[v]=offset[u]+g</code>. Traversing it backwards subtracts g. Then substitute <code>t[v]=start[component]+offset[v]</code>.</p>
 <p>An extra edge inside the component becomes a consistency check. If the path through the tree says that v is five cycles after u but another fixed edge requires six, shifting the entire component cannot repair it. The contradiction must be reported or an allowed transformation must change the problem.</p>
@@ -502,9 +637,9 @@ Valid: the write committed at 11.</div><div id="cluster-table" class="lab-table-
 <h3>The subtle point: an equality is not always a known constant gap</h3>
 <p>If placement is still unknown, a stream equation may contain an unknown δ. That equation alone does <strong>not</strong> license replacing its operations with fixed numeric offsets. Eliminate a variable symbolically while retaining the placement terms, or first establish the gap through fixed placement or explicit timing. The fixed-placement lab avoids this ambiguity deliberately.</p>
 <p>For example, <code>t[C]−t[P]=2+δ</code> becomes a known three-cycle gap only after δ=1 is established. Conversely, a known three-cycle gap can force δ=1. This is the connection between timing simplification and spatial pruning.</p>
-</section>
+</section></details>
 
-<section id="schedule-joint">
+<details class="readable-reference-chapter"><summary>06 · A timing requirement can determine where a buffer belongs.</summary><section id="schedule-joint">
 <p class="eyebrow">06 · Let placement vary</p><h2>A timing requirement can determine where a buffer belongs.</h2>
 <p>Rearrange the stream equation:</p>
 <div class="schedule-equation">δ(P,C) = t[C] + K[C] − t[P] − F[P] − 1</div>
@@ -518,9 +653,9 @@ Valid: the write committed at 11.</div><div id="cluster-table" class="lab-table-
 <tr><td>Objective</td><td>Minimize completion within fixed placement.</td><td>Minimize completion across the permitted placements.</td></tr>
 </tbody></table></div>
 <p>A larger buffer may span several adjacent memory slices. Choosing one base location and a layout lets each access derive its owning slice; independently relocating every access would violate that buffer layout. Capacity, bounds and any lifetime overlap must remain part of the placement model.</p>
-</section>
+</section></details>
 
-<section id="schedule-loops">
+<details class="readable-reference-chapter"><summary>07 · Check iterations against each other.</summary><section id="schedule-loops">
 <p class="eyebrow">07 · Repeated-operation conflicts</p><h2>Check iterations against each other.</h2>
 <p>Two operations can have distinct base times but collide after repetition. For operation A starting at a and B starting at b, with a common initiation interval II:</p>
 <div class="schedule-equation">A(i) issues at a + i*II
@@ -529,17 +664,17 @@ collision when a − b = (j − i)*II</div>
 <p>For finite iteration sets, compute all legal differences j−i. This produces a finite forbidden set for the two start times. There is no need to invent an independent scheduling variable for every repeated instance just to express these collisions.</p>
 <div class="schedule-lab" id="schedule-loop-lab"><div class="lab-head"><h3>Experiment 3 · A valid-looking offset that collides later</h3><p>One shared issue slot per cycle; a=0. Each A and B occupies the issue slot for one cycle. This is an issue-bandwidth model, not a complete loop scheduler.</p>
 <div class="lab-controls"><label>Initiation interval<select id="loop-ii"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label><label>Instances of each<select id="loop-n"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label><label>B base time b<input id="loop-b" type="number" min="0" max="24" value="3"></label><button id="loop-collide" type="button">Make a collision</button><button id="loop-safe" type="button">Find a free offset</button></div></div>
-<div class="lab-body"><div id="loop-status" class="lab-feedback" data-valid="false" role="status" aria-live="polite">No collision in these finite iteration ranges. A issues at 0, 3, 6; B at 9, 12, 15.</div><div class="lab-svg-wrap"><svg id="loop-svg" class="lab-svg" viewBox="0 0 800 195" role="img" aria-label="Repeated A and B issue times with highlighted collisions"><title>Repeated-operation resource reservations</title><desc>No collision in these finite iteration ranges. A issues at 0, 3, 6; B at 9, 12, 15.</desc><line x1="132" y1="30" x2="132" y2="176" class="grid"></line><text x="132" y="20" class="axis" text-anchor="middle">0</text><line x1="168.47058823529412" y1="30" x2="168.47058823529412" y2="176" class="grid"></line><text x="168.47058823529412" y="20" class="axis" text-anchor="middle">1</text><line x1="204.94117647058823" y1="30" x2="204.94117647058823" y2="176" class="grid"></line><text x="204.94117647058823" y="20" class="axis" text-anchor="middle">2</text><line x1="241.41176470588235" y1="30" x2="241.41176470588235" y2="176" class="grid"></line><text x="241.41176470588235" y="20" class="axis" text-anchor="middle">3</text><line x1="277.88235294117646" y1="30" x2="277.88235294117646" y2="176" class="grid"></line><text x="277.88235294117646" y="20" class="axis" text-anchor="middle">4</text><line x1="314.3529411764706" y1="30" x2="314.3529411764706" y2="176" class="grid"></line><text x="314.3529411764706" y="20" class="axis" text-anchor="middle">5</text><line x1="350.8235294117647" y1="30" x2="350.8235294117647" y2="176" class="grid"></line><text x="350.8235294117647" y="20" class="axis" text-anchor="middle">6</text><line x1="387.2941176470588" y1="30" x2="387.2941176470588" y2="176" class="grid"></line><text x="387.2941176470588" y="20" class="axis" text-anchor="middle">7</text><line x1="423.7647058823529" y1="30" x2="423.7647058823529" y2="176" class="grid"></line><text x="423.7647058823529" y="20" class="axis" text-anchor="middle">8</text><line x1="460.2352941176471" y1="30" x2="460.2352941176471" y2="176" class="grid"></line><text x="460.2352941176471" y="20" class="axis" text-anchor="middle">9</text><line x1="496.70588235294116" y1="30" x2="496.70588235294116" y2="176" class="grid"></line><text x="496.70588235294116" y="20" class="axis" text-anchor="middle">10</text><line x1="533.1764705882354" y1="30" x2="533.1764705882354" y2="176" class="grid"></line><text x="533.1764705882354" y="20" class="axis" text-anchor="middle">11</text><line x1="569.6470588235294" y1="30" x2="569.6470588235294" y2="176" class="grid"></line><text x="569.6470588235294" y="20" class="axis" text-anchor="middle">12</text><line x1="606.1176470588235" y1="30" x2="606.1176470588235" y2="176" class="grid"></line><text x="606.1176470588235" y="20" class="axis" text-anchor="middle">13</text><line x1="642.5882352941176" y1="30" x2="642.5882352941176" y2="176" class="grid"></line><text x="642.5882352941176" y="20" class="axis" text-anchor="middle">14</text><line x1="679.0588235294117" y1="30" x2="679.0588235294117" y2="176" class="grid"></line><text x="679.0588235294117" y="20" class="axis" text-anchor="middle">15</text><line x1="715.5294117647059" y1="30" x2="715.5294117647059" y2="176" class="grid"></line><text x="715.5294117647059" y="20" class="axis" text-anchor="middle">16</text><text x="757" y="20" class="axis" text-anchor="end">cycle</text><text x="7" y="69" class="" text-anchor="start">A instances</text><text x="7" y="119" class="" text-anchor="start">B instances</text><text x="7" y="164" class="" text-anchor="start">Shared slot</text><circle cx="132" cy="65" r="5" class="issue"></circle><text x="132" y="53" class="axis" text-anchor="middle">A0</text><circle cx="132" cy="160" r="3" class="issue"></circle><circle cx="241.41176470588235" cy="65" r="5" class="issue"></circle><text x="241.41176470588235" y="53" class="axis" text-anchor="middle">A1</text><circle cx="241.41176470588235" cy="160" r="3" class="issue"></circle><circle cx="350.8235294117647" cy="65" r="5" class="issue"></circle><text x="350.8235294117647" y="53" class="axis" text-anchor="middle">A2</text><circle cx="350.8235294117647" cy="160" r="3" class="issue"></circle><circle cx="460.2352941176471" cy="115" r="5" class="issue"></circle><text x="460.2352941176471" y="103" class="axis" text-anchor="middle">B0</text><circle cx="460.2352941176471" cy="160" r="3" class="issue"></circle><circle cx="569.6470588235294" cy="115" r="5" class="issue"></circle><text x="569.6470588235294" y="103" class="axis" text-anchor="middle">B1</text><circle cx="569.6470588235294" cy="160" r="3" class="issue"></circle><circle cx="679.0588235294117" cy="115" r="5" class="issue"></circle><text x="679.0588235294117" y="103" class="axis" text-anchor="middle">B2</text><circle cx="679.0588235294117" cy="160" r="3" class="issue"></circle></svg></div><div id="loop-algebra" class="schedule-equation">II=3; i,j ∈ [0,3)
+<div class="lab-body"><div id="loop-status" class="lab-feedback" data-valid="false" role="status" aria-live="polite">Resource conflict at cycles 3, 6: A and B request the same issue slot.</div><div class="lab-svg-wrap"><svg id="loop-svg" class="lab-svg" viewBox="0 0 800 195" role="img" aria-label="Repeated A and B issue times with highlighted collisions"><title>Repeated-operation resource reservations</title><desc>Resource conflict at cycles 3, 6: A and B request the same issue slot.</desc><line x1="132" y1="30" x2="132" y2="176" class="grid"></line><text x="132" y="20" class="axis" text-anchor="middle">0</text><line x1="183.66666666666666" y1="30" x2="183.66666666666666" y2="176" class="grid"></line><text x="183.66666666666666" y="20" class="axis" text-anchor="middle">1</text><line x1="235.33333333333331" y1="30" x2="235.33333333333331" y2="176" class="grid"></line><text x="235.33333333333331" y="20" class="axis" text-anchor="middle">2</text><line x1="287" y1="30" x2="287" y2="176" class="grid"></line><text x="287" y="20" class="axis" text-anchor="middle">3</text><line x1="338.66666666666663" y1="30" x2="338.66666666666663" y2="176" class="grid"></line><text x="338.66666666666663" y="20" class="axis" text-anchor="middle">4</text><line x1="390.3333333333333" y1="30" x2="390.3333333333333" y2="176" class="grid"></line><text x="390.3333333333333" y="20" class="axis" text-anchor="middle">5</text><line x1="442" y1="30" x2="442" y2="176" class="grid"></line><text x="442" y="20" class="axis" text-anchor="middle">6</text><line x1="493.6666666666667" y1="30" x2="493.6666666666667" y2="176" class="grid"></line><text x="493.6666666666667" y="20" class="axis" text-anchor="middle">7</text><line x1="545.3333333333333" y1="30" x2="545.3333333333333" y2="176" class="grid"></line><text x="545.3333333333333" y="20" class="axis" text-anchor="middle">8</text><line x1="597" y1="30" x2="597" y2="176" class="grid"></line><text x="597" y="20" class="axis" text-anchor="middle">9</text><line x1="648.6666666666666" y1="30" x2="648.6666666666666" y2="176" class="grid"></line><text x="648.6666666666666" y="20" class="axis" text-anchor="middle">10</text><line x1="700.3333333333334" y1="30" x2="700.3333333333334" y2="176" class="grid"></line><text x="700.3333333333334" y="20" class="axis" text-anchor="middle">11</text><text x="757" y="20" class="axis" text-anchor="end">cycle</text><rect x="281" y="36" width="12" height="136" fill="#f7d9ce"></rect><rect x="436" y="36" width="12" height="136" fill="#f7d9ce"></rect><text x="7" y="69" class="" text-anchor="start">A instances</text><text x="7" y="119" class="" text-anchor="start">B instances</text><text x="7" y="164" class="" text-anchor="start">Shared slot</text><circle cx="132" cy="65" r="5" class="issue"></circle><text x="132" y="53" class="axis" text-anchor="middle">A0</text><circle cx="132" cy="160" r="3" class="issue"></circle><circle cx="287" cy="65" r="5" class="bad"></circle><text x="287" y="53" class="axis" text-anchor="middle">A1</text><circle cx="287" cy="160" r="3" class="bad"></circle><circle cx="442" cy="65" r="5" class="bad"></circle><text x="442" y="53" class="axis" text-anchor="middle">A2</text><circle cx="442" cy="160" r="3" class="bad"></circle><circle cx="287" cy="115" r="5" class="bad"></circle><text x="287" y="103" class="axis" text-anchor="middle">B0</text><circle cx="287" cy="160" r="3" class="bad"></circle><circle cx="442" cy="115" r="5" class="bad"></circle><text x="442" y="103" class="axis" text-anchor="middle">B1</text><circle cx="442" cy="160" r="3" class="bad"></circle><circle cx="597" cy="115" r="5" class="issue"></circle><text x="597" y="103" class="axis" text-anchor="middle">B2</text><circle cx="597" cy="160" r="3" class="issue"></circle></svg></div><div id="loop-algebra" class="schedule-equation">II=3; i,j ∈ [0,3)
 Forbidden a−b values: {-6, -3, 0, 3, 6}
-Current a−b = -9 → not forbidden
-Actual shared cycles: none</div><p class="lab-caption">Red bands indicate simultaneous requests to the same slot. For finite loops, an offset congruent modulo II can still be safe after A has completely drained.</p></div></div>
+Current a−b = -3 → forbidden
+Actual shared cycles: 3, 6</div><p class="lab-caption">Red bands indicate simultaneous requests to the same slot. For finite loops, an offset congruent modulo II can still be safe after A has completely drained.</p></div></div>
 <h3>Latency and initiation interval are different quantities</h3>
 <p>A unit can take five cycles to produce a result while accepting an independent instruction every cycle. Its functional latency is five; its issue interval can be one. Reserving it for five cycles for every instruction would incorrectly prohibit pipelining. Conversely, a non-pipelined five-cycle operation may really occupy the resource for all five cycles.</p>
 <p>For multi-cycle occupancy, replace point collisions with interval overlaps. For two loops with different IIs, enumerate the relevant differences <code>j*II_B−i*II_A</code> over their finite domains. Loop-carried data dependences add their own timing constraints, including when a previous iteration’s result becomes available.</p>
 <p>The minimum II therefore depends on both resource demand and recurrence constraints. A short first-result latency is a different objective from sustaining a high rate once the pipeline is full.</p>
-</section>
+</section></details>
 
-<section id="schedule-model">
+<details class="readable-reference-chapter"><summary>08 · Give the solver choices, laws and an objective.</summary><section id="schedule-model">
 <p class="eyebrow">08 · Build the constraint model</p><h2>Give the solver choices, laws and an objective.</h2>
 <p>A solver does not understand that a value is “a tensor on its way to ADD.” The compiler must encode that meaning as finite choices and integer relationships. The following is a mathematical construction for the teaching machine, not a claim about the exact internal encoding used by TauLang.</p>
 <div class="table-wrap"><table><thead><tr><th>Model part</th><th>Example encoding</th><th>What it prevents</th></tr></thead><tbody>
@@ -561,9 +696,9 @@ Actual shared cycles: none</div><p class="lab-caption">Red bands indicate simult
 <h3>What CP-SAT contributes</h3>
 <p>CP-SAT accepts integer variables and constraints and searches for a feasible assignment, optionally optimizing an objective. It can return a feasible result without proving that it is best. This differs from an LP relaxation that permits fractional cycles or half a buffer on two incompatible placements. <a href="https://developers.google.com/optimization/cp/cp_solver">OR-Tools model and status documentation →</a></p>
 <p>Scheduling’s precedence and exclusive-resource constraints have a familiar counterpart in <a href="https://developers.google.com/optimization/scheduling/job_shop">job-shop scheduling</a>. Exact stream rendezvous and location-dependent transit add constraints beyond ordinary “finish A before B starts.”</p>
-</section>
+</section></details>
 
-<section id="schedule-search">
+<details class="readable-reference-chapter"><summary>09 · See which placements survive and why.</summary><section id="schedule-search">
 <p class="eyebrow">09 · Search a complete tiny model</p><h2>See which placements survive and why.</h2>
 <p>This bounded example solves <code>D=A+B</code>. ADD’s unit is fixed. Inputs choose between four memory slices on its left; the output memory is fixed on its right. All values are one modeled vector, so this search concerns latency for one invocation, not the steady-state II of a large tensor.</p>
 <div class="schedule-equation">Input memory candidate     M0  M1  M2  M3
@@ -592,9 +727,9 @@ ADD: 3; STORE: 8; committed D: 9</div><div id="search-trace" class="lab-table-wr
 <tr><td>MODEL_INVALID</td><td>The constraint model itself failed validation.</td></tr>
 </tbody></table></div>
 <p>Running out of search time does not prove that no schedule exists. Likewise, “optimal” says nothing about placements or program transformations excluded from the model. A horizon H that is too small can rule out otherwise valid late schedules. <a href="https://developers.google.com/optimization/cp/cp_tasks">Solver time and solution limits →</a></p>
-</section>
+</section></details>
 
-<section id="schedule-output">
+<details class="readable-reference-chapter"><summary>10 · A solution is a plan; the backend must materialize it.</summary><section id="schedule-output">
 <p class="eyebrow">10 · Schedule → instructions</p><h2>A solution is a plan; the backend must materialize it.</h2>
 <p>The best teaching assignment is <code>A=M2, B=M3</code>, with READ A at 0, READ B at 1, ADD at 3 and STORE at 8. It still needs concrete addresses, streams and resource programs before any machine could execute it.</p>
 <div class="table-wrap"><table><thead><tr><th>Artifact</th><th>Teaching assignment</th><th>Check</th></tr></thead><tbody>
@@ -618,9 +753,9 @@ M7:      at 8: STORE sD → D
 <p>A useful final check interprets emitted instructions, advances values and verifies each actual operand meeting and resource reservation. Comparing the computed outputs with a reference catches additional semantic mistakes. Checking only the symbolic schedule cannot catch a backend that emits the wrong stream identifier or address.</p>
 <p>The small models here check their declared equations and resource slots. They omit instruction-byte fetching, real encodings, queues’ physical capacities, full SRAM layout, general track allocation, multi-chip transfers and actual TSP execution. Their purpose is to make the scheduling decisions inspectable.</p>
 <p><a href="#ticks">Return to Page 1’s clock-by-clock model →</a> That example executes a different prepared teaching schedule; it is not the output of the placement solver above.</p>
-</section>
+</section></details>
 
-<section id="schedule-boundaries">
+<details class="readable-reference-chapter"><summary>11 · Detailed does not mean every implementation choice is known.</summary><section id="schedule-boundaries">
 <p class="eyebrow">11 · What remains unspecified</p><h2>Detailed does not mean every implementation choice is known.</h2>
 <p>The derivation explains how such an AOT scheduler can be constructed. The paper establishes an algorithmic approach, while a production-quality compiler still needs choices that should not be inferred from a high-level description.</p>
 <ul class="schedule-questions">
@@ -632,9 +767,9 @@ M7:      at 8: STORE sD → D
 <li><strong>Backend:</strong> complete track allocation, instruction supply and machine-specific code emission.</li>
 </ul>
 <p>Reading source code later would answer those implementation questions. It is unnecessary for following the four executable teaching experiments on this page. No assertion here identifies TauLang’s technique as the one used internally by Groq.</p>
-</section>
+</section></details>
 
-<section id="schedule-sources">
+<details class="readable-reference-chapter"><summary>12 · Use the paper alongside the worked derivation.</summary><section id="schedule-sources">
 <p class="eyebrow">12 · Sources and reading order</p><h2>Use the paper alongside the worked derivation.</h2>
 <ol class="further-reading">
 <li><a href="https://arxiv.org/html/2611.06079v3#S2.SS1">TauLang §2.1 · Machine model</a><span>Read the exact timing convention before comparing numeric schedules.</span></li>
@@ -649,9 +784,15 @@ M7:      at 8: STORE sD → D
 <div class="schedule-status"><strong>Provenance.</strong> All diagrams and numeric teaching examples on this page are newly constructed. No paper figure, implementation listing or benchmark result is reproduced. Each model has explicit domains and assumptions; browser calculations can be checked against the printed equations.</div>
 <noscript><p class="note">JavaScript is disabled. Both reading pages remain available in sequence. The equations, algorithm discussion and end-to-end solved example are readable; the four experiments require JavaScript.</p></noscript>
 <div class="schedule-footnav"><a href="#overview">← Page 1 · Groq architecture</a><a href="#schedule-start">Back to Page 2 start ↑</a></div>
+</section></details>
+
+</details>
+<p class="small">Primary source: <a href="https://arxiv.org/html/2611.06079v3">TauLang, arXiv v3</a>, especially §§4–7. Its evaluated target is a simulated TSP-like machine; the paper does not document Groq’s production scheduler.</p>
+<div class="schedule-footnav"><a href="#overview">← Page 1 · Groq architecture</a><a href="#schedule-start">Back to the example introduction ↑</a></div>
 </section>
-<footer>TauLang · AOT scheduling walkthrough · Original teaching models · Prepared 9 December 2026</footer>
+<footer>TauLang · AOT scheduling walkthrough · Teaching examples · Updated 9 December 2026</footer>
 </main></div>
+
 <a class="back-top" href="#overview">Back to start ↑</a><dialog id="batch-focus-dialog" aria-labelledby="batch-study-title"></dialog><dialog id="tick-focus-dialog" aria-labelledby="tick-study-title"></dialog><dialog id="chain-focus-dialog" aria-labelledby="chain-study-title"></dialog><dialog id="figure-dialog" aria-labelledby="dialog-title"><div class="dialog-tools"><span id="dialog-title">Figure</span><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="close-dialog" type="button">Close</button></div><div id="zoom-view" class="zoom-view"></div></dialog><script>(() => {
   const architecture=document.getElementById('architecture-page');
   const scheduling=document.getElementById('scheduling-page');
@@ -660,9 +801,15 @@ M7:      at 8: STORE sD → D
   const topLink=document.querySelector('.back-top');
   const menu=document.getElementById('menu-button');
   let active='';
+  function reveal(target) {
+    let opened=false;
+    for(let e=target;e&&e!==document.body;e=e.parentElement)if(e.tagName==='DETAILS'&&!e.open){e.open=true;opened=true;}
+    return opened;
+  }
   function route() {
     const id=decodeURIComponent(location.hash.slice(1));
     const target=document.getElementById(id);
+    const opened=reveal(target);
     const which=id.startsWith('schedule-')||target&&scheduling.contains(target)?'scheduling':'architecture';
     const changed=which!==active;
     active=which;
@@ -671,7 +818,7 @@ M7:      at 8: STORE sD → D
     menu.setAttribute('aria-controls',which==='scheduling'?'schedule-sidebar':'sidebar');
     document.title=which==='scheduling'?'TauLang: constructing an AOT schedule':'Groq TSP: execution, step by step';
     topLink.href=which==='scheduling'?'#schedule-start':'#overview';
-    if(changed){
+    if(changed||opened){
       document.body.classList.remove('chain-reading','tick-reading');
       for(const page of pages)page.querySelector('aside').classList.remove('open');
       menu.setAttribute('aria-expanded','false');
@@ -691,6 +838,7 @@ M7:      at 8: STORE sD → D
     for(const a of scheduling.querySelectorAll('nav a'))if(a.hash==='#'+current.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');
   }
   for(const a of scheduling.querySelectorAll('nav a'))a.addEventListener('click',()=>{scheduling.querySelector('aside').classList.remove('open');menu.setAttribute('aria-expanded','false');});
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a&&a.hash===location.hash)route();});
   addEventListener('hashchange',route);addEventListener('scroll',updateScheduleNav,{passive:true});
   route();
 })();
@@ -1319,7 +1467,7 @@ M7:      at 8: STORE sD → D
 
 })();</script><script>(()=>{const moved={"fig-overlap":"architecture-reference.html#bert","fig-compiler":"index.html#compiler","streams":"architecture-reference.html#streams","fig-bert":"architecture-reference.html#fig-bert","fig-streams":"architecture-reference.html#fig-streams","timing":"architecture-reference.html#timing","source-5":"architecture-reference.html#source-5","bert":"architecture-reference.html#bert","memory":"architecture-reference.html#memory","engines":"architecture-reference.html#engines","source-6":"architecture-reference.html#source-6","fig-stagger":"architecture-reference.html#fig-stagger","worked":"timing-experiment.html#worked","fig-vector":"timing-experiment.html#fig-vector","fig-network":"distributed-execution.html#fig-network","boundary":"distributed-execution.html#boundary","distributed":"distributed-execution.html#distributed","fig-boundary":"distributed-execution.html#fig-boundary","fig-partition":"distributed-execution.html#fig-partition","relevance":"research-notes.html#relevance","tradeoffs":"research-notes.html#tradeoffs","contract-reference":"architecture-reference.html#contract-reference"};function followMoved(){const id=decodeURIComponent(location.hash.slice(1));if(!document.getElementById(id)&&moved[id])location.replace(new URL(moved[id],location.href).href);}addEventListener("hashchange",followMoved);followMoved();})();</script><script>/* Original bounded teaching models; independent of TauLang's implementation. */
 globalThis.TauSchedulingModel = (() => {
-  function arrival({a=0,b=2,add=5,da=3,db=1}={}) {
+  function arrival({a=0,b=1,add=5,da=3,db=2}={}) {
     const at=a+2+da, bt=b+2+db, store=add+5;
     return {a,b,add,da,db,at,bt,store,completion:store+1,valid:at===add&&bt===add};
   }
@@ -1398,7 +1546,7 @@ globalThis.TauSchedulingModel = (() => {
   }
   for(const id of ['arrival-da','arrival-db','arrival-a','arrival-b','arrival-add'])$(id).addEventListener('input',showArrival);
   $('arrival-align').addEventListener('click',()=>{const da=num('arrival-da'),db=num('arrival-db'),top=Math.max(da,db);$('arrival-a').value=top-da;$('arrival-b').value=top-db;$('arrival-add').value=top+2;showArrival();});
-  $('arrival-bad').addEventListener('click',()=>{for(const [id,v]of Object.entries({'arrival-da':3,'arrival-db':1,'arrival-a':0,'arrival-b':0,'arrival-add':5}))$(id).value=v;showArrival();});
+  $('arrival-bad').addEventListener('click',()=>{for(const [id,v]of Object.entries({'arrival-da':3,'arrival-db':2,'arrival-a':0,'arrival-b':0,'arrival-add':5}))$(id).value=v;showArrival();});
 
   let clusterStep=0;
   const stepNames=['1 · Relations','2 · Components','3 · Substitute','4 · Anchor','5 · Add a pin'];
@@ -1511,5 +1659,99 @@ globalThis.TauSchedulingModel = (() => {
   for(const id of ['search-mode','search-pin'])$(id).addEventListener('change',()=>showSearch(true));
   $('search-best').addEventListener('click',()=>showSearch(true));
   showArrival();showCluster();showLoop();showSearch(true);
+})();
+</script><script id="schedule-story-script">(() => {
+ 'use strict';
+ const $=id=>document.getElementById(id),M=globalThis.TauSchedulingModel;
+ let step=0;
+ const fixed=M.solve({mode:'fixed'}).best,joint=M.solve().best;
+ const headings=[
+  ['The first attempt','Reading both inputs together does not work.'],
+  ['A valid schedule','Start the nearer read one cycle later.'],
+  ['A better placement','Move both inputs closer to ADD.'],
+  ['The compiler’s output','Give each resource its instruction sequence.']
+ ];
+ const text=(x,y,s,cls='',anchor='start')=>`<text x="${x}" y="${y}" class="${cls}" text-anchor="${anchor}">${s}</text>`;
+ function render(){
+  const c=step<2?fixed:joint;
+  const a=c.ra,b=step===0?0:c.rb;
+  const q=M.arrival({a,b,add:c.add,da:3-c.a,db:3-c.b});
+  $('story-progress').textContent=`Step ${step+1} of 4`;
+  $('story-prev').disabled=step===0;$('story-next').disabled=step===3;
+  for(const e of $('story-tabs').querySelectorAll('button'))e.setAttribute('aria-pressed',String(Number(e.dataset.storyStep)===step));
+  $('story-label').textContent=headings[step][0];$('story-title').textContent=headings[step][1];
+  const explanations=[
+   `A travels farther than B. Starting both reads at 0 brings B to ADD at ${q.bt} and A at ${q.at}. ADD at ${q.add} cannot use both correctly.`,
+   `Read A at ${a}, then B at ${b}. Both now reach ADD at ${q.add}. Its result is written to D by cycle ${q.completion}.`,
+   `Place A in M${c.a} and B in M${c.b}. Keep the reads at ${a} and ${b}: both now reach ADD at ${q.add}, and D is ready at ${q.completion} instead of ${fixed.completion}.`,
+   `The search is finished. Emit the planned reads, ADD and STORE on their owning resources. Their timing makes the data meetings happen during execution.`
+  ];
+  $('story-explanation').textContent=explanations[step];
+  const takeaways=[
+   'B arrives too early. The chip does not hold it at ADD while it waits for A.',
+   'Correct timing can require delaying a read. Starting everything as early as possible is insufficient.',
+   'Moving data changes its travel time. Placement and instruction timing need to be solved together.',
+   'The runtime follows the prepared program; it does not search for this schedule while the kernel runs.'
+  ];
+  $('story-takeaway').textContent=takeaways[step];$('story-takeaway').dataset.valid=String(q.valid);
+  const narrow=matchMedia('(max-width:580px)').matches;
+  let topology=`<title>Memory placement in step ${step+1}</title><desc>A is in M${c.a}, B is in M${c.b}; ADD and output memory stay fixed.</desc>`;
+  topology+=text(20,18,'Input memory positions · closer to ADD →','story-small');
+  const positions=[60,170,280,390];
+  positions.forEach((x,i)=>{
+   const owner=i===c.a?'A':i===c.b?'B':'';
+   topology+=`<rect x="${x-40}" y="58" width="80" height="47" rx="5" fill="${owner?'#edf4f1':'#f2f2f0'}" stroke="${owner?'#116c63':'#d7dfdf'}"/>`+text(x,87,`M${i}`,'','middle');
+   if(owner)topology+=`<rect x="${x-20}" y="29" width="40" height="23" rx="4" fill="#116c63"/>`+`<text x="${x}" y="45" text-anchor="middle" style="fill:#fff;font-size:13px">${owner}</text>`;
+   topology+=text(x,128,`${5-i} cycles`,'story-small','middle');
+  });
+  topology+=`<rect x="495" y="58" width="90" height="47" rx="5" fill="#edf0f1" stroke="#b8c7c3"/>`+text(540,87,'ADD','','middle')+text(540,128,'fixed unit','story-small','middle');
+  topology+=`<path d="M592 81 H675" stroke="#b8c7c3" stroke-width="1.5" fill="none"/><path d="M669 76 L675 81 L669 86" stroke="#b8c7c3" stroke-width="1.5" fill="none"/>`;
+  topology+=`<rect x="686" y="58" width="94" height="47" rx="5" fill="#edf0f1" stroke="#b8c7c3"/>`+text(733,87,'D','','middle')+text(733,128,'output memory','story-small','middle');
+  topology+=text(20,158,'Times below each input position: read start → arrival at ADD.','story-small');
+  if(narrow){
+   topology=`<title>Input placement</title><desc>A is in M${c.a}, B is in M${c.b}. The numbers are read-to-ADD delays.</desc>`+text(5,16,'Memory locations →','story-small');
+   [25,75,125,175].forEach((xx,i)=>{
+    const owner=i===c.a?'A':i===c.b?'B':'';
+    topology+=`<rect x="${xx-21}" y="58" width="42" height="40" rx="4" fill="${owner?'#edf4f1':'#f2f2f0'}" stroke="${owner?'#116c63':'#d7dfdf'}"/>`+text(xx,83,`M${i}`,'','middle')+text(xx,121,`${5-i} cycles`,'story-small','middle');
+    if(owner)topology+=`<text x="${xx}" y="46" text-anchor="middle" style="fill:#116c63;font-size:14px;font-weight:600">${owner}</text>`;
+   });
+   topology+=`<rect x="223" y="58" width="52" height="40" rx="4" fill="#edf0f1" stroke="#b8c7c3"/>`+text(249,83,'ADD','','middle')+text(249,121,'fixed','story-small','middle');
+   topology+='<path d="M279 78 H302 M297 73 L302 78 L297 83" fill="none" stroke="#b8c7c3" stroke-width="1.5"/>';
+   topology+='<rect x="307" y="58" width="45" height="40" rx="4" fill="#edf0f1" stroke="#b8c7c3"/>'+text(329,83,'D','','middle')+text(329,121,'output','story-small','middle');
+   topology+=text(5,151,'Cycles: read start → arrival at ADD.','story-small');
+  }
+  $('story-topology').setAttribute('viewBox',narrow?'0 0 360 165':'0 0 800 170');
+  $('story-topology').innerHTML=topology;
+  $('story-topology').parentElement.hidden=step===3;
+  const x=t=>narrow?98+t*18.5:157+t*46;
+  let v=`<title>${headings[step][1]}</title><desc>${explanations[step]}</desc><defs><marker id="story-data-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#116c63"/></marker><marker id="story-wrong-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#ad4929"/></marker></defs>`;
+  for(let t=0;t<=12;t++)v+=`<line x1="${x(t)}" y1="25" x2="${x(t)}" y2="193" class="story-grid"/>`+text(x(t),17,t,'story-small','middle');
+  if(!narrow)v+=text(780,17,'cycle','story-small','end');
+  const labels=step===3?[`M${c.a}: READ A`,`M${c.b}: READ B`,'ADD unit','STORE D']:['READ A','READ B',`ADD at ${q.add}`,'WRITE D'];
+  [55,95,145,185].forEach((y,i)=>{v+=text(5,y+4,labels[i]);});
+  if(step<3){
+   v+=`<path d="M${x(a)} 55 L${x(q.at)} 138" class="story-data"/><path d="M${x(b)} 95 L${x(q.bt)} 152" class="${q.valid?'story-data':'story-wrong'}"/>`;
+   v+=`<line x1="${x(q.add)}" y1="119" x2="${x(q.add)}" y2="164" stroke="#7456a6" stroke-width="2" stroke-dasharray="4 3"/>`;
+   for(const [time,y]of[[a,55],[b,95]])v+=`<circle cx="${x(time)}" cy="${y}" r="5" fill="#116c63"/>`;
+   if(q.valid){v+=`<path d="M${x(q.add)} 154 L${x(q.store)} 185" stroke="#b8c7c3" stroke-width="1.5" stroke-dasharray="4 3" fill="none"/><circle cx="${x(q.store)}" cy="185" r="5" fill="#116c63"/><rect x="${x(q.completion)-4}" y="181" width="8" height="8" fill="#116c63"/>`+text(x(q.completion),213,`D ready: ${q.completion}`,'story-small','middle');}
+   else v+=text(narrow?98:157,189,narrow?'No valid result.':'No valid result from this schedule.','story-small');
+  }else{
+   for(const [t,y]of[[a,55],[b,95],[q.add,145],[q.store,185]]){
+    if(t>0)v+=`<rect x="${x(0)}" y="${y-8}" width="${x(t)-x(0)}" height="16" fill="#edf0f1"/>`;
+    v+=`<circle cx="${x(t)}" cy="${y}" r="5" fill="#116c63"/>`+text(x(t)+10,y-10,`issue ${t}`,'story-small');
+   }
+   v+=text(narrow?98:157,213,narrow?`D ready at ${q.completion}, after the write.`:`Prepared instruction issues; D is available after the write commits at ${q.completion}.`,'story-small');
+  }
+  $('story-timeline').setAttribute('viewBox',narrow?'0 0 360 220':'0 0 800 220');
+  $('story-timeline').innerHTML=v;
+  const programs=$('story-programs');programs.hidden=step!==3;
+  programs.innerHTML=`<table><caption>Explanatory resource programs; not target assembly.</caption><thead><tr><th>Resource</th><th>Planned instruction</th><th>Issue cycle</th></tr></thead><tbody><tr><td>M${c.a}</td><td>READ A</td><td>${a}</td></tr><tr><td>M${c.b}</td><td>READ B</td><td>${b}</td></tr><tr><td>ADD unit</td><td>ADD A, B</td><td>${q.add}</td></tr><tr><td>Output memory</td><td>STORE D</td><td>${q.store}</td></tr></tbody></table>`;
+ }
+ $('story-prev').addEventListener('click',()=>{step=Math.max(0,step-1);render();});
+ $('story-next').addEventListener('click',()=>{step=Math.min(3,step+1);render();});
+ $('story-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-story-step]');if(b){step=Number(b.dataset.storyStep);render();}});
+ let frame;
+ addEventListener('resize',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(render);});
+ render();
 })();
 </script></body></html>

@@ -246,3 +246,8 @@ The abstract five-card overview is replaced by a four-view step-through study in
 The full operand inventory remains collapsed below the study. The existing large execution models, scheduling page and synchronization page are unchanged.
 
 Checked both numerical matrix results, installed-weight reuse, early/late add results, both destination links, all 20 vector lengths, every displayed stage, Back/Next/Reset, keyboard tabs, five viewport widths, SVG label bounds and disclosure deep links. No browser errors or external requests occurred.
+
+
+## Instruction controls versus configured state (2026-12-10)
+
+The step-through examples are replaced by a compact per-block map at `#isa-operands`: instruction-level controls, configurable/retained state, and fixed structure. The text explicitly distinguishes configuration settings from ordinary stored data and leaves undocumented stream/port/mapping details unresolved. No exact binary encoding is inferred. The detailed operand inventory remains expandable below the map. The removed interactive version remains in Git history.

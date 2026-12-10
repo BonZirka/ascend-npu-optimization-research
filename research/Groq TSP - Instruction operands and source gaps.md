@@ -55,3 +55,8 @@ The [main HTML explanation](../output/groq-tsp-overview/index.html#isa-operands)
 The patent's **Vector Processor and Scalable Vectors** section states `SetVL(n)` semantics of `n × 16` valid elements and gating of unused superlanes. It does not establish a complete encoding, the SDK layer inserting the instruction or universal support across products. C2C resource placement is documented, while complete Send/Receive stream and port selector syntax remains unknown.
 
 For each unresolved choice, trace: **who chooses it → which instruction or configuration carries it → where hardware decodes or stores it → when it takes effect**. Do not turn these known examples into an assumed complete operand model.
+
+
+### Presentation of the distinction
+
+The main walkthrough now uses a static per-block map: **instruction / parameters → configurable or retained state → fixed structure**. Configuration instructions are still instructions; for example, SetVL is the operation and active-superlane state is what it changes. Stored weights are retained operand data, rather than a reconfiguration of the physical matrix circuit. Public notation is not promoted to a full bit-field specification, and unknown VXM/SXM/C2C selectors remain unknown.

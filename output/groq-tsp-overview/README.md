@@ -237,3 +237,12 @@ The main operand chapter now explains where instruction context comes from: comp
 ## Short examples for instruction configuration (2026-12-10)
 
 The long ownership table at `#isa-operands` is replaced by five compact examples: select a slice, install weights, meet a stream value at the right time, configure active superlanes, and map a C2C transfer. Each shows the actor and hardware effect. The full operand inventory and source gaps remain in the main HTML under a closed disclosure; direct links to `#isa-operand-coverage` open it automatically. Source boundaries and unresolved selectors are retained.
+
+
+## Worked instruction-configuration examples (2026-12-10)
+
+The abstract five-card overview is replaced by a four-view step-through study in the main HTML: numerical LW/IW staging and weight reuse, choosing between two arriving input pairs, sending the same vector over one of two example physical links, and applying SetVL to a visible 20 × 16 element grid. Controls remain beside the diagram; only one view is shown at a time. Back, Next and Reset expose the intermediate state. Link wiring, matrix size and event ordering are explicitly teaching constructions; no exact port/stream operand encoding or hardware timings are inferred.
+
+The full operand inventory remains collapsed below the study. The existing large execution models, scheduling page and synchronization page are unchanged.
+
+Checked both numerical matrix results, installed-weight reuse, early/late add results, both destination links, all 20 vector lengths, every displayed stage, Back/Next/Reset, keyboard tabs, five viewport widths, SVG label bounds and disclosure deep links. No browser errors or external requests occurred.

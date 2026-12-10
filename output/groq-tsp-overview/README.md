@@ -221,4 +221,9 @@ Checked both ISA tables at desktop and mobile sizes, internal anchors and cross-
 
 The paraphrased main-page table has been replaced with an embedded high-resolution crop of ISCA 2020 Table I (printed p.149 / PDF p.5), including its original caption and attribution. Enlarge uses the existing figure viewer. This preserves the original instruction spelling and notation without implying that the paper lists every operand.
 
-[Operand coverage](architecture-reference.html#isa-operands) and [the research note](../../research/Groq%20TSP%20-%20Instruction%20operands%20and%20source%20gaps.md) distinguish verified operands from missing signatures. The public search checked the ISA patent, a hardware API example archive and the official SDK documentation route; a complete public operand reference was not located. In particular, Send/Receive port and stream argument lists remain unresolved.
+[Operand coverage in the main walkthrough](index.html#isa-operands) and [the research note](../../research/Groq%20TSP%20-%20Instruction%20operands%20and%20source%20gaps.md) distinguish verified operands from missing signatures. The public search checked the ISA patent, a hardware API example archive and the official SDK documentation route; a complete public operand reference was not located. In particular, Send/Receive port and stream argument lists remain unresolved.
+
+
+## Operand discussion in the main walkthrough (2026-12-10)
+
+The complete verified-operand and source-gap discussion now follows the original instruction table on page 1 at `#isa-operands`. It is visible in the reading flow and has a contents entry. The relevant patent and software sources are also included on that page. The old architecture-reference anchor links to the new location. Execution showcases and scheduling/clock pages are unchanged.

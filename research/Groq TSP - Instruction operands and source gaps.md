@@ -2,7 +2,7 @@
 
 Status: partial public-source inventory, investigated 2026-12-10. This is not a complete ISA or assembler manual.
 
-[Original instruction table in the walkthrough](../output/groq-tsp-overview/index.html#core-isas) · [Operand coverage in the architecture reference](../output/groq-tsp-overview/architecture-reference.html#isa-operands)
+[Original instruction table in the walkthrough](../output/groq-tsp-overview/index.html#core-isas) · [Operand coverage in the main walkthrough](../output/groq-tsp-overview/index.html#isa-operands)
 
 ## What the 2020 table establishes
 

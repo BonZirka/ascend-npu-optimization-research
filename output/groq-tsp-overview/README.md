@@ -227,3 +227,8 @@ The paraphrased main-page table has been replaced with an embedded high-resoluti
 ## Operand discussion in the main walkthrough (2026-12-10)
 
 The complete verified-operand and source-gap discussion now follows the original instruction table on page 1 at `#isa-operands`. It is visible in the reading flow and has a contents entry. The relevant patent and software sources are also included on that page. The old architecture-reference anchor links to the new location. Execution showcases and scheduling/clock pages are unchanged.
+
+
+## Who establishes instruction choices? (2026-12-10)
+
+The main operand chapter now explains where instruction context comes from: compiler assignment to a slice's ICU sequence, timed producer/consumer streams, earlier weight installation, patent-described SetVL configuration, and scheduled C2C resources. The original `#isa-operands` link opens this explanation; `#isa-operand-coverage` links directly to the existing inventory. Explicitly omitted table fields are distinguished from actual implicit state, and unresolved ReLU/Send/Receive selectors remain unresolved.

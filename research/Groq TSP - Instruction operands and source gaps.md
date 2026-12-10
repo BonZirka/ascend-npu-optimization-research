@@ -46,3 +46,12 @@ Consequently, signatures such as `Send(stream, port)` and `Receive(port, address
 - [ALCF hardware/SDK overview](https://docs.alcf.anl.gov/ai-testbed/groq/): useful orientation to the compiler, API and tools; not a per-instruction operand reference.
 
 The next decisive source would be the **Groq API Reference Guide** mentioned by the example notebooks, documentation for the Instruction API / Alan assembler, or an authorized SDK installation exposing instruction definitions and generated `.aa` output. None was obtained during this public-source search. SDK Python arguments, assembly syntax and hardware encoding must be recorded separately if such material becomes available.
+
+
+## Who sets the choices not written in the summary?
+
+The [main HTML explanation](../output/groq-tsp-overview/index.html#isa-operands) now distinguishes four carriers of information: instruction fields, resource placement, earlier hardware state and timing. Examples grounded in the sources are a slice's ICU instruction sequence, producer/consumer stream scheduling, LW/IW weight installation, and the ISA patent's SetVL configuration. The 2020 paper's explicit east/west direction is also a counterexample to treating every omitted table argument as implicit.
+
+The patent's **Vector Processor and Scalable Vectors** section states `SetVL(n)` semantics of `n × 16` valid elements and gating of unused superlanes. It does not establish a complete encoding, the SDK layer inserting the instruction or universal support across products. C2C resource placement is documented, while complete Send/Receive stream and port selector syntax remains unknown.
+
+For each unresolved choice, trace: **who chooses it → which instruction or configuration carries it → where hardware decodes or stores it → when it takes effect**. Do not turn these known examples into an assumed complete operand model.

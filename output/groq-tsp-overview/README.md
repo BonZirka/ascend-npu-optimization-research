@@ -6,7 +6,7 @@ The same HTML has two additional reading pages: [How AOT scheduling works](index
 
 | Page | Contents |
 | --- | --- |
-| [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
+| [Main walkthrough](index.html) | Static scheduling, execution units and ISA families, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
 | [Clock synchronization, page 3](index.html#clock-start) | Primary 2020 counter/marker explanation, two successive corrections and bounds; 2024 is an optional secondary comparison. |
 | [Clock reading guide PDF](clock-synchronization-guide.pdf) | Eight-page introductory path with concrete diagrams, assumptions, source limits and references. |
@@ -207,3 +207,11 @@ Validation: checked the 2020-first chapter and source order, closed-by-default s
 +
 +Validated all four diagram text bounds, the expandable contract, desktop/phone layouts at five widths and absence of browser errors. Visually inspected the changed PDF page and mobile layout. The PDF remains eight pages; all existing model scripts and other chapter contents are unchanged.
 +
+
+## Execution units and instruction families (2026-12-10)
+
+The hardware chapter now maps MEM, VXM, MXM, SXM, C2C and common ICU control to their published instruction families. [The detailed ISA reference](architecture-reference.html#isa) explains operand forms, memory address-generation controls and the distinction between resource programs and per-lane execution.
+
+An expandable supplement separates NIM numeric-conversion slices and the patent-described RISC-V CCU management processor from the 2020 paper's ISA summary. Three linked patent descriptions establish the additional roles and source limits; no complete NIM opcode list, specific RISC-V profile or uniform cross-generation configuration is claimed. The three settled execution models and clock page are unchanged; the clock-only PDF is unaffected.
+
+Checked both ISA tables at desktop and mobile sizes, internal anchors and cross-page deep links, automatic opening of the unit supplement, source references, duplicate IDs and browser errors. No external requests occurred while reading the pages. The existing inline scripts and three execution showcases were compared byte-for-byte with the previous version.

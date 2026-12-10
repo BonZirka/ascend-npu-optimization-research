@@ -114,3 +114,18 @@ The [third reading page](../output/groq-tsp-overview/index.html#clock-start) now
 ### Reading priority: the 2020 mechanism first
 
 The [main explanation](../output/groq-tsp-overview/index.html#clock-old) now follows the 2020 synchronization patent through the counters, markers, [first pause](../output/groq-tsp-overview/index.html#clock-2020-first), [successive-correction gap](../output/groq-tsp-overview/index.html#clock-2020-next) and planning constraints. The [2024 design](../output/groq-tsp-overview/index.html#clock-2024) is a short optional comparison after that explanation, with its full examples folded into a separate reference. The 2022 teaching models remain supplementary and are explicitly distinguished from the 2020 embodiment. This is a priority change, not an assertion that the missing 2020 counter semantics are now established.
+
+
+## Execution units and their ISAs
+
+[Read the hardware overview](../output/groq-tsp-overview/index.html#core-isas) or [open the detailed instruction reference](../output/groq-tsp-overview/architecture-reference.html#isa).
+
+The 2020 paper's Table I and Hot Chips 2022 slide 25 organize the custom tensor ISA into MEM, VXM, MXM, SXM and C2C operations, with common ICU control. The overview now lists each family, including memory address-generation controls from the 2022 slide. Functional slices, lanes, SRAM banks and individual ALUs are distinguished rather than all being called CPU cores.
+
+Additional patent descriptions are kept separate:
+
+- [US12248357B1](https://patents.google.com/patent/US12248357B1/en), Figure 1: NIM numeric-conversion slices, possible NIM/MXM combination and CCU boot/reset/setup functions.
+- [WO2022150058A1](https://patents.google.com/patent/WO2022150058A1/en), Figure 1 and §§0064–0068: a concrete NIM matrix-result conversion example.
+- [US20240393825A1](https://patents.google.com/patent/US20240393825A1/en), “CCU RISC-V Processor”: RISC-V management firmware and optional clock feedback; the inspected passage does not specify the base width or extensions.
+
+These sources do not provide an exhaustive ISA manual for every product. No standalone NIM opcode list or per-generation firmware ABI is inferred. The clock controller's FSM and control fields are not presented as another general-purpose core.

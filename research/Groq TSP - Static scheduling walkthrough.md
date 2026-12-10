@@ -120,7 +120,7 @@ The [main explanation](../output/groq-tsp-overview/index.html#clock-old) now fol
 
 [Read the hardware overview](../output/groq-tsp-overview/index.html#core-isas) or [open the detailed instruction reference](../output/groq-tsp-overview/architecture-reference.html#isa).
 
-The 2020 paper's Table I and Hot Chips 2022 slide 25 organize the custom tensor ISA into MEM, VXM, MXM, SXM and C2C operations, with common ICU control. The overview now lists each family, including memory address-generation controls from the 2022 slide. Functional slices, lanes, SRAM banks and individual ALUs are distinguished rather than all being called CPU cores.
+The main HTML reproduces the 2020 paper's original Table I. Configuration-related controls from the 2020 paper, the 2022 slides and the ISA patent are identified separately, with their source limits. Complete operand fields and configuration interfaces remain unresolved.
 
 Additional patent descriptions are kept separate:
 

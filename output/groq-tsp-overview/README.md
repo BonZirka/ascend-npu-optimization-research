@@ -251,3 +251,8 @@ Checked both numerical matrix results, installed-weight reuse, early/late add re
 ## Instruction controls versus configured state (2026-12-10)
 
 The step-through examples are replaced by a compact per-block map at `#isa-operands`: instruction-level controls, configurable/retained state, and fixed structure. The text explicitly distinguishes configuration settings from ordinary stored data and leaves undocumented stream/port/mapping details unresolved. No exact binary encoding is inferred. The detailed operand inventory remains expandable below the map. The removed interactive version remains in Git history.
+
+
+## ISA source cleanup (2026-12-10)
+
+The original 2020 instruction table is retained. The inferred per-block configuration/state/fixed-structure classification is removed. The main page now lists only directly sourced controls, with separate unknowns and document-specific provenance. Hypothetical Send/Receive signatures and duplicated explanatory ISA tables are removed. The operand research note is consolidated into a source inventory; no register layouts, implicit selectors or SDK emission mechanisms are reconstructed. Established execution, scheduling and clock chapters are unchanged.

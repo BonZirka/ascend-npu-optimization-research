@@ -129,3 +129,8 @@ Additional patent descriptions are kept separate:
 - [US20240393825A1](https://patents.google.com/patent/US20240393825A1/en), “CCU RISC-V Processor”: RISC-V management firmware and optional clock feedback; the inspected passage does not specify the base width or extensions.
 
 These sources do not provide an exhaustive ISA manual for every product. No standalone NIM opcode list or per-generation firmware ABI is inferred. The clock controller's FSM and control fields are not presented as another general-purpose core.
+
+
+### Original instruction names and operand coverage
+
+The main HTML now reproduces the original 2020 Table I rather than a paraphrased summary. [[research/Groq TSP - Instruction operands and source gaps]] records verified argument notation, missing instruction signatures, the C2C physical-port description and the limits of the public API examples. Send/Receive are not classified as operandless merely because the table omits their arguments.

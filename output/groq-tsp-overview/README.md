@@ -210,8 +210,15 @@ Validation: checked the 2020-first chapter and source order, closed-by-default s
 
 ## Execution units and instruction families (2026-12-10)
 
-The hardware chapter now maps MEM, VXM, MXM, SXM, C2C and common ICU control to their published instruction families. [The detailed ISA reference](architecture-reference.html#isa) explains operand forms, memory address-generation controls and the distinction between resource programs and per-lane execution.
+The hardware chapter reproduces the original 2020 Table I, covering MEM, VXM, MXM, SXM, C2C and common ICU control, with original names and notation. [The detailed ISA reference](architecture-reference.html#isa) explains operand forms, memory address-generation controls and the distinction between resource programs and per-lane execution.
 
 An expandable supplement separates NIM numeric-conversion slices and the patent-described RISC-V CCU management processor from the 2020 paper's ISA summary. Three linked patent descriptions establish the additional roles and source limits; no complete NIM opcode list, specific RISC-V profile or uniform cross-generation configuration is claimed. The three settled execution models and clock page are unchanged; the clock-only PDF is unaffected.
 
 Checked both ISA tables at desktop and mobile sizes, internal anchors and cross-page deep links, automatic opening of the unit supplement, source references, duplicate IDs and browser errors. No external requests occurred while reading the pages. The existing inline scripts and three execution showcases were compared byte-for-byte with the previous version.
+
+
+## Original instruction table and operand investigation (2026-12-10)
+
+The paraphrased main-page table has been replaced with an embedded high-resolution crop of ISCA 2020 Table I (printed p.149 / PDF p.5), including its original caption and attribution. Enlarge uses the existing figure viewer. This preserves the original instruction spelling and notation without implying that the paper lists every operand.
+
+[Operand coverage](architecture-reference.html#isa-operands) and [the research note](../../research/Groq%20TSP%20-%20Instruction%20operands%20and%20source%20gaps.md) distinguish verified operands from missing signatures. The public search checked the ISA patent, a hardware API example archive and the official SDK documentation route; a complete public operand reference was not located. In particular, Send/Receive port and stream argument lists remain unresolved.

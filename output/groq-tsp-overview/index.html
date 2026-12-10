@@ -333,6 +333,8 @@ body.drift-focus-open{overflow:hidden}
 @media(max-width:580px){#clock-page .drift-toolbar{top:110px;padding:11px 10px}#clock-page .drift-heading h3{font-size:16px}#clock-page .drift-config label:first-child{flex-direction:column;align-items:flex-start;width:100%;gap:4px}#clock-page .drift-config select{width:100%}#clock-page .drift-body{padding:14px 11px}#clock-page .drift-buttons button{padding:6px 8px;font-size:11px}#clock-page .drift-current-event{font-size:14px;padding:10px;min-height:0}#clock-page #drift-waves{min-width:0}#clock-page .drift-chip-cards{grid-template-columns:1fr;gap:12px}#clock-page .drift-chip{padding:13px}#clock-page .drift-counters strong{font-size:23px}#clock-page .drift-model-note{font-size:12px}#clock-page #drift-focus-dialog{width:calc(100vw - 12px);height:calc(100dvh - 12px)}}
 @media print{#clock-page .drift-toolbar{position:static}#clock-page .drift-config,#clock-page .drift-buttons,#clock-page #drift-focus{display:none}#clock-page .drift-chip-cards{grid-template-columns:1fr 1fr}#clock-page .drift-chip{break-inside:avoid}#clock-page #drift-waves{min-width:0}#clock-page .drift-model-note{font-size:8pt}#clock-page .drift-chip>header{display:flex!important}#clock-page .drift-counters strong{font-size:18pt}#clock-page .drift-log{font-size:8pt}}
 
+
+#clock-patents .patent-table-scroll{overflow-x:auto;max-width:100%;margin:20px 0;border:1px solid var(--line);border-radius:8px}#clock-patents table{min-width:620px;width:100%;margin:0;font-size:15px;line-height:1.5}#clock-patents th,#clock-patents td{vertical-align:top;padding:12px}#clock-patents .patent-chapter>summary{line-height:1.5}#clock-patents h4{font-size:19px;line-height:1.45;margin:26px 0 10px}#clock-patents code{overflow-wrap:anywhere}@media print{#clock-patents .patent-table-scroll{overflow:visible}#clock-patents table{min-width:0;font-size:9pt}}
 </style></head><body><header><a href="#overview" class="brand">GROQ TSP <span>Execution, step by step</span></a><div class="head-actions"><button id="menu-button" class="mobile-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button><button id="print-button" type="button">Print / save PDF</button></div></header><div class="walkthrough-pages" role="navigation" aria-label="Reading pages"><a href="#overview" data-page="architecture">1 · Chip</a><a href="#schedule-start" data-page="scheduling">2 · Scheduling</a><a href="#clock-start" data-page="clock">3 · Clock sync</a></div><div class="layout" id="architecture-page" data-reading-page="architecture"><aside id="sidebar"><p class="toc-label">The walkthrough</p><nav aria-label="Document contents"><a href="#overview"><b>00</b><span>Reading path</span></a><a href="#contract"><b>01</b><span>Static scheduling</span></a><a href="#chip"><b>02</b><span>The actual hardware</span></a><a href="#chaining"><b>03b</b><span>Follow the dataflow</span></a><a href="#ticks"><b>03c</b><span>Single-batch execution</span></a><a href="#batches"><b>03d</b><span>Overlapping batches</span></a><a href="#compiler"><b>04</b><span>Compiler responsibilities</span></a><a href="#published"><b>05</b><span>Published example</span></a><a href="#sources"><b>06</b><span>Further reading</span></a></nav><div class="reference-map">Optional depth<a href="architecture-reference.html">Architecture reference →</a><a href="timing-experiment.html">Timing experiment →</a><a href="#clock-start">Clock synchronization →</a><a href="distributed-execution.html">Distributed execution →</a><a href="research-notes.html">Research notes →</a></div></aside><main><section id="overview" class="hero">
 <p class="eyebrow">Single-chip walkthrough · historical TSP architecture</p>
 <h1>Groq TSP,<br>step by step</h1>
@@ -933,7 +935,7 @@ M7:      at 8: STORE sD → D
 
 <div class="layout" id="clock-page" data-reading-page="clock">
 <aside id="clock-sidebar"><p class="toc-label">Page 3 · Between chips</p><nav aria-label="Clock synchronization contents">
-<a href="#clock-start"><b>01</b><span>Who initiates it?</span></a><a href="#clock-simulation"><b>02</b><span>Run drifting clocks</span></a><a href="#clock-example"><b>03</b><span>Follow two chips</span></a><a href="#clock-execution"><b>04</b><span>What executes dynamically?</span></a><a href="#clock-messages"><b>05</b><span>Three different messages</span></a><a href="#clock-details"><b>06</b><span>Details and open questions</span></a>
+<a href="#clock-start"><b>01</b><span>Who initiates it?</span></a><a href="#clock-simulation"><b>02</b><span>Run drifting clocks</span></a><a href="#clock-example"><b>03</b><span>Follow two chips</span></a><a href="#clock-execution"><b>04</b><span>What executes dynamically?</span></a><a href="#clock-messages"><b>05</b><span>Three different messages</span></a><a href="#clock-details"><b>06</b><span>Details and open questions</span></a><a href="#clock-patents"><b>07</b><span>Patents and two corrections</span></a>
 </nav><div class="reference-map">Other reading pages<a href="#overview">Chip architecture →</a><a href="#schedule-start">AOT scheduling →</a><a href="distributed-execution.html">Distributed-system reference →</a></div></aside>
 <main id="clock-main">
 <section class="hero" id="clock-start"><p class="eyebrow">Page 3 · Groq · Clock drift and program alignment</p>
@@ -945,11 +947,12 @@ M7:      at 8: STORE sD → D
 <div><span>Start the computation</span><h3>The parent’s startup program.</h3><p>The parent transmits a startup notification; the child’s polling program joins at a known epoch boundary.</p></div>
 <div><span>Correct running programs</span><h3>Each chip’s instruction sequence.</h3><p>Scheduled <code>RUNTIME_DESKEW</code> instructions vary the pauses; local <code>NOTIFY</code> instructions release parked units.</p></div>
 </div>
-<p class="small">The host/runtime launches prepared programs. The paper does not describe a host call for every counter exchange or runtime correction, nor specify whether deskew placement is automatic or manually programmed. <a href="../../attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf">ISCA 2022, §§3.1–3.3 and §5.1 →</a></p>
+<p class="small">The host/runtime launches prepared programs. The paper does not describe a host call for every counter exchange or runtime correction. The <a href="#patent-evidence">2020 patent describes compiler-generated programs with timing markers</a>, but does not expose a named insertion pass or a complete placement policy. <a href="../../attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf">ISCA 2022, §§3.1–3.3 and §5.1 →</a></p>
 </section>
 
 <section id="clock-simulation"><p class="eyebrow">02 · A simulation with moving clocks</p>
 <h2>Watch skew accumulate, then watch the wait.</h2>
+<p class="reading"><strong>One correction only.</strong> This teaching model does not establish the bookkeeping for repeated deskew. The 2020 patent describes stopping software counters, unlike this model’s continuously advancing SAC. <a href="#clock-patents">Compare the patent evidence and two successive corrections →</a></p>
 <p>Each chip runs its own oscillator. After 24 local cycles, its prepared program parks workers on <code>SYNC</code> and executes <code>RUNTIME_DESKEW 10</code>. The counter difference is measured at that moment.</p>
 <p class="small">Turning correction off compares a fixed <code>NOP 10</code> wait. It is a different teaching program, not an undocumented mode bit on RUNTIME_DESKEW.</p>
 <div id="drift-simulator" class="drift-simulator">
@@ -991,7 +994,7 @@ M7:      at 8: STORE sD → D
 </section>
 
 <section id="clock-execution"><p class="eyebrow">04 · What actually executes</p>
-<h2>A prepared program can contain a dynamic wait.</h2><p><a href="#clock-simulation">Run the clock-skew and wait-countdown simulation →</a></p>
+<h2>A prepared program can contain a dynamic wait.</h2><p class="small">For compiler-generated timing markers and the unresolved counter update between corrections, see the <a href="#patent-evidence">2020 patent evidence</a> and <a href="#patent-second-correction">second-correction trace</a>. The named RUNTIME_DESKEW behavior below comes from the later description.</p><p><a href="#clock-simulation">Run the clock-skew and wait-countdown simulation →</a></p>
 <p><strong>“Runtime” has two meanings here.</strong> Host software launches and manages device programs. Runtime deskew happens while those device programs execute: an instruction’s delay depends on the counters at execution time.</p>
 <div class="clock-runtime-split"><div><h3>Prepared ahead of time</h3><p>The instruction sequence, its correction points and the base operand <code>10</code>.</p></div><div><h3>Determined during execution</h3><p>The current counter difference, the actual deskew delay and how long each worker remains parked.</p></div></div>
 <p>Thus chip A and chip B can execute the same <code>RUNTIME_DESKEW 10</code> instruction and wait for 12 and 9 teaching units respectively. The varying wait comes from the instruction’s counter-dependent behavior.</p>
@@ -1051,7 +1054,219 @@ delay instruction progress for actual_wait
 <details class="clock-detail"><summary>What still needs investigation?</summary><ul><li>The maximum permitted relative frequency error, residual link jitter and allowable interval between runtime corrections.</li><li>How those bounds translate into receive timing, buffering and scheduling margins between corrections.</li><li>Exactly how SAC is rebased or its offset accounted for after a correction, including signed modular differences.</li><li>The patent describes determining the offset at instruction execution; further feedback during the wait and the complete internal mechanism remain unspecified.</li><li>The rules ensuring that a correction point safely quiesces pipelines and in-flight communication, and which instruction stream owns the coordinating role.</li></ul><p>Our event example does not invent answers to these implementation questions. A constant-frequency, zero-jitter teaching run cannot establish the full distributed correctness guarantee.</p></details>
 <details class="clock-detail"><summary>Sources and the exact claims being illustrated</summary><ol><li><a href="../../attachments/papers/Groq-TSP-Multiprocessor-ISCA-2022.pdf">A Software-defined Tensor Streaming Multiprocessor for Large-scale Machine Learning</a>, §3.1: HAC and Figure 7(a); §3.2: initial program alignment and Figure 7(b); §3.3: runtime deskew; §5.1: runtime placement and launch.</li><li><a href="https://doi.org/10.1145/3470496.3527405">Publication record and DOI</a>.</li><li><a href="https://patents.google.com/patent/US12277444B2/en">Groq patent US12277444B2</a>, “Runtime Resynchronization”: execution-time determination of the correction, periodic correction and the distinction from HAC alignment frequency. Patent embodiments are distinguished from a shipping implementation.</li><li><a href="../../attachments/papers/Groq-TSP-Hot-Chips-2022.pdf">Groq Hot Chips 2022 slides</a>, slides 40–42: determinism, ISA support and independent reference clocks.</li></ol><p>All drawings, short epoch values, event timestamps and pause arithmetic are original teaching constructions. No device execution or measurement is claimed.</p></details>
 <div class="clock-footnav"><a href="#schedule-start">← AOT scheduling</a><a href="distributed-execution.html">Distributed-system reference →</a></div>
-</section><footer>Groq · Two-chip synchronization walkthrough · Prepared 9 December 2026</footer>
+</section>
+<section id="clock-patents"><p class="eyebrow">07 · Patent evidence · updated 10 December 2026</p><h2>Two corrections: where the counter bookkeeping matters.</h2>
+<p>Reviewed: 2026-12-10. Status: partial reconstruction from public descriptions, not a verified implementation or hardware trace.</p>
+<p><a href="#clock-patents">Open the illustrated collection</a>. Related: <a href="../../research/Groq%20TSP%20-%20Static%20scheduling%20walkthrough.md">static scheduling walkthrough</a>.</p>
+<p><strong>Documented</strong> means a source explicitly describes the operation. <strong>Assumed</strong> marks our numeric setup or interpretation. <strong>Unknown</strong> marks a missing implementation rule. A patent embodiment is not evidence of deployment in a particular Groq product.</p>
+<p>The two-correction example first shows what happens with counter stopping alone. It then supplies an explicitly hypothetical reload rule. The second trace is an illustration of sufficient bookkeeping, not a claim that the patent implements that rule after every correction.</p>
+
+<p><a href="#patent-first-correction">Start the numerical trace →</a> · <a href="#patent-hypothetical-completion">See the explicitly hypothetical completion →</a></p>
+<details class="clock-detail patent-chapter" id="patent-evidence"><summary>What the 2020 patent establishes</summary><p>Primary source: <a href="https://patents.google.com/patent/US10824188B2/en#description">US10824188B2 - Multichip timing synchronization circuits and methods</a>, published 3 November 2020. <a href="../../attachments/patents/Groq-Multichip-Timing-Synchronization-US10824188B2.pdf">Archived PDF</a>.</p>
+<div class="patent-table-scroll" tabindex="0" role="region" aria-label="Scrollable counter or evidence table"><table>
+<thead>
+<tr>
+<th>Location</th>
+<th>Documented mechanism</th>
+<th>Limit of the evidence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Figures 1 and 3; claims 2-3</td>
+<td>Coordinated compiler-generated programs contain timing markers.</td>
+<td>No insertion pass or placement algorithm is supplied.</td>
+</tr>
+<tr>
+<td>Figure 2; claim 1</td>
+<td>A marker triggers synchronization of the local software counter with its hardware reference.</td>
+<td>This is an abstract operation, not a register-transfer sequence.</td>
+</tr>
+<tr>
+<td>Figure 5</td>
+<td>Software counters stop for a fixed delay on the primary and an adjusted delay on the secondary.</td>
+<td>The final counter update is not enumerated.</td>
+</tr>
+<tr>
+<td>Figure 6, step 606</td>
+<td>Coarse startup/restart synchronization loads the hardware-counter value into the software counter.</td>
+<td>It does not specify this load after every runtime correction.</td>
+</tr>
+</tbody></table></div>
+<p>The marker discussion also names oscillator tolerance, message latency and FIFO capacity as timing constraints. It does not give a complete scheduling policy.</p>
+<p>The decisive correction to our earlier explanation is that this embodiment explicitly stops the software counter. That cannot be silently combined with the continuously advancing SAC in our one-correction, 2022-based teaching model.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-assumptions"><summary>Assumptions for the numerical example</summary><ul>
+<li>Chip A is the primary; chip B is the secondary. Both start with HAC = SAC = 0.</li>
+<li>Both HACs track one ideal reference. Every table row is a simultaneous observation of both chips. Real link jitter and counter-adjustment latency are omitted.</li>
+<li>HAC continues advancing during a pause. SAC is held while the program is paused. Counter values below use unwrapped counts; they are not an assertion about a particular register width.</li>
+<li>Each computation segment contains 100 local cycles. Its end is a prepared timing marker. The primary&#39;s baseline pause is 10 cycles.</li>
+<li>B gains two cycles of progress before the first marker and one additional cycle before the second. Drift is abstracted as extra work-phase ticks. We ignore additional frequency error during the short waits, so the integer arithmetic is exact only in this model.</li>
+<li>There is no hidden counter reload in the first trace. We deliberately omit any unspecified operation that would fulfill the patent&#39;s counter-synchronization postcondition.</li>
+</ul>
+<p>The numeric choices and ideal reference are <strong>assumed</strong>. SAC stopping is <strong>documented</strong> for the 2020 embodiment. Whether stopping alone constitutes the full synchronization operation is <strong>unknown</strong>; the source&#39;s abstract postcondition requires more than our deliberately incomplete trace establishes.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-first-correction"><summary>First correction: counter stopping alone</summary><p>B completes its first 100 work cycles when the reference is 98. At that instant, B has SAC = 100 and HAC = 98. It is two program cycles ahead of A, so its illustrative pause is 10 + 2 = 12. A reaches its marker at reference 100 and pauses for 10. Both pauses end at reference 110.</p>
+<div class="patent-table-scroll" tabindex="0" role="region" aria-label="Scrollable counter or evidence table"><table>
+<thead>
+<tr>
+<th>Reference time / HAC on both chips</th>
+<th>A: SAC</th>
+<th>B: SAC</th>
+<th>Event</th>
+<th>Evidence status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>98</td>
+<td>98</td>
+<td>100</td>
+<td>B reaches its marker and begins a 12-cycle pause.</td>
+<td>Assumed numbers; documented adjusted-pause mechanism.</td>
+</tr>
+<tr>
+<td>100</td>
+<td>100</td>
+<td>100, held</td>
+<td>A reaches its marker and begins its 10-cycle pause.</td>
+<td>Assumed numbers; documented counter stopping.</td>
+</tr>
+<tr>
+<td>110, immediately before any unshown counter update</td>
+<td>100, held</td>
+<td>100, held</td>
+<td>Both waits have ended.</td>
+<td>Derived under the stated assumptions.</td>
+</tr>
+<tr>
+<td>110, after the complete synchronization operation</td>
+<td>Unknown</td>
+<td>Unknown</td>
+<td>Source-required synchronized state, including any additional counter treatment.</td>
+<td>Exact implementation unknown.</td>
+</tr>
+</tbody></table></div>
+<p><strong>What the arithmetic establishes:</strong> both programs can resume together. It does not establish that either SAC now equals HAC. In the freeze-only state, both raw differences are 100 - 110 = -10.</p>
+<p>That common offset comes from the baseline pause itself. Program alignment and equality of the displayed counters are different statements. The patent describes synchronization, but its Figure 5 discussion is not a complete prescription for all subsequent register values.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-second-correction"><summary>Second correction: where the missing rule matters</summary><p>For this diagnostic branch, carry the incomplete freeze-only state forward: both programs resume with SAC = 100 at reference 110. After another 100 work cycles, B reaches SAC = 200 at reference 209; A reaches SAC = 200 at reference 210.</p>
+<div class="patent-table-scroll" tabindex="0" role="region" aria-label="Scrollable counter or evidence table"><table>
+<thead>
+<tr>
+<th>Reference time / HAC on both chips</th>
+<th>A: SAC</th>
+<th>B: SAC</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>209</td>
+<td>199</td>
+<td>200</td>
+<td>B is one program cycle ahead, but its raw SAC - HAC is -9.</td>
+</tr>
+<tr>
+<td>210</td>
+<td>200</td>
+<td>200, held</td>
+<td>A reaches its marker. B would already resume here if it blindly waited 10 + (-9) = 1 cycle.</td>
+</tr>
+<tr>
+<td>220</td>
+<td>200, held</td>
+<td>200, held, if B instead waited 11 cycles</td>
+<td>A&#39;s 10-cycle and B&#39;s required 11-cycle waits end together.</td>
+</tr>
+</tbody></table></div>
+<p>The raw -9 is the old common -10 offset plus one newly gained cycle. The needed correction is +1, not -9. Without an additional rule, plugging the raw value into the wait calculation gives the wrong result.</p>
+<p><strong>Unknown:</strong> how the implementation removes or accounts for that common offset. Counter loading, a maintained reference offset, or a different internal counter interpretation could do it. These are alternatives we can reason about, not mechanisms established for the deployed instruction.</p>
+<p>This branch is not a counterexample to Groq hardware or to the patent&#39;s abstract synchronization claim. It demonstrates that our freeze-only reconstruction omits a necessary part of that claim.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-hypothetical-completion"><summary>One hypothetical completion across both corrections</summary><p>To make a complete teaching algorithm, add this rule: <strong>at every common resume boundary, load each SAC from its current HAC.</strong> This rule is <strong>not documented for each runtime correction</strong>. Figure 6&#39;s coarse-startup load motivates the possibility; it does not prove this repetition.</p>
+<div class="patent-table-scroll" tabindex="0" role="region" aria-label="Scrollable counter or evidence table"><table>
+<thead>
+<tr>
+<th>Reference time / HAC on both chips</th>
+<th>A: SAC</th>
+<th>B: SAC</th>
+<th>Action and status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>98</td>
+<td>98</td>
+<td>100</td>
+<td>B samples +2 and waits 12. Assumed trace.</td>
+</tr>
+<tr>
+<td>100</td>
+<td>100</td>
+<td>100, held</td>
+<td>A waits 10. Assumed trace.</td>
+</tr>
+<tr>
+<td>110, before reload</td>
+<td>100</td>
+<td>100</td>
+<td>Both waits end. Derived.</td>
+</tr>
+<tr>
+<td>110, after reload</td>
+<td>110</td>
+<td>110</td>
+<td>Hypothetical SAC := HAC on both chips.</td>
+</tr>
+<tr>
+<td>209</td>
+<td>209</td>
+<td>210</td>
+<td>B finishes the next 100 work cycles, samples +1 and waits 11. Derived in this completed model.</td>
+</tr>
+<tr>
+<td>210</td>
+<td>210</td>
+<td>210, held</td>
+<td>A finishes its segment and waits 10. Derived.</td>
+</tr>
+<tr>
+<td>220, before reload</td>
+<td>210</td>
+<td>210</td>
+<td>Both waits end. Derived.</td>
+</tr>
+<tr>
+<td>220, after reload</td>
+<td>220</td>
+<td>220</td>
+<td>Hypothetical SAC := HAC on both chips.</td>
+</tr>
+</tbody></table></div>
+<p>The previous two-cycle correction is not reapplied: the assumed first reload replaces the old counter origin. Only the newly accumulated one-cycle error remains at the second checkpoint. Reloading the counter does not change the program counter or skip work; the next marker is after another 100 work cycles, not necessarily at the same absolute SAC value as in the freeze-only branch.</p>
+<p><strong>Boundary:</strong> this is a mathematically coherent completion of a simplified model. It is not an extracted Groq algorithm, and does not model link jitter, drift during the pause, pipeline draining, modular ambiguity or the circuitry that performs a reload.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-later-descriptions"><summary>How the later patent descriptions relate</summary><h4>US12277444B2: the named runtime-deskew instruction</h4>
+<p><a href="https://patents.google.com/patent/US12277444B2/en">Software-defined tensor streaming multiprocessor for large-scale machine learning</a>, published 15 April 2025; priority 24 November 2021. Read <strong>Runtime Deskew for Resynchronization</strong>.</p>
+<p>This description parallels ISCA 2022: SAC freely counts local cycles without upstream HAC updates; RUNTIME_DESKEW adjusts its base delay using a difference determined at execution. Other units are parked and later notified. Periodic correction is described. The passage does not supply a per-correction SAC load or accumulated-correction register. The 2020 stopped-counter embodiment and our hypothetical reload cannot be imported into this instruction as established semantics.</p>
+<h4>WO2026080715A1: compiled timing markers and partition synchronization</h4>
+<p><a href="https://patents.google.com/patent/WO2026080715A1/en">Propagated synchronization</a>, published 16 April 2026. Read paragraphs <strong>0131-0139</strong> for counters and markers.</p>
+<p>The text explicitly connects software-counter synchronization with compiler-determined instructions and compiled timing markers. It also describes independently executing partitions with synchronized handoffs. It does not identify the precise older deskew-insertion pass or resolve the register-level update after each named runtime-deskew instruction. This is a separate patent description, not proof of a particular shipped generation.</p>
+<h4>US20240393825A1: flit-rate feedback and clock-period adjustment</h4>
+<p><a href="https://patents.google.com/patent/US20240393825A1/en">Chip-to-Chip Flit Rate Synchronization</a>, published 28 November 2024; priority 22 May 2023. Read <strong>Rate Initialization Using Global Notify</strong>, <strong>Modulus Counter</strong>, <strong>Clock Controller Uses Rate Difference Information</strong>, and <strong>Measurement Table SRAM</strong>.</p>
+<p>Compiler-programmed FRS instructions and compiler-calculated tables define measurements; runtime software can load the tables. Global Notify initializes actual/expected traffic counters. Feedback compares expected with received flits and adjusts clock periods. The actual-flit counter reset is explicit. This is a different control mechanism, not evidence of how successive SAC/HAC stall corrections are rebased. Its more detailed responsibilities make it a useful separate study.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-open-questions"><summary>What remains open</summary><ol>
+<li>Which compiler component or program generator chooses the markers, their spacing and the baseline pauses?</li>
+<li>What exactly is SAC counting during the named RUNTIME_DESKEW instruction: raw cycles, gated program time, or a value with an internal offset?</li>
+<li>What state changes at each correction&#39;s end? When is the primary&#39;s own HAC/SAC relationship restored or accounted for?</li>
+<li>How are counter wraparound, maximum correctable error and insufficient baseline delay handled?</li>
+<li>How are local pipelines and in-flight C2C traffic made safe before a pause?</li>
+</ol>
+<p>These are open questions, not completed research results. A full ISA specification, implementation source, or an instruction-accurate trace showing counters before and after consecutive corrections would be needed to close the central bookkeeping gap.</p>
+</details>
+<details class="clock-detail patent-chapter" id="patent-implementation"><summary>Implementation search and the existing simulator</summary><p>The public <a href="https://github.com/groq/groqflow/blob/main/groqflow/justgroqit/compile.py">GroqFlow compilation wrapper</a> invokes a separate groq-compiler. Its <a href="https://github.com/groq/groqflow/blob/main/groqflow/justgroqit/assemble_multichip.py">multichip assembly wrapper</a> delegates to groq.api. Neither inspected file exposes insertion or counter semantics. The <a href="https://github.com/CaffAinatedCircuit/GROQ_LPU_Clone">educational GROQ_LPU_Clone</a> identifies itself as an independent learning design; it is not vendor implementation evidence.</p>
+<p>The <a href="#clock-simulation">existing live-clock simulation</a> remains a one-correction model with an idealized HAC service and continuously advancing local SAC. It must not be read as the 2020 stopped-counter embodiment or as validation of repeated synchronization. This revision adds evidence boundaries and a counter trace without replacing its algorithm with the hypothetical reload.</p>
+</details>
+</section>
+<footer>Groq · Two-chip synchronization walkthrough · Prepared 9 December 2026</footer>
 </main></div>
 <a class="back-top" href="#overview">Back to start ↑</a><dialog id="batch-focus-dialog" aria-labelledby="batch-study-title"></dialog><dialog id="tick-focus-dialog" aria-labelledby="tick-study-title"></dialog><dialog id="chain-focus-dialog" aria-labelledby="chain-study-title"></dialog><dialog id="figure-dialog" aria-labelledby="dialog-title"><div class="dialog-tools"><span id="dialog-title">Figure</span><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="close-dialog" type="button">Close</button></div><div id="zoom-view" class="zoom-view"></div></dialog><script>(() => {
  const pages=[...document.querySelectorAll('.layout[data-reading-page]')];

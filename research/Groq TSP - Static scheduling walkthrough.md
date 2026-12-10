@@ -97,3 +97,10 @@ The added source is [Groq patent US12277444B2](https://patents.google.com/patent
 [Run independent clocks](../output/groq-tsp-overview/index.html#clock-simulation). Oscillator edges produce the local counter difference; the prepared deskew instruction samples it and stalls issue through a modeled countdown while counters continue ticking. Controls support manual edges, milestones, playback, rewind and a fixed-wait comparison.
 
 This is an original local-countdown teaching model with an idealized reference service and exaggerated clock-rate differences. Residual release skew remains visible; no SAC reset/rebase or full Groq control microarchitecture is invented. The simulation covers one correction only.
+
+
+### Synchronization patent evidence and two corrections
+
+[Read the reference note](Groq%20TSP%20-%20Synchronization%20patents.md) or [open it on page 3](../output/groq-tsp-overview/index.html#clock-patents). The reference maps US10824188B2, US12277444B2, WO2026080715A1 and US20240393825A1 to their relevant passages and limits. The 2020 PDF is archived in `attachments/patents`.
+
+The worked trace separates documented software-counter stopping, assumed counter values and unknown repeated-correction bookkeeping. A separate hypothetical SAC reload makes two corrections numerically coherent, without claiming that the deployed instruction performs that load. The live-clock simulation remains one-shot; its free-running SAC must not be substituted for the 2020 embodiment.

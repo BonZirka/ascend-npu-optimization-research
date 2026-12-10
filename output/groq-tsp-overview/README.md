@@ -9,6 +9,7 @@ The same HTML has two additional reading pages: [How AOT scheduling works](index
 | [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
 | [Clock synchronization, page 3](index.html#clock-start) | Who initiates reference alignment, program startup and runtime drift correction, with a two-chip protocol-event walkthrough. |
+| [Synchronization patent reference](index.html#clock-patents) | Four patent descriptions; two successive corrections; documented, assumed and unknown counter behavior. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
 | [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
 | [Distributed execution and runtime](distributed-execution.html) | Scheduled networking, partitioning, clock alignment, recovery and the runtime/service boundary. |
@@ -165,3 +166,12 @@ node output/groq-tsp-overview/check-clock-drift.cjs
 ```
 
 Verified 36 oscillator traces and 2,388 snapshots against independent timing/countdown equations, monotone raw counters, latched correction, worker stalls and release times. Browser checks cover edge stepping/rewind, each checkpoint, own-clock countdown behavior, all rate presets, fixed-wait comparison, run/pause, focus/Escape state, six viewport widths, wave labels, existing page behavior, links, static snapshots, printing, and no script errors or external requests.
+
+
+## 2026-12-10 - Synchronization patent evidence
+
+Added the [patent research note](../../research/Groq%20TSP%20-%20Synchronization%20patents.md) and a matching expandable reference on [page 3](index.html#clock-patents). The source map includes US10824188B2 (2020), US12277444B2 (2025 publication, 2021 priority), WO2026080715A1 (2026) and US20240393825A1 (2024). The 2020 source PDF is archived in `attachments/patents/Groq-Multichip-Timing-Synchronization-US10824188B2.pdf`; the public download is https://patentimages.storage.googleapis.com/43/d0/9e/948bca4c67c0e4/US10824188.pdf. Its Figures 5 and 6 were visually inspected, including the distinction between adjusted counter stopping and the explicit coarse-startup counter load. Other patent entries cite inspected passages online and do not claim complete product or source-code review.
+
+The numeric example uses an ideal reference, two work segments and no additional drift during waits. It first exposes the incomplete freeze-only state, then shows a clearly hypothetical per-correction SAC reload. Exact insertion policy and deployed repeated-correction semantics remain unresolved. Added links from the distributed and research references and a warning at the one-correction simulator; no simulator algorithm was changed.
+
+Validation: checked the numerical release boundaries (110 and 220), the deliberately incorrect second release (210), unique HTML IDs and every local link/fragment in the three changed HTML files. All existing inline scripts are byte-for-byte unchanged. Browser checks covered direct chapter links and automatic expansion, eight evidence chapters, desktop and phone layouts at 1440/1024/768/390/320px, the existing drift milestone control, supporting-reference navigation and no page errors. Inspected desktop and phone screenshots of the new counter tables. No hardware execution or verification of an actual repeated-deskew implementation is claimed.

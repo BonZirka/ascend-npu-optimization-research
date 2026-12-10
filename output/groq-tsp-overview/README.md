@@ -232,3 +232,8 @@ The complete verified-operand and source-gap discussion now follows the original
 ## Who establishes instruction choices? (2026-12-10)
 
 The main operand chapter now explains where instruction context comes from: compiler assignment to a slice's ICU sequence, timed producer/consumer streams, earlier weight installation, patent-described SetVL configuration, and scheduled C2C resources. The original `#isa-operands` link opens this explanation; `#isa-operand-coverage` links directly to the existing inventory. Explicitly omitted table fields are distinguished from actual implicit state, and unresolved ReLU/Send/Receive selectors remain unresolved.
+
+
+## Short examples for instruction configuration (2026-12-10)
+
+The long ownership table at `#isa-operands` is replaced by five compact examples: select a slice, install weights, meet a stream value at the right time, configure active superlanes, and map a C2C transfer. Each shows the actor and hardware effect. The full operand inventory and source gaps remain in the main HTML under a closed disclosure; direct links to `#isa-operand-coverage` open it automatically. Source boundaries and unresolved selectors are retained.

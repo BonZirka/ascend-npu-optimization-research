@@ -16,8 +16,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.evaluate(async () => {
       await document.fonts.ready;
       document.querySelector('#clock-older-details').open = false;
+      document.querySelector('#clock-newer-details').open = false;
       document.body.classList.add('clock-guide-print');
-      document.title = 'Groq clock synchronization - Assumptions, deskew and flit-rate feedback';
+      document.title = 'Groq synchronization - The 2020 mechanism with an optional 2024 comparison';
     });
     await page.emulateMedia({media: 'print'});
     await page.pdf({

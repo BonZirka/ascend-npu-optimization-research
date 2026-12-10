@@ -8,7 +8,7 @@ The same HTML has two additional reading pages: [How AOT scheduling works](index
 | --- | --- |
 | [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
-| [Clock synchronization, page 3](index.html#clock-start) | Beginner timing contract, bounds/calibration, older pauses and newer flit-rate clock control; detailed models remain expandable. |
+| [Clock synchronization, page 3](index.html#clock-start) | Primary 2020 counter/marker explanation, two successive corrections and bounds; 2024 is an optional secondary comparison. |
 | [Clock reading guide PDF](clock-synchronization-guide.pdf) | Eight-page introductory path with concrete diagrams, assumptions, source limits and references. |
 | [Synchronization patent reference](index.html#clock-patents) | Four patent descriptions; two successive corrections; documented, assumed and unknown counter behavior. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
@@ -191,3 +191,11 @@ Existing protocol events, instruction view, message distinctions and one-correct
 +
 +To reproduce the PDF, run `node export-clock-guide.cjs` from this directory with Playwright installed. Alternatively, set `PLAYWRIGHT_MODULE` to an existing Playwright package and, if needed, `PLAYWRIGHT_BROWSERS_PATH` to its browser cache. An optional first argument selects the output PDF path. The helper selects reading page 3 and uses the guide print class to omit detailed interactive appendices; it does not change the source HTML.
 +
+
+## 2026-12-10 - Prioritize the 2020 explanation
+
+The default clock chapter now follows the 2020 synchronization patent as its primary source: assumptions; HAC and SAC; prepared markers; the first adjusted pause; the second-correction bookkeeping gap; and timing-bound/planning questions. The new worked sections expose the freeze-only intermediate values and preserve the unknown full counter update. A possible reload is explicitly hypothetical and is not promoted to an established runtime step.
+
+The 2024 design is now a brief optional comparison after the full primary explanation. Its detailed flit-count example, clock-period illustration and comparison table are inside a separate closed reference. They retain their existing direct links. The 2022 models are separately labelled supplementary, because their free-running SAC description must not replace the 2020 counter-stopping embodiment. Early assumptions and planning tables no longer borrow the 2024 permissions mechanism. Source ordering and the PDF export reflect the same priority.
+
+Validation: checked the 2020-first chapter and source order, closed-by-default supplementary sections, no 2024 permissions in the primary planning table, five viewport widths, preserved direct links into both supplementary sections, and the existing drift milestone control. All model/UI scripts remain unchanged. Rendered and inspected the eight-page PDF: pages 1–6 are the primary explanation, page 7 is the optional 2024 comparison, and page 8 contains sources. The counter examples retain their documented/assumed/unknown distinctions.

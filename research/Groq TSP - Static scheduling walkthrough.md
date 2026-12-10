@@ -109,3 +109,8 @@ The worked trace separates documented software-counter stopping, assumed counter
 ### Begin synchronization with its assumptions
 
 The [third reading page](../output/groq-tsp-overview/index.html#clock-start) now begins with a concrete producer/consumer deadline, frequency/offset/drift definitions and the timing contract. [Bounds and calibration](../output/groq-tsp-overview/index.html#clock-plan) separate hardware guarantees, a derived skew budget and startup measurements, while retaining the unknown actual Groq limits. The [flit-count example](../output/groq-tsp-overview/index.html#clock-flit) and [core-clock adjustment](../output/groq-tsp-overview/index.html#clock-adjust) explain the 2024 mechanism without filling gaps in the older deskew implementation. A [PDF of this introductory path](../output/groq-tsp-overview/clock-synchronization-guide.pdf) is available. Detailed older models remain expandable and their URLs are preserved.
+
+
+### Reading priority: the 2020 mechanism first
+
+The [main explanation](../output/groq-tsp-overview/index.html#clock-old) now follows the 2020 synchronization patent through the counters, markers, [first pause](../output/groq-tsp-overview/index.html#clock-2020-first), [successive-correction gap](../output/groq-tsp-overview/index.html#clock-2020-next) and planning constraints. The [2024 design](../output/groq-tsp-overview/index.html#clock-2024) is a short optional comparison after that explanation, with its full examples folded into a separate reference. The 2022 teaching models remain supplementary and are explicitly distinguished from the 2020 embodiment. This is a priority change, not an assertion that the missing 2020 counter semantics are now established.

@@ -199,3 +199,11 @@ The default clock chapter now follows the 2020 synchronization patent as its pri
 The 2024 design is now a brief optional comparison after the full primary explanation. Its detailed flit-count example, clock-period illustration and comparison table are inside a separate closed reference. They retain their existing direct links. The 2022 models are separately labelled supplementary, because their free-running SAC description must not replace the 2020 counter-stopping embodiment. Early assumptions and planning tables no longer borrow the 2024 permissions mechanism. Source ordering and the PDF export reflect the same priority.
 
 Validation: checked the 2020-first chapter and source order, closed-by-default supplementary sections, no 2024 permissions in the primary planning table, five viewport widths, preserved direct links into both supplementary sections, and the existing drift milestone control. All model/UI scripts remain unchanged. Rendered and inspected the eight-page PDF: pages 1–6 are the primary explanation, page 7 is the optional 2024 comparison, and page 8 contains sources. The counter examples retain their documented/assumed/unknown distinctions.
+
++
++## 2026-12-10 - Illustrate observable state and required guarantees
++
++Replaced the default six prose cards in “What must be predictable?” with four concrete visual examples: matched 100-work-cycle markers; reference 98 / local 100 and the observed +2 offset; the 100/120/125 ns arrival deadline; and 10-/12-cycle pauses ending at reference 110. All numbers remain teaching assumptions. Badges distinguish described mechanisms, the undisclosed drift bound and an assumed timing margin. A current observation is explicitly separated from a future-error guarantee, and the unresolved counter update stays unresolved. The full six-condition contract and evidence remain in a closed reference.
++
++Validated all four diagram text bounds, the expandable contract, desktop/phone layouts at five widths and absence of browser errors. Visually inspected the changed PDF page and mobile layout. The PDF remains eight pages; all existing model scripts and other chapter contents are unchanged.
++

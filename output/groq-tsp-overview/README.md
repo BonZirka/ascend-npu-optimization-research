@@ -2,15 +2,15 @@
 
 Open [index.html](index.html) for the focused single-chip walkthrough. It introduces the actual hardware, preserves the three settled showcases, summarizes compiler responsibilities and offers a short published BERT example. The source floorplan and BERT figure are initially collapsed.
 
-The same HTML has two additional reading pages: [How AOT scheduling works](index.html#schedule-start) and [Between-chip synchronization](index.html#clock-start). Use the three page links under the header to switch between architecture, scheduling and clock synchronization. Chapter links, browser Back/Forward and direct links preserve the selected page; printing includes only the active page. With JavaScript disabled, both pages appear in sequence and the new experiments retain their initial diagrams and tables.
+The same HTML has two additional reading pages: [How AOT scheduling works](index.html#schedule-start) and [Between-chip synchronization](index.html#clock-start). Use the three page links under the header to switch between architecture, scheduling and clock synchronization. Chapter links, browser Back/Forward and direct links preserve the selected page; printing includes only the active page. With JavaScript disabled, all three pages appear in sequence and the execution/scheduling experiments retain their initial diagrams and tables.
 
 | Page | Contents |
 | --- | --- |
 | [Main walkthrough](index.html) | Static scheduling, execution units and ISA families, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
-| [Clock synchronization, page 3](index.html#clock-start) | Primary 2020 counter/marker explanation, two successive corrections and bounds; 2024 is an optional secondary comparison. |
-| [Clock reading guide PDF](clock-synchronization-guide.pdf) | Eight-page introductory path with concrete diagrams, assumptions, source limits and references. |
-| [Synchronization patent reference](index.html#clock-patents) | Four patent descriptions; two successive corrections; documented, assumed and unknown counter behavior. |
+| [Clock synchronization, page 3](index.html#clock-start) | Source-only walkthrough of US10824188B2 (2020), following its nine original figures: counters, markers, adjusted pauses, coarse/fine alignment and reference hierarchy. |
+| [Clock reading guide PDF](clock-synchronization-guide.pdf) | Ten-page printable version of the current 2020-patent walkthrough, with original figures and explicit evidence gaps. |
+| [Archived clock notes and models](clock-synchronization-archive.html) | Superseded mixed-source explanation; later patent comparisons, constructed simulations and hypothetical repeated-correction bookkeeping. These do not complete the 2020 algorithm. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
 | [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
 | [Distributed execution and runtime](distributed-execution.html) | Scheduled networking, partitioning, clock alignment, recovery and the runtime/service boundary. |
@@ -18,7 +18,19 @@ The same HTML has two additional reading pages: [How AOT scheduling works](index
 
 Each HTML page embeds its own styles, scripts and figures, with no external font, image CDN or JavaScript dependency. Keep this directory together to preserve the supporting-page links. The main examples remain readable as a standalone file; archived-PDF links require the vault, and external publication links require a connection.
 
-The collection uses the historical 2020 single-chip TSP, 2022 distributed system and 2022 BERT mapping. Constructed schedules and capacity examples remain labelled. No Groq hardware execution or new benchmark is claimed. The earlier iteration notes below record how the collection developed.
+The collection uses the historical 2020 single-chip TSP, 2022 distributed system and 2022 BERT mapping. Constructed schedules and capacity examples remain labelled. No Groq hardware execution or new benchmark is claimed. The earlier iteration notes below record how the collection developed; descriptions of earlier clock layouts and simulations are historical, not the current reading path.
+
+## Clock page rebuilt from the 2020 patent (2026-12-10)
+
+Page 3 and its PDF now follow **US10824188B2, Figures 1–9**, in source order. All nine drawings are embedded from the archived patent PDF; Figure 8 is rotated for reading. Captions identify the source figure and PDF page. [Crop provenance](clock-2020-figure-provenance.json) records the rendering scale, crop rectangles and rotation.
+
+The explanation distinguishes hardware-counter alignment, marker-triggered software-counter pauses, coarse startup/restart alignment and fine program synchronization. Figure 5 stops a software counter for an adjusted delay; Figure 7 stops a program until its software counter reaches zero. The shared-external-crystal possibility is explicit. Unspecified repeated-correction counter transitions, compiler placement policy, actual timing bounds, board wiring and instruction formats remain open.
+
+The earlier mixed-source notes and both numerical models were moved to [a separate archive](clock-synchronization-archive.html), with a prominent superseded-content warning. Incoming links to old clock anchors redirect there. The two model-check scripts now read that archive; their model algorithms are unchanged. The chip and scheduling pages and their models are preserved.
+
+Verified all nine source images and figure zoom, three-page routing, 390/320px layouts, local links and legacy redirects, no browser errors or network requests while reading, and all existing clock/scheduling model checks. The chip and scheduling markup and model scripts are unchanged. The ten-page PDF was rendered and visually inspected.
+
+Rebuild the current PDF with `node export-clock-guide.cjs` (requires Playwright, or set `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_BROWSERS_PATH` for an existing installation). It prints the current clock page, waits for embedded images to decode, and excludes the archive.
 
 ## Source archive and provenance
 

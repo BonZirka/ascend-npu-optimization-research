@@ -1,4 +1,4 @@
-// Export the introductory reading path; interactive models stay in the HTML.
+// Export the source-only US10824188B2 reading path (Figures 1–9).
 // Install Playwright or set PLAYWRIGHT_MODULE to an existing package location.
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
@@ -15,10 +15,8 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.waitForFunction(() => !document.querySelector('#clock-page').hidden);
     await page.evaluate(async () => {
       await document.fonts.ready;
-      document.querySelector('#clock-older-details').open = false;
-      document.querySelector('#clock-newer-details').open = false;
-      document.body.classList.add('clock-guide-print');
-      document.title = 'Groq synchronization - The 2020 mechanism with an optional 2024 comparison';
+      await Promise.all([...document.querySelectorAll('#clock-page img')].map(image => image.decode()));
+      document.title = 'Groq synchronization - US10824188B2, Figures 1–9';
     });
     await page.emulateMedia({media: 'print'});
     await page.pdf({

@@ -1,0 +1,116 @@
+{
+  "source": "US10824188B2",
+  "source_pdf": "../../attachments/patents/Groq-Multichip-Timing-Synchronization-US10824188B2.pdf",
+  "notes": "Source drawings cropped without changing their labels. Figure 8 rotated for reading. Crop coordinates refer to the 3000-pixel rendering before rotation.",
+  "figures": [
+    {
+      "figure": 1,
+      "pdf_page": 2,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        320,
+        370,
+        1660,
+        980
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 2,
+      "pdf_page": 2,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        480,
+        1780,
+        1320,
+        750
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 3,
+      "pdf_page": 3,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        490,
+        400,
+        1310,
+        760
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 4,
+      "pdf_page": 3,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        520,
+        1560,
+        1250,
+        620
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 5,
+      "pdf_page": 4,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        370,
+        900,
+        1640,
+        1160
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 6,
+      "pdf_page": 5,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        540,
+        350,
+        1200,
+        1160
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 7,
+      "pdf_page": 5,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        560,
+        1870,
+        1220,
+        680
+      ],
+      "rotation_clockwise_deg": 0
+    },
+    {
+      "figure": 8,
+      "pdf_page": 6,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        280,
+        350,
+        1600,
+        2470
+      ],
+      "rotation_clockwise_deg": 90
+    },
+    {
+      "figure": 9,
+      "pdf_page": 7,
+      "render_long_side_px": 3000,
+      "crop_px": [
+        390,
+        800,
+        1580,
+        1160
+      ],
+      "rotation_clockwise_deg": 0
+    }
+  ],
+  "source_url": "https://patents.google.com/patent/US10824188B2/en"
+}

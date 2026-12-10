@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Run: node output/groq-tsp-overview/check-clock-sync.cjs */
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'clock-synchronization-archive.html'),'utf8');
 const source=html.match(/globalThis\.GroqClockTeaching=\(\(\)=>\{[\s\S]*?\n\}\)\(\);/);
 assert(source,'Embedded synchronization teaching model is missing.');
 const ctx=vm.createContext({});vm.runInContext(source[0],ctx);const M=ctx.GroqClockTeaching;

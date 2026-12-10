@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/* Tests the actual oscillator/deskew model embedded in index.html. */
+/* Tests the actual oscillator/deskew model embedded in the archived clock reference. */
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'clock-synchronization-archive.html'),'utf8');
 const src=html.match(/globalThis\.GroqDriftSimulation=\(\(\)=>\{[\s\S]*?\n\}\)\(\);/);assert(src,'Embedded clock-drift model missing.');
 const ctx=vm.createContext({});vm.runInContext(src[0],ctx);const M=ctx.GroqDriftSimulation;
 let traces=0,snapshots=0;

@@ -104,3 +104,8 @@ This is an original local-countdown teaching model with an idealized reference s
 [Read the reference note](Groq%20TSP%20-%20Synchronization%20patents.md) or [open it on page 3](../output/groq-tsp-overview/index.html#clock-patents). The reference maps US10824188B2, US12277444B2, WO2026080715A1 and US20240393825A1 to their relevant passages and limits. The 2020 PDF is archived in `attachments/patents`.
 
 The worked trace separates documented software-counter stopping, assumed counter values and unknown repeated-correction bookkeeping. A separate hypothetical SAC reload makes two corrections numerically coherent, without claiming that the deployed instruction performs that load. The live-clock simulation remains one-shot; its free-running SAC must not be substituted for the 2020 embodiment.
+
+
+### Begin synchronization with its assumptions
+
+The [third reading page](../output/groq-tsp-overview/index.html#clock-start) now begins with a concrete producer/consumer deadline, frequency/offset/drift definitions and the timing contract. [Bounds and calibration](../output/groq-tsp-overview/index.html#clock-plan) separate hardware guarantees, a derived skew budget and startup measurements, while retaining the unknown actual Groq limits. The [flit-count example](../output/groq-tsp-overview/index.html#clock-flit) and [core-clock adjustment](../output/groq-tsp-overview/index.html#clock-adjust) explain the 2024 mechanism without filling gaps in the older deskew implementation. A [PDF of this introductory path](../output/groq-tsp-overview/clock-synchronization-guide.pdf) is available. Detailed older models remain expandable and their URLs are preserved.

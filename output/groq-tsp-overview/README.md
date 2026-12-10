@@ -8,7 +8,8 @@ The same HTML has two additional reading pages: [How AOT scheduling works](index
 | --- | --- |
 | [Main walkthrough](index.html) | Static scheduling, hardware, dataflow chaining, single-batch clock model, overlapping batches and compact references. |
 | [AOT scheduling walkthrough, page 2](index.html#schedule-start) | Timing constraints, validation, placement-first scheduling, clusters, repeated-operation conflicts, integer modeling, exhaustive teaching search and code generation. |
-| [Clock synchronization, page 3](index.html#clock-start) | Who initiates reference alignment, program startup and runtime drift correction, with a two-chip protocol-event walkthrough. |
+| [Clock synchronization, page 3](index.html#clock-start) | Beginner timing contract, bounds/calibration, older pauses and newer flit-rate clock control; detailed models remain expandable. |
+| [Clock reading guide PDF](clock-synchronization-guide.pdf) | Eight-page introductory path with concrete diagrams, assumptions, source limits and references. |
 | [Synchronization patent reference](index.html#clock-patents) | Four patent descriptions; two successive corrections; documented, assumed and unknown counter behavior. |
 | [Architecture reference](architecture-reference.html) | Published hardware counts and figures; detailed stream/timing, memory and matrix explanations; BERT case study; software stack; glossary and source provenance. |
 | [Timing experiment](timing-experiment.html#worked) | The original operand-arrival slider, including valid and invalid schedules. |
@@ -175,3 +176,18 @@ Added the [patent research note](../../research/Groq%20TSP%20-%20Synchronization
 The numeric example uses an ideal reference, two work segments and no additional drift during waits. It first exposes the incomplete freeze-only state, then shows a clearly hypothetical per-correction SAC reload. Exact insertion policy and deployed repeated-correction semantics remain unresolved. Added links from the distributed and research references and a warning at the one-correction simulator; no simulator algorithm was changed.
 
 Validation: checked the numerical release boundaries (110 and 220), the deliberately incorrect second release (210), unique HTML IDs and every local link/fragment in the three changed HTML files. All existing inline scripts are byte-for-byte unchanged. Browser checks covered direct chapter links and automatic expansion, eight evidence chapters, desktop and phone layouts at 1440/1024/768/390/320px, the existing drift milestone control, supporting-reference navigation and no page errors. Inspected desktop and phone screenshots of the new counter tables. No hardware execution or verification of an actual repeated-deskew implementation is claimed.
+
+
+## 2026-12-10 - Begin the clock chapter with the timing contract
+
+Rebuilt the third reading page's default path for readers unfamiliar with inter-chip synchronization. The sequence is now: a concrete vector-arrival deadline; definitions of frequency/offset/drift; six required assumptions; hardware limits versus calibration and derived budgets; older program pauses; a cumulative flit-count example; selected core-clock period adjustment; and a comparison with explicit source boundaries. The generic 100 ppm/one-cycle budget, patent 50 ppm example, measured link latency and simulator's 24 work cycles are distinguished.
+
+The two new source-linked diagrams are original teaching illustrations: a 100 ns send / 120 ns arrival / 125 ns read deadline, and a 36q/37q clock period using the patent's 18 GHz example (q about 27.78 ps). The chosen times, nominal period and flit-count observations are not hardware measurements. The count observations do not demonstrate convergence or establish the LUT's gain; they explain error direction and why cumulative traffic counters need not be reset after every adjustment. Clock-period synthesis shapes the generated core clock; no per-correction board oscillator retuning is claimed. Beacon alternatives are kept separate.
+
+Existing protocol events, instruction view, message distinctions and one-correction simulator are preserved inside an expandable older-mechanism reference. Their direct links still work and reveal that reference automatically. The one-correction model now explicitly labels 24 as an arbitrary work length. All existing model and UI scripts remain unchanged. The previous two-correction patent appendix and its unknown/reload distinction remain intact. The introductory reading path also has a PDF export; interactive models and the detailed patent appendix remain in the HTML.
+
++
++Validation: checked the ordered introductory chapters, source and assumption labels, both diagram text bounds, layouts at 1440/1024/768/390/320px, legacy direct-link expansion, the existing drift milestone and focus controls, startup protocol controls and other reading-page routing. No browser errors were observed. The existing oscillator check still passes 36 traces / 2,388 snapshots. All six existing inline scripts are unchanged. Verified q = 1/(2 × 18 GHz), 36q = 1 ns and 37q ≈ 1.028 ns. Rendered and visually inspected the final eight-page PDF, including the revised flit example and separate reference page; it contains the introductory path rather than interactive appendices.
++
++To reproduce the PDF, run `node export-clock-guide.cjs` from this directory with Playwright installed. Alternatively, set `PLAYWRIGHT_MODULE` to an existing Playwright package and, if needed, `PLAYWRIGHT_BROWSERS_PATH` to its browser cache. An optional first argument selects the output PDF path. The helper selects reading page 3 and uses the guide print class to omit detailed interactive appendices; it does not change the source HTML.
++

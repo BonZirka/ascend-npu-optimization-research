@@ -90,3 +90,10 @@ Source: ISCA 2022 §§3.1–3.3 and Figure 7, cross-checked against Hot Chips 20
 [What actually executes](../output/groq-tsp-overview/index.html#clock-execution) separates host orchestration from on-chip dynamic waits. The runtime-drift lesson now has an instruction view showing `RUNTIME_DESKEW 10` / `NOTIFY` in a conceptual coordinating stream, with worker streams parked on `SYNC`. The explicit base operand stays fixed while execution-time counter differences determine the waits.
 
 The added source is [Groq patent US12277444B2](https://patents.google.com/patent/US12277444B2/en), “Runtime Resynchronization.” Its embodiment describes execution-time correction measurement and periodic correction. It does not establish exact instruction encodings, a specific coordinating ICU, automatic placement policy or the details of SAC rebasing.
+
+
+### Clock drift as a simulation
+
+[Run independent clocks](../output/groq-tsp-overview/index.html#clock-simulation). Oscillator edges produce the local counter difference; the prepared deskew instruction samples it and stalls issue through a modeled countdown while counters continue ticking. Controls support manual edges, milestones, playback, rewind and a fixed-wait comparison.
+
+This is an original local-countdown teaching model with an idealized reference service and exaggerated clock-rate differences. Residual release skew remains visible; no SAC reset/rebase or full Groq control microarchitecture is invented. The simulation covers one correction only.

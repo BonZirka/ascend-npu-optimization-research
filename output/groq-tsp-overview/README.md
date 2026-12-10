@@ -148,3 +148,20 @@ A new “What actually executes” chapter distinguishes the host runtime from d
 Additional evidence: Groq patent US12277444B2, “Runtime Resynchronization,” describes determining the current correction when the instruction executes; it also describes periodic runtime deskew and a lower correction frequency than HAC alignment in some embodiments. These are patent embodiments, not claims about a named shipping implementation. SAC rebasing and complete internal feedback remain open.
 
 Verified all five instruction-view events, unchanged base operand, worker parking/local release, view switching with preserved event, six viewport widths, chapter links and no browser errors or network requests. Mathematical checks and earlier page models remain in place.
+
+
+## Independent-clock drift simulation (2026-12-10)
+
+Added an executable event-driven simulation at `index.html#clock-simulation`. It derives a trace from independent oscillator periods rather than presenting preassigned offsets. The reader can advance one physical edge, rewind, skip to the next instruction milestone, run/pause, reset, change B's clock rate or use a focus view. Each edge updates only that chip's raw local cycle count.
+
+A prepared checkpoint after 24 local cycles issues `RUNTIME_DESKEW 10` and parks workers on `SYNC`. The instruction samples the current local/reference difference, latches it, and starts the modeled local countdown. SAC continues advancing through the pause. Only the affected chip's own edges decrement its wait. `NOTIFY` releases workers when the modeled delay expires. Turning correction off compares a separate fixed `NOP 10` program.
+
+The default fast-B run derives a checkpoint at observer time 216, SAC 24 versus ideal reference 21, and a 13-local-cycle wait. Its releases occur at B=333 and A=340; the fixed-wait comparison would release B=306 and A=340. Residual skew is shown, not forced to zero. The model exaggerates frequency differences, assumes an ideally maintained HAC reference, samples at entry, and counts the wait on the local oscillator. It omits complete wait-control feedback, SAC rebasing, link jitter and local NOTIFY propagation, and stops after one correction. It is not a cycle-accurate Groq implementation or a proof of distributed correctness.
+
+Run the dependency-free model checks with:
+
+```sh
+node output/groq-tsp-overview/check-clock-drift.cjs
+```
+
+Verified 36 oscillator traces and 2,388 snapshots against independent timing/countdown equations, monotone raw counters, latched correction, worker stalls and release times. Browser checks cover edge stepping/rewind, each checkpoint, own-clock countdown behavior, all rate presets, fixed-wait comparison, run/pause, focus/Escape state, six viewport widths, wave labels, existing page behavior, links, static snapshots, printing, and no script errors or external requests.

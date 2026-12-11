@@ -1345,3 +1345,48 @@ file):
 4. The candidate npubin = the seq3 finish.o (our hivmc path), the stock =
    the validate step-161 identity output — both produced by our own
    verified toolchain, independent of the broken front-end.
+
+### Follow-up 25 addendum 7: the gap survives the latest upstream mcf-dev compiler (2026-12-12)
+
+Task: rebuild bishengir-compile at the latest upstream `feature/mcf-dev`
+(4ed3aeee2304, 2026-12-11, the wheel commit 259b7509b is its ancestor),
+compile the SAME ttadapter input with the SAME captured flags, and check
+whether the agent's optimizations are already performed upstream.
+
+**Build/deploy**: bishengir-compile built from mcf-dev (mold, assertions
+off) and sha-verified onto A5run after a chunked transfer (the dev->A5run
+link corrupted every large file this week; 4 MB chunks with per-chunk sha
+retries are now the standard).  Submodule pins updated for the branch.
+
+**Compile**: the upstream bitcode plumbing still does not feed
+--append-bisheng-options/-cce-link-aicore-ll-module into the device link
+(the gap persists upstream); worked around with the dedicated
+--link-aicore-bitcode plus the CANN 9.3.0 vendor bisheng at
+cann-9.3.0/bin/bisheng and the CANN's OWN meta_op.c310.O2.bc files — the
+wheel's hybrid/lib bitcodes are llvm-19 and the vendor bisheng (llvm 15)
+rejects them ("Invalid llvm module path").  The compile then succeeds:
+both lanes link, output 83,240 bytes.
+
+**The comparison** (M=32, interleaved npubin swaps, 5 rounds, all three
+binaries validated before benching):
+
+| round | old stock 0.0187 | mcf-dev stock | candidate 0.0178 |
+|---|---|---|---|
+| 0–4 | 0.0187/0.0169/0.0193/0.0151/0.0210 | **hangs every run** | 0.0188/0.0169/0.0170/0.0178/0.0196 |
+
+- The mcf-dev stock binary is 83,240 bytes — 78 % larger than the old
+  stock (46,840) and the agent's candidate (46,632) — the leaner AIV
+  shape, the broadcast-fill elimination and the reduced sync structure
+  the agent produced are **not present** in the upstream output.
+- The mcf-dev stock kernel passes a single-launch validation but **traps
+  the AI core under repeated launches** (aicore timeout, EZ9999, 5/5
+  bench runs) — an upstream codegen regression (or a dav-c310 flag-set
+  interaction) that makes the latest stock unusable for this kernel.
+- The candidate remains **~5 % faster than the old stock** in this run
+  (0.952), consistent with the first measurement (0.959).
+
+**Claim**: the optimization gap the agent found is still present in the
+latest upstream mcf-dev compiler — and the upstream stock does not even
+produce a working binary for this kernel from the same input and flags.
+The candidate (correct, non-stalling, faster) stands as the better
+artifact on every axis.

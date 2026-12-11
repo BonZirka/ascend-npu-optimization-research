@@ -50,7 +50,7 @@ One of the removed blocks, verbatim from the session’s input:
           %8 = memref.load %alloca[%c0] : memref<1xi64>
 ```
 
-The session says the `set_ctrl` sequence was unchanged, but the exact AIC diff shows these extra instructions. Their necessity and effect have not been established by this inspection. The measured result therefore cannot be attributed solely to the advertised fill/shape cleanup without reviewing them.
+The session says the `set_ctrl` sequence was unchanged, but the exact AIC diff shows these extra instructions. Their necessity and effect have not been established by this inspection. The [follow-up control-bit investigation](ctrl-study/README.md) identifies their meaning, explains the existing dominating configuration and supplies an untested isolated ablation. The measured result therefore cannot be attributed solely to the advertised fill/shape cleanup without reviewing them.
 
 For the AIV function, the session additionally claims constant-folded bounds, static load/subview widths, a simpler condition, a dead-store deletion and a static `8x16` copy. Its full accepted code is available; its complete pre-edit AIV body lies beyond the transcript cutoff. The accepted record reports object `2ca1dcb40f914b3a` and a `coupled` sync-gate verdict.
 

@@ -1,0 +1,15 @@
+--- candidate-recorded.handoff.mlir
++++ candidate-without-extra-ctrl.handoff.mlir
+@@ -100,12 +100,6 @@
+     %77 = llvm.icmp "slt" %76, %27 : i32
+     llvm.cond_br %77, ^bb5, ^bb9
+   ^bb5:  // pred: ^bb4
+-    %78 = "hivm.intr.hivm.GET.CTRL"() : () -> i64
+-    %79 = "hivm.intr.hivm.SBITSET0"(%78, %9) : (i64, i64) -> i64
+-    "hivm.intr.hivm.SET.CTRL"(%79) : (i64) -> ()
+-    %80 = "hivm.intr.hivm.GET.CTRL"() : () -> i64
+-    %81 = "hivm.intr.hivm.SBITSET1"(%80, %8) : (i64, i64) -> i64
+-    "hivm.intr.hivm.SET.CTRL"(%81) : (i64) -> ()
+     %82 = llvm.load %38 : !llvm.ptr -> i64
+     %83 = llvm.urem %82, %35  : i64
+     %84 = llvm.icmp "eq" %83, %15 : i64

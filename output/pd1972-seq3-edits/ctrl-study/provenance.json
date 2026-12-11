@@ -1,0 +1,80 @@
+{
+  "status": "PREPARED, NOT COMPILED OR EXECUTED",
+  "source_archive": "../../../experiments/pd1972-gated-lineage-final.aof",
+  "source_key": "optchain/final-snapshot.mlir",
+  "checkpoint": 15,
+  "recorded_candidate_object_sha256": "ffcc7409396ae2d1d3ebaa52e22a66be820dfd3ed2f10403370663077bc550b3",
+  "recorded_stock_object_sha256": "84f8405ebdb268e7779244c509d2ac9ff276a03118ff6c1447418d2aa9f1de9b",
+  "original_ir_sha256": "cafdcaecabff3594f43a3db775db9890c7b2386354f82299c87edd19a2ffdb39",
+  "ablation_ir_sha256": "eba36723409532eb15d495905481e477cd3a9bfbebdb3e1585b01c9f0b42ffe5",
+  "ablation_scope": "Delete the six intrinsic operations implementing only the extra inner-loop ctrl[60]=0 and ctrl[48]=1. Preserve the existing outer-loop configuration, outer-loop-end restoration, all other computation and synchronization.",
+  "removed_ir_lines": [
+    "    %78 = \"hivm.intr.hivm.GET.CTRL\"() : () -> i64",
+    "    %79 = \"hivm.intr.hivm.SBITSET0\"(%78, %9) : (i64, i64) -> i64",
+    "    \"hivm.intr.hivm.SET.CTRL\"(%79) : (i64) -> ()",
+    "    %80 = \"hivm.intr.hivm.GET.CTRL\"() : () -> i64",
+    "    %81 = \"hivm.intr.hivm.SBITSET1\"(%80, %8) : (i64, i64) -> i64",
+    "    \"hivm.intr.hivm.SET.CTRL\"(%81) : (i64) -> ()"
+  ],
+  "aic_set_ctrl_sites_before": 5,
+  "aic_set_ctrl_sites_after": 3,
+  "source_checkout": {
+    "path": "/Users/bonzer0/projects/Ascend/AscendNPU-IR",
+    "commit": "c84826fdf3a8febd068f0675f0b2c24d5eed99b3",
+    "date": "2026-10-14",
+    "recorded_experiment_compiler_commit": "259b7509be87",
+    "exact_recorded_compiler_revision_available_locally": false
+  },
+  "source_files": [
+    {
+      "path": "bishengir/include/bishengir/Dialect/HIVM/Utils/Utils.h",
+      "sha256_of_inspected_file": "480dae0f853c1eccb8c83d8d965514ad93501626ef2e01b28f60437a7317354d",
+      "first_line": 123,
+      "last_line": 130
+    },
+    {
+      "path": "bishengir/lib/Dialect/HIVM/Transforms/InitEntryKernel.cpp",
+      "sha256_of_inspected_file": "384631c9ac863e7f9d8a33bebe07105088e78d31dfd92f9f5a22da06b383531f",
+      "first_line": 45,
+      "last_line": 88
+    },
+    {
+      "path": "bishengir/lib/Dialect/HIVM/Transforms/LegalizeForLLVMExport.cpp",
+      "sha256_of_inspected_file": "dfd537ca5adcd304444178cf26e90de34d7e543e602eac68e727bbce17212d8e",
+      "first_line": 431,
+      "last_line": 447
+    },
+    {
+      "path": "bishengir/lib/Template/lib/RegBase/Cube/include/ascendc_bisheng/op_set_hf32_mode.hpp",
+      "sha256_of_inspected_file": "1e2439149b0c4205bb0cbca04da2bb830b11120661e91bcf73fa2f4429a7ef8e",
+      "first_line": 10,
+      "last_line": 23
+    },
+    {
+      "path": "bishengir/lib/Template/lib/RegBase/Cube/include/ascendc_bisheng/utils/kernel_macros.h",
+      "sha256_of_inspected_file": "a95c8eaa528393036c696ea080bcdfa9c0e220ddd5853bd649d86182e14fd2dc",
+      "first_line": 134,
+      "last_line": 135
+    }
+  ],
+  "docs": [
+    "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/900/API/ascendcopapi/atlasascendc_api_07_00091.html",
+    "https://github.com/Ascend/AscendNPU-IR/blob/master/bishengir/lib/Dialect/HIVM/Transforms/InitEntryKernel.cpp"
+  ],
+  "recorded_hivmc_command_needing_host_paths_and_environment": [
+    "/home/k84372247/.conda/envs/A5VK-aof/lib/python3.11/site-packages/triton/backends/ascend/bishengir/bin/hivmc",
+    "/home/k84372247/aof-work/pd1972/inputs/module.hivm.opt.mlir",
+    "--target=Ascend950",
+    "--enable-triton-kernel-compile=true",
+    "--append-bisheng-options=-cce-link-aicore-ll-module /home/k84372247/.conda/envs/A5VK-aof/lib/python3.11/site-packages/triton/backends/ascend/lib/libdevice.10.bc",
+    "-o",
+    "/home/k84372247/aof-work/pd1972/artifacts/hivm-identity/identity.o"
+  ],
+  "not_proven": [
+    "post-link register side effects of the exact vendor helper bitcode",
+    "whether the duplicate writes survive final backend code generation",
+    "hardware timing or scheduling effect",
+    "ablation correctness or runtime",
+    "causal attribution of the reported speedup"
+  ]
+}

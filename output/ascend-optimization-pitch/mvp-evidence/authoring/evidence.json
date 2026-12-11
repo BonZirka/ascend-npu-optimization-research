@@ -1,0 +1,48 @@
+{
+  "source": "research/opt-replay/RESULTS.md, Follow-up 25 addendum 6 (2026-12-11)",
+  "case": {
+    "name": "PD-1972",
+    "M": 32,
+    "N": 128,
+    "K": 128,
+    "dtype": "float32",
+    "target": "Ascend950PR",
+    "device": 0,
+    "validation_seed": 7,
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "stock_object_sha_prefix": "84f8405ebdb268e7",
+  "candidate_object_sha_prefix": "ffcc7409396ae2d1",
+  "rounds_ms": [
+    {
+      "round": 1,
+      "stock": 0.0172,
+      "candidate": 0.0151
+    },
+    {
+      "round": 2,
+      "stock": 0.0173,
+      "candidate": 0.0186
+    },
+    {
+      "round": 3,
+      "stock": 0.017,
+      "candidate": 0.0165
+    },
+    {
+      "round": 4,
+      "stock": 0.0192,
+      "candidate": 0.0169
+    },
+    {
+      "round": 5,
+      "stock": 0.0164,
+      "candidate": 0.0149
+    }
+  ],
+  "measurement_scope": "Fixture allocation + launch + execution and synchronization, amortized per timed iteration; not isolated NPU kernel latency.",
+  "protocol": "Five alternating stock/candidate rounds; each invocation has 5 warmup and 30 timed iterations. Paired per-edit timings were not recorded.",
+  "local_review": "output/pd1972-seq3-edits/semantic-review/README.md (fe5ac71)",
+  "source_deck_sha256": "09f8da52cad0c0384b81b44df33b3dd642fd7de43733532314cccf34b9dea9b1"
+}

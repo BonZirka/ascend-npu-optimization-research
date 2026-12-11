@@ -22,16 +22,16 @@ outer loop:
     CTRL[60] = 0       # already present before the agent edit
     CTRL[48] = 1       # already present before the agent edit
     if active tile:
-        K-loop, eight iterations:
+        N-tile loop, eight iterations:
             CTRL[60] = 0   # added by the agent
             CTRL[48] = 1   # added by the agent
             existing DMA / matrix / FIXPIPE work
-    CTRL[60] = 1       # existing restoration, after the entire K-loop
+    CTRL[60] = 1       # existing restoration, after the entire N-tile loop
 ```
 
-The outer pair dominates every entry into the inner loop. The visible AIC IR has no intervening write to either bit within the K-loop; the restoration is outside it. Thus repeating the added pair reasserts the already selected bit values. In register-value terms, `F(x) = (x & ~(1 << 60)) | (1 << 48)` satisfies `F(F(x)) = F(x)`; this algebra says nothing about write latency or scheduling effects. Even in later outer iterations, the existing outer pair executes before the K-loop again.
+The outer pair dominates every entry into the inner loop. The visible AIC IR has no intervening write to either bit within the N-tile loop; the restoration is outside it. Thus repeating the added pair reasserts the already selected bit values. In register-value terms, `F(x) = (x & ~(1 << 60)) | (1 << 48)` satisfies `F(F(x)) = F(x)`; this algebra says nothing about write latency or scheduling effects. Even in later outer iterations, the existing outer pair executes before the N-tile loop again.
 
-The added operations are legal at this scalar control location and the recorded compile accepted them. At the visible register-value level they are idempotent. That is narrower than a proof of complete device equivalence: the exact vendor helper bitcode and final executable were not available for a post-link side-effect audit. The checked local template source updates other CTRL fields for HF32 while preserving these two; it does not establish a need to reset bits 48/60 on every K iteration.
+The added operations are legal at this scalar control location and the recorded compile accepted them. At the visible register-value level they are idempotent. That is narrower than a proof of complete device equivalence: the exact vendor helper bitcode and final executable were not available for a post-link side-effect audit. The checked local template source updates other CTRL fields for HF32 while preserving these two; it does not establish a need to reset bits 48/60 on every N-tile iteration.
 
 ## They survive to the archived handoff
 

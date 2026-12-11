@@ -1,0 +1,33 @@
+{
+  "fixture.py": {
+    "archive_key": "prepare/fixture.py",
+    "sha256": "f6d62cca8dc3e202c606a37ec927c92b71ba704d4b09ca8f598e65c50570ff02"
+  },
+  "s142.genuine-reference.module.mlir": {
+    "archive_key": "optchain/step-142.mlir",
+    "sha256": "acab61edf91ed0439c492c45d5c70998e184f30499d70ab588668b8bc4c95ef7"
+  },
+  "s142.aiv.reference-comparison.diff": {
+    "method": "Compare genuine step-142 AIV function with accepted s142 AIV function, stripping indentation and expanding module-level affine-map aliases. This is NOT a byte-exact sequential-session before/after diff. It includes the earlier s124 fill-call deletion.",
+    "sha256": "364a23be71e470bd383a69e1c601fa63679c4b00ef31ecedfe416f9bfc66a112"
+  },
+  "archive": "experiments/pd1972-gated-lineage-final.aof",
+  "source_accepted_modules": {
+    "s124.before.mlir": "2b600c1e19ed5cdeabc23472a467b021198333e3b762ddffa0eb67b142dd043a",
+    "s124.after.mlir": "f505ab2b10013861a4909bffc774aa9833f66dd762f8bdad31f23cdd56585e90",
+    "s142.after.mlir": "4b865d3fc8c8df6ed25d179b989ac10fdf1511eb56dcc8f67f68e2ef01b9f099",
+    "s148.after.mlir": "f3ad533aa69a5c67c91d271d228a8b9c54901f797aa8b6b05bc2021b6bdf8657",
+    "s156.after.mlir": "66507586f6a4e536a610c1b4ee5b66d4acd5592d2e0b3226159fb001f30f1cb6",
+    "ctrl-study/candidate-recorded.handoff.mlir": "cafdcaecabff3594f43a3db775db9890c7b2386354f82299c87edd19a2ffdb39"
+  },
+  "checks": {
+    "script_sha256": "3a02ef1d31170a73d090cd00626e02385caa309362ccf10fed250fa538ad5a40",
+    "results_sha256": "f9379a4f106195898c197800634117a821ce657bbe70b7a161774ab8a0d3330f",
+    "method": "Transcribed finite arithmetic/address model with textual anchors to stored source; not an MLIR interpreter, formal proof or NPU test."
+  },
+  "references": [
+    "https://gitee.com/ascend/triton-ascend/issues/ICONUC",
+    "https://mlir.llvm.org/docs/Dialects/MemRef/#memrefload-memrefloadop",
+    "https://mlir.llvm.org/docs/Rationale/SideEffectsAndSpeculation/"
+  ]
+}

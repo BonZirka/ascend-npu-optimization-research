@@ -1,0 +1,336 @@
+{
+  "scope": "Finite formula/access checks only; no MLIR execution or NPU validation.",
+  "s124": {
+    "n_tile_cases": [
+      {
+        "n_tile": 0,
+        "start": 0,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 1,
+        "start": 16,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 2,
+        "start": 32,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 3,
+        "start": 48,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 4,
+        "start": 64,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 5,
+        "start": 80,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 6,
+        "start": 96,
+        "copy_width": 16
+      },
+      {
+        "n_tile": 7,
+        "start": 112,
+        "copy_width": 16
+      }
+    ],
+    "overwritten_bytes": 512,
+    "copy_source_and_destination_disjoint": true
+  },
+  "s142_aic": {
+    "tile_cases": [
+      {
+        "n_tile": 0,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 0,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 0,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 0,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 1,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 1,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 1,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 1,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 2,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 2,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 2,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 2,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 3,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 3,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 3,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 3,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 4,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 4,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 4,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 4,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 5,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 5,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 5,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 5,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 6,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 6,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 6,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 6,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 7,
+        "k_start": 0,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 7,
+        "k_start": 32,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 7,
+        "k_start": 64,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      },
+      {
+        "n_tile": 7,
+        "k_start": 96,
+        "height": 32,
+        "width": 16,
+        "padding_guard": false
+      }
+    ],
+    "destination_elements": 512
+  },
+  "s142_aiv": {
+    "middle_preload_cases": [
+      {
+        "iv": 2,
+        "k_start": 64,
+        "width": 32
+      },
+      {
+        "iv": 3,
+        "k_start": 96,
+        "width": 32
+      }
+    ],
+    "fixture_row_cases": [
+      {
+        "pid": 0,
+        "subblock": 0,
+        "original": 8,
+        "candidate": 8
+      },
+      {
+        "pid": 0,
+        "subblock": 1,
+        "original": 8,
+        "candidate": 8
+      },
+      {
+        "pid": 1,
+        "subblock": 0,
+        "original": 8,
+        "candidate": 8
+      },
+      {
+        "pid": 1,
+        "subblock": 1,
+        "original": 8,
+        "candidate": 8
+      }
+    ],
+    "expanded_launch_access_counterexample": {
+      "assumptions": "M32 N128 K128; grid=(3,); num_progs=3; A allocated as 32x128; consider pid=2.",
+      "original_unique_A_reads": 0,
+      "candidate_unique_A_reads": 2048,
+      "first_candidate_float_index": 4096,
+      "last_candidate_float_index": 6143,
+      "allocated_float_indices": [
+        0,
+        4095
+      ],
+      "unchanged_output_row_count": 0,
+      "executed_on_device": false
+    }
+  },
+  "ctrl": {
+    "sampled_register_value_idempotence": true,
+    "hardware_equivalence_or_timing_proof": false
+  },
+  "all_checks_passed": true
+}

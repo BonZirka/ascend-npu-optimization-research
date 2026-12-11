@@ -1,0 +1,64 @@
+--- genuine142-reference-normalized-NOT-exact-before
++++ accepted142-normalized
+@@ -74,5 +74,4 @@
+ hivm.hir.set_flag[<PIPE_V>, <PIPE_MTE2>, <EVENT_ID2>]
+ %26 = scf.for %arg13 = %c0_i32 to %c8_i32 step %c1_i32 iter_args(%arg14 = %25) -> (memref<8xf32, #hivm.address_space<ub>>)  : i32 {
+-%44 = arith.muli %arg13, %c16_i32 : i32
+ %alloca_3 = memref.alloca() {normalize_matmul_counter = 0 : i32} : memref<i32>
+ memref.store %c0_i32, %alloca_3[] : memref<i32>
+@@ -92,5 +91,5 @@
+ %57 = affine.apply affine_map<()[s0] -> (s0 * 128)>()[%21]
+ %reinterpret_cast_5 = memref.reinterpret_cast %arg2 to offset: [%57], sizes: [16, 32], strides: [128, 1] : memref<?xf32, #hivm.address_space<gm>> to memref<16x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>
+-%58 = arith.maxsi %21, %c32 : index
++%58 = arith.maxsi %21, %c128 : index
+ %59 = arith.minsi %23, %58 : index
+ %60 = affine.apply affine_map<()[s0, s1] -> (s0 - s1)>()[%59, %21]
+@@ -187,16 +186,8 @@
+ %110 = arith.index_cast %109 : i32 to index
+ %111 = affine.apply affine_map<()[s0, s1] -> (s0 + s1 * 128)>()[%110, %21]
+-%112 = affine.apply affine_map<()[s0] -> (s0 + 32)>()[%110]
+ %reinterpret_cast_21 = memref.reinterpret_cast %arg2 to offset: [%111], sizes: [16, 32], strides: [128, 1] : memref<?xf32, #hivm.address_space<gm>> to memref<16x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>
+-%113 = arith.maxsi %110, %c128 : index
+-%114 = arith.minsi %112, %113 : index
+-%115 = affine.apply affine_map<()[s0, s1] -> (s0 - s1)>()[%114, %110]
+-%116 = arith.minsi %115, %c32 : index
+-%117 = arith.maxsi %116, %c0 : index
+-%118 = arith.cmpi slt, %117, %c32 : index
+-%119 = arith.ori %63, %118 : i1
+-%subview_22 = memref.subview %reinterpret_cast_21[%8, 0] [%66, %117] [1, 1] : memref<16x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>> to memref<?x?xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>
+-%subview_23 = memref.subview %106[0, 0] [%66, %117] [1, 1] : memref<8x32xf32, #hivm.address_space<ub>> to memref<?x?xf32, strided<[32, 1]>, #hivm.address_space<ub>>
+-scf.if %119 {
++%subview_22 = memref.subview %reinterpret_cast_21[%8, 0] [%66, 32] [1, 1] : memref<16x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>> to memref<?x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>
++%subview_23 = memref.subview %106[0, 0] [%66, 32] [1, 1] : memref<8x32xf32, #hivm.address_space<ub>> to memref<?x32xf32, strided<[32, 1]>, #hivm.address_space<ub>>
++scf.if %63 {
+ func.call @n6_pd1972_combination_kernel_mix_aiv_outlined_vf_0(%106) {hivm.vector_function, no_inline} : (memref<8x32xf32, #hivm.address_space<ub>>) -> ()
+ hivm.hir.set_flag[<PIPE_V>, <PIPE_MTE2>, <EVENT_ID0>]
+@@ -204,5 +195,5 @@
+ } {hivm.unlikely_condition}
+ hivm.hir.wait_flag[<PIPE_V>, <PIPE_MTE2>, %101]
+-hivm.hir.load ins(%subview_22 : memref<?x?xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>) outs(%subview_23 : memref<?x?xf32, strided<[32, 1]>, #hivm.address_space<ub>>) pad_mode = <PadValue> pad_value = %cst : f32
++hivm.hir.load ins(%subview_22 : memref<?x32xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>) outs(%subview_23 : memref<?x32xf32, strided<[32, 1]>, #hivm.address_space<ub>>) pad_mode = <PadValue> pad_value = %cst : f32
+ hivm.hir.set_flag[<PIPE_MTE2>, <PIPE_V>, <EVENT_ID0>]
+ %120 = hivm.hir.pointer_cast(%c1056_i64) : memref<4x17x8x1xf32, #hivm.address_space<ub>>
+@@ -231,20 +222,10 @@
+ %85 = arith.addi %84, %c1_i32 : i32
+ memref.store %85, %alloca_3[] : memref<i32>
+-%86 = arith.addi %83, %c1_i64 : i64
+-memref.store %86, %alloca_0[%c0] : memref<1xi64>
+ %87 = arith.addi %83, %c2_i64 : i64
+ memref.store %87, %alloca_0[%c0] : memref<1xi64>
+ %88 = hivm.hir.pointer_cast(%c3232_i64) : memref<8x16xf32, #hivm.address_space<ub>>
+-%89 = arith.index_cast %44 : i32 to index
+-%90 = affine.apply affine_map<()[s0] -> (s0 + 16)>()[%89]
+-%91 = arith.maxsi %89, %c128 : index
+-%92 = arith.minsi %90, %91 : index
+-%93 = affine.apply affine_map<()[s0, s1] -> (s0 - s1)>()[%92, %89]
+-%subview_18 = memref.subview %88[0, 0] [8, %93] [1, 1] : memref<8x16xf32, #hivm.address_space<ub>> to memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>
+ %94 = hivm.hir.pointer_cast(%c3744_i64) : memref<8x16xf32, #hivm.address_space<ub>>
+-func.call @n6_pd1972_combination_kernel_mix_aiv_fused_1_outlined_vf_0(%94) {hivm.vector_function, no_inline} : (memref<8x16xf32, #hivm.address_space<ub>>) -> ()
+-%subview_19 = memref.subview %94[0, 0] [8, %93] [1, 1] : memref<8x16xf32, #hivm.address_space<ub>> to memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>
+ hivm.hir.sync_block_wait[<VECTOR>, <PIPE_FIX>, <PIPE_V>] flag = 0
+-hivm.hir.copy ins(%subview_18 : memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>) outs(%subview_19 : memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>)
++hivm.hir.copy ins(%88 : memref<8x16xf32, #hivm.address_space<ub>>) outs(%94 : memref<8x16xf32, #hivm.address_space<ub>>)
+ hivm.hir.sync_block_set[<VECTOR>, <PIPE_V>, <PIPE_FIX>] flag = 0
+ %95 = hivm.hir.pointer_cast(%c4256_i64) : memref<8xf32, #hivm.address_space<ub>>

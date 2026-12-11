@@ -2,6 +2,8 @@
 
 Extracted on 2026-12-12 from `experiments/pd1972-gated-lineage-final.aof` with the framework’s `archive.unpack` and `CheckpointStore` APIs. This is a source-artifact audit, not a fresh compilation, device run or equivalence proof. The original report is unchanged.
 
+**Semantic follow-up:** [bounds, memory and speculation review](semantic-review/README.md) finds an unreported A-row limit change (32 to 128) and states the additional contract needed for the scalar-load hoist. The normal fixture does not exercise the expanded-launch counterexample.
+
 The archive has 15 checkpoints. Accepted edits are s124, s142, s148 and s156; s152 was not accepted. The final recorded object SHA-256 is `ffcc7409396ae2d1d3ebaa52e22a66be820dfd3ed2f10403370663077bc550b3`. All exported accepted modules match their session’s final `write_file` content exactly. Raw exports retain original whitespace; transcript prefixes may end partway through an IR line. `CheckpointStore` checks each stored object’s content hash on read.
 
 ## Evidence boundary
@@ -18,7 +20,7 @@ For s124, the full genuine checkpoint is the initial unedited input and its pref
 -func.call @n6_pd1972_combination_kernel_mix_aiv_fused_1_outlined_vf_0(%110) {hivm.vector_function, no_inline} : (memref<8x16xf32, #hivm.address_space<ub>>) -> ()
 ```
 
-The destination is an `8x16xf32` UB staging buffer at offset 3744. The retained code creates its subview, waits on the FIX/VECTOR synchronization and copies from the buffer at offset 3232 into it before invoking the reduction helper. The session argues that the dynamic width is always 16 for the captured K-loop (`arg13` runs 0 through 7), so the fill is fully overwritten. That is the agent’s correctness argument; no new formal proof is claimed here.
+The destination is an `8x16xf32` UB staging buffer at offset 3744. The retained code creates its subview, waits on the FIX/VECTOR synchronization and copies from the buffer at offset 3232 into it before invoking the reduction helper. The session argues that the dynamic width is always 16 for the captured N-tile loop (`arg13` runs 0 through 7), so the fill is fully overwritten. That is the agent’s correctness argument; no new formal proof is claimed here.
 
 **Correction to the report:** the agent did not flatten/restructure the accumulator loop or hoist its broadcast at s124. It deleted a call to a zero-fill helper, leaving the helper definition present. A larger downstream change cannot be described as a direct loop rewrite by this agent session. The record reports a changed object (`82bc13bd91eafe6c`).
 
@@ -41,7 +43,7 @@ One of the removed blocks, verbatim from the session’s input:
           } {hivm.unlikely_condition}
 ```
 
-**Additional verified change, omitted from the agent’s summary:** two control-register writes were inserted inside the AIC K-loop, in addition to the pair already present in the outer loop:
+**Additional verified change, omitted from the agent’s summary:** two control-register writes were inserted inside the eight-iteration AIC N-tile loop, in addition to the pair already present in the outer loop:
 
 ```mlir
         scf.for %arg13 = %c0_i32 to %c8_i32 step %c1_i32  : i32 {

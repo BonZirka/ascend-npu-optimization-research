@@ -1,0 +1,10 @@
+--- s124.before.mlir
++++ s124.after.mlir
+@@ -672,7 +672,6 @@
+           %109 = affine.apply #map2()[%108, %105]
+           %subview_18 = memref.subview %104[0, 0] [8, %109] [1, 1] : memref<8x16xf32, #hivm.address_space<ub>> to memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>
+           %110 = hivm.hir.pointer_cast(%c3744_i64) : memref<8x16xf32, #hivm.address_space<ub>>
+-          func.call @n6_pd1972_combination_kernel_mix_aiv_fused_1_outlined_vf_0(%110) {hivm.vector_function, no_inline} : (memref<8x16xf32, #hivm.address_space<ub>>) -> ()
+           %subview_19 = memref.subview %110[0, 0] [8, %109] [1, 1] : memref<8x16xf32, #hivm.address_space<ub>> to memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>
+           hivm.hir.sync_block_wait[<VECTOR>, <PIPE_FIX>, <PIPE_V>] flag = 0
+           hivm.hir.copy ins(%subview_18 : memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>) outs(%subview_19 : memref<8x?xf32, strided<[16, 1]>, #hivm.address_space<ub>>)

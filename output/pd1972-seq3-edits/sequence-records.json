@@ -1,0 +1,172 @@
+{
+  "124": {
+    "accepted": true,
+    "bench": {
+      "sync_gate": {
+        "coupled": [],
+        "orphans": [],
+        "removed": [],
+        "verdict": "hold"
+      }
+    },
+    "changed_operations": "Fixed two transcription typos in my previous candidate that broke parsing, and restored the intended optimization: (a) repaired `%expand_shape_15` source type from `memref<4x8x8xf32, strided<[136, 64, 8, 1]>, ub>` back t",
+    "compile_attempts": [
+      false,
+      true
+    ],
+    "last_error": "compiles; object 82bc13bd91eafe6c (stock 84f8405ebdb268e7); sync gate hold",
+    "no_proposal_reason": "The previous candidate failed to parse due to two typos I introduced while rewriting the file (expand_shape source stride lists with 4 entries for rank-3 memrefs). The corrected candidate restores those two lines to thei",
+    "pass": "convert-arith-to-hivmave",
+    "proposal": true,
+    "step": 124,
+    "turns": 9,
+    "wall_s": 3046.7
+  },
+  "142": {
+    "accepted": true,
+    "bench": {
+      "sync_gate": {
+        "coupled": [
+          {
+            "base": 3,
+            "candidate": 0,
+            "guarded_ops": [
+              "vbrc"
+            ],
+            "key": "('hir', 'pipe_barrier', '[<PIPE_MTE2>]', '')"
+          },
+          {
+            "base": 3,
+            "candidate": 0,
+            "guarded_ops": [
+              "vbrc"
+            ],
+            "key": "('hir', 'set_flag', '[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]', '')"
+          },
+          {
+            "base": 3,
+            "candidate": 0,
+            "guarded_ops": [
+              "vbrc"
+            ],
+            "key": "('hir', 'wait_flag', '[<PIPE_MTE1>, <PIPE_MTE2>, <EVENT_ID0>]', '')"
+          }
+        ],
+        "orphans": [],
+        "removed": [],
+        "verdict": "coupled"
+      }
+    },
+    "changed_operations": "Fixed the two subview ops introduced in the previous revision of @n6_pd1972_combination_kernel_mix_aiv's %arg15 loop: %subview_22 and %subview_23 previously wrote the static column size as the SSA constant %c32 inside th",
+    "compile_attempts": [
+      false,
+      true
+    ],
+    "last_error": "); sync gate coupled-removal allowed (guarded ops also removed: [{'key': \"('hir', 'pipe_barrier', '[<PIPE_MTE2>]', '')\", 'base': 3, 'candidate': 0, 'guarded_ops': ['vbrc']}]) \u2014 validate the replacement dataflow on device",
+    "no_proposal_reason": "Compile fix: the prior candidate used an SSA arith.constant inside a memref.subview size list, which is parsed as a dynamic size operand and mismatches the single-dynamic-dim result type; replaced with the static literal",
+    "pass": "analyze-vector-layout",
+    "proposal": true,
+    "step": 142,
+    "turns": 9,
+    "wall_s": 2973.7
+  },
+  "148": {
+    "accepted": true,
+    "bench": {
+      "sync_gate": {
+        "coupled": [],
+        "orphans": [],
+        "removed": [],
+        "verdict": "hold"
+      }
+    },
+    "changed_operations": "In func @n6_pd1972_combination_kernel_mix_aiv: loop-invariant code motion \u2014 hoisted `memref.reinterpret_cast %arg3 to offset: [0], sizes: [1], strides: [1]` and `memref.load %reinterpret_cast[%c0]` (the scalar %arg3[0] r",
+    "compile_attempts": [
+      true
+    ],
+    "last_error": "compiles; object ffcc7409396ae2d1 (stock 84f8405ebdb268e7); sync gate hold",
+    "no_proposal_reason": "The %arg3[0] scalar load was re-executed every outer-loop iteration although it is fully loop-invariant: %arg3 is a read-only input (tt.tensor_kind=0) with no writer anywhere in the module (all memref.store targets are s",
+    "pass": "ave-normalize-ops",
+    "proposal": true,
+    "step": 148,
+    "turns": 5,
+    "wall_s": 1442.4
+  },
+  "152": {
+    "accepted": false,
+    "bench": {
+      "sync_gate": {
+        "coupled": [],
+        "orphans": [
+          {
+            "base_wait_minus_set": 3,
+            "candidate_wait_minus_set": 4,
+            "group": "('hir', '[<CUBE>, <PIPE_MTE3>, <PIPE_MTE1>]', '1')"
+          },
+          {
+            "base_wait_minus_set": 3,
+            "candidate_wait_minus_set": 4,
+            "group": "('hir', '[<VECTOR>, <PIPE_MTE1>, <PIPE_MTE3>]', '')"
+          }
+        ],
+        "removed": [
+          {
+            "base": 4,
+            "candidate": 1,
+            "key": "('hir', 'set_flag', '[<PIPE_V>, <PIPE_MTE2>, %]', '')"
+          },
+          {
+            "base": 3,
+            "candidate": 0,
+            "key": "('hir', 'wait_flag', '[<PIPE_MTE1>, <PIPE_MTE2>, %]', '')"
+          },
+          {
+            "base": 4,
+            "candidate": 1,
+            "key": "('hir', 'wait_flag', '[<PIPE_V>, <PIPE_MTE2>, %]', '')"
+          },
+          {
+            "base": 3,
+            "candidate": 0,
+            "key": "('hir', 'wait_flag', '[<PIPE_V>, <PIPE_MTE3>, <EVENT_ID0>]', '')"
+          }
+        ],
+        "verdict": "stall"
+      }
+    },
+    "changed_operations": "",
+    "compile_attempts": [
+      false,
+      false
+    ],
+    "last_error": "set': 3, 'candidate_wait_minus_set': 4}, {'group': \"('hir', '[<VECTOR>, <PIPE_MTE1>, <PIPE_MTE3>]', '')\", 'base_wait_minus_set': 3, 'candidate_wait_minus_set': 4}]) \u2014 fix the edit so every wait keeps its set, or withdraw",
+    "no_proposal_reason": "",
+    "pass": "hivm-mark-disable-load",
+    "proposal": null,
+    "step": 152,
+    "turns": 12,
+    "wall_s": 4252.5
+  },
+  "156": {
+    "accepted": true,
+    "bench": {
+      "sync_gate": {
+        "coupled": [],
+        "orphans": [],
+        "removed": [],
+        "verdict": "hold"
+      }
+    },
+    "changed_operations": "Dead-code elimination, two instances: (1) Deleted the whole function `func.func @n6_pd1972_combination_kernel_mix_aiv_fused_1_outlined_vf_0` (an outlined AIV zero-fill of an 8x16 UB buffer) \u2014 it has zero call sites in th",
+    "compile_attempts": [
+      true
+    ],
+    "last_error": "compiles; object ffcc7409396ae2d1 (stock 84f8405ebdb268e7); sync gate hold",
+    "no_proposal_reason": "The module captured at the hoist-vstas boundary contains two provably dead artifacts left by earlier passes: an uncalled outlined fill function (leftover from a folded specialization) and a vestigial normalize_matmul_cou",
+    "pass": "hoist-vstas",
+    "proposal": true,
+    "step": 156,
+    "turns": 7,
+    "wall_s": 2268.6
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "archive": "../../experiments/pd1972-gated-lineage-final.aof",
+  "archive_sha256": "c5ea38c632f403fdb098876953dc9d9ea619c804a6f8a5aa13ff71577e6cf981",
+  "reader": "aof.archive.unpack and aof.checkpoints.CheckpointStore.read/read_any",
+  "final_verdict": {
+    "log": "bisheng: warning: the flag '--cce-aicore-input-parameter-size=1536' has been deprecated and will be ignored [-Wunused-command-line-argument]\nbisheng: warning: argument unused during compilation: '--cce-disable-asc-reserved-ubuf' [-Wunused-command-line-argument]\nbisheng: warning: the flag '--cce-aicore-input-parameter-size=1536' has been deprecated and will be ignored [-Wunused-command-line-argument]\nld.lld: warning: -z separate-code and -z separate-loadable-segments will be ignored\n",
+    "sha256": "ffcc7409396ae2d1d3ebaa52e22a66be820dfd3ed2f10403370663077bc550b3",
+    "snapshot": "/home/huawei/aof-work/pd1972-seq3/optchain-sequence/snap-156.mlir",
+    "verdict": "divergent"
+  },
+  "accepted_steps": [
+    124,
+    142,
+    148,
+    156
+  ],
+  "pre_edit_evidence_limit": "Each candidate.mlir read_file result in the stored transcript is truncated to 20,000 characters. Full accepted modules and write_file arguments are present; complete pre-edit modules and per-boundary changes.diff are not stored for later sequential edits.",
+  "files": {
+    "s124.after.mlir": {
+      "sha256": "f505ab2b10013861a4909bffc774aa9833f66dd762f8bdad31f23cdd56585e90",
+      "source_key": "optchain/sequence/s124.mlir",
+      "checkpoint": 10,
+      "matches_last_write_file": true
+    },
+    "s142.after.mlir": {
+      "sha256": "4b865d3fc8c8df6ed25d179b989ac10fdf1511eb56dcc8f67f68e2ef01b9f099",
+      "source_key": "optchain/sequence/s142.mlir",
+      "checkpoint": 11,
+      "matches_last_write_file": true
+    },
+    "s148.after.mlir": {
+      "sha256": "f3ad533aa69a5c67c91d271d228a8b9c54901f797aa8b6b05bc2021b6bdf8657",
+      "source_key": "optchain/sequence/s148.mlir",
+      "checkpoint": 12,
+      "matches_last_write_file": true
+    },
+    "s156.after.mlir": {
+      "sha256": "66507586f6a4e536a610c1b4ee5b66d4acd5592d2e0b3226159fb001f30f1cb6",
+      "source_key": "optchain/sequence/s156.mlir",
+      "checkpoint": 14,
+      "matches_last_write_file": true
+    },
+    "s124.before.mlir": {
+      "sha256": "2b600c1e19ed5cdeabc23472a467b021198333e3b762ddffa0eb67b142dd043a",
+      "source_key": "optchain/step-124.mlir",
+      "first_session_read_prefix_matches": true
+    }
+  },
+  "s124": {
+    "only_operation_change": "one func.call removed",
+    "extra_text_change": "final newline added"
+  },
+  "s142": {
+    "aic_before_source": "first read_file result, fully captured AIC function before the 20,000-character cutoff",
+    "full_module_before_available": false,
+    "additional_control_writes_in_aic_inner_loop": [
+      "hivm.hir.set_ctrl false at ctrl[60]",
+      "hivm.hir.set_ctrl true at ctrl[48]"
+    ]
+  }
+}

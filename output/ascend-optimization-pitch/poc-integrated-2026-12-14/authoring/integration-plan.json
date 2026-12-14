@@ -1,0 +1,134 @@
+{
+  "revision_date": "2026-12-14",
+  "fetched_origin_main": "e0eaf7a",
+  "base_local_commit": "4cb96f9",
+  "fetch_result": "HTTPS fetch succeeded. origin/main unchanged; included in local HEAD. No new remote commits to merge.",
+  "base_sha256": "09f8da52cad0c0384b81b44df33b3dd642fd7de43733532314cccf34b9dea9b1",
+  "evidence_sha256": "4293c261493f3f2b9222c6989d1950af90bca03dad490671ffb9a687cfcc6a25",
+  "order": [
+    {
+      "base": 1
+    },
+    {
+      "base": 2
+    },
+    {
+      "base": 3
+    },
+    {
+      "base": 4
+    },
+    {
+      "base": 5
+    },
+    {
+      "base": 6
+    },
+    {
+      "base": 7
+    },
+    {
+      "evidence": 1
+    },
+    {
+      "evidence": 2
+    },
+    {
+      "base": 10
+    },
+    {
+      "base": 11
+    },
+    {
+      "base": 12
+    },
+    {
+      "base": 13
+    },
+    {
+      "base": 14
+    },
+    {
+      "base": 15
+    },
+    {
+      "base": 16
+    },
+    {
+      "base": 17
+    },
+    {
+      "base": 18
+    },
+    {
+      "base": 19
+    },
+    {
+      "base": 20
+    },
+    {
+      "base": 21
+    },
+    {
+      "base": 22
+    },
+    {
+      "base": 23
+    },
+    {
+      "base": 24
+    },
+    {
+      "base": 25
+    },
+    {
+      "base": 26
+    },
+    {
+      "base": 27
+    },
+    {
+      "base": 28
+    },
+    {
+      "base": 29
+    },
+    {
+      "base": 30
+    },
+    {
+      "base": 31
+    },
+    {
+      "base": 32
+    },
+    {
+      "base": 33
+    },
+    {
+      "base": 8
+    },
+    {
+      "base": 9
+    }
+  ],
+  "text_amendments": [
+    {
+      "base_slide": 1,
+      "notes": true,
+      "old": "Experimental Ascend Optimization Finder proposal. The framework would coordinate systematic discovery of potential missed optimizations and verification under explicit checking and improvement policies. Ascend integration, finding yield and expert-effort savings remain to be demonstrated.",
+      "new": "Experimental Ascend Optimization Finder proposal. The framework would coordinate systematic discovery of potential missed optimizations and verification under explicit checking and improvement policies. Slides 8\u20139 now document a defensible local IR optimization and a recorded edit/compile/NPU comparison for one case. Broader finding yield, general correctness and expert-effort savings remain to be demonstrated."
+    },
+    {
+      "base_slide": 28,
+      "old": "First establish a useful, replayable Ascend finding with explicit evidence and cost.",
+      "new": "Extend the first case into reproducible findings with explicit evidence and cost."
+    },
+    {
+      "base_slide": 28,
+      "notes": true,
+      "old": "First establish whether the baseline finds useful, reproducible Ascend optimization opportunities at an acceptable observed integration and investigation cost. The MVP target remains at least one real case worth compiler engineer investigation. Use representative held-out cases separate from development and agree selection, usefulness criteria, repeat counts and budgets in advance. Report every outcome, including rejected, duplicate, unsupported and inconclusive cases. Retain the conditions, checking coverage and paired improvement evidence for qualifying findings. Test replay and compatible cross-environment continuation with preserved provenance and budgets. Record preparation/review effort, integration work and model/host/NPU use; a comparable engineer workflow is needed before claiming expert-effort savings. Once baseline feasibility is established, compare one selected refinement under matched cases, model, context, checks, objective and total budgets. Negative feasibility results remain useful observations and do not become success merely because a refinement beats a weak baseline. The decision to extend the project should consider finding quality, reproducibility and measured costs; no new numeric cost or yield target is asserted.",
+      "new": "The proof of concept now supports local opportunity finding and the edit/compile/device route for one case. The pilot must establish repeatable, reviewed opportunities at an acceptable observed integration and investigation cost. The MVP target remains at least one real case worth compiler engineer investigation. Use representative held-out cases separate from development and agree selection, usefulness criteria, repeat counts and budgets in advance. Report every outcome, including rejected, duplicate, unsupported and inconclusive cases. Retain the conditions, checking coverage and paired improvement evidence for qualifying findings. Test replay and compatible cross-environment continuation with preserved provenance and budgets. Record preparation/review effort, integration work and model/host/NPU use; a comparable engineer workflow is needed before claiming expert-effort savings. Once baseline feasibility is established, compare one selected refinement under matched cases, model, context, checks, objective and total budgets. Negative feasibility results remain useful observations and do not become success merely because a refinement beats a weak baseline. The decision to extend the project should consider finding quality, reproducibility and measured costs; no new numeric cost or yield target is asserted."
+    }
+  ]
+}

@@ -1,0 +1,299 @@
+{
+  "revision_date": "2026-12-14",
+  "base_local_commit": "4cb96f9",
+  "fetched_origin_main": "e0eaf7a",
+  "fetch_result": "HTTPS fetch succeeded. origin/main unchanged; included in local HEAD. No new remote commits to merge.",
+  "inputs": {
+    "../ascend-optimization-technical.pptx": "09f8da52cad0c0384b81b44df33b3dd642fd7de43733532314cccf34b9dea9b1",
+    "../mvp-evidence/mvp-evidence.pptx": "4293c261493f3f2b9222c6989d1950af90bca03dad490671ffb9a687cfcc6a25"
+  },
+  "outputs": {
+    "ascend-optimization-technical-poc.pptx": "8b7e3a6e8332630b48878ce488993db0c06cf4a3a5365048aca50f67d198d990",
+    "ascend-optimization-technical-poc.pdf": "e04763518b6b532b591f9adeadd7252a34c292da4a967b27dbd5f15292d42184"
+  },
+  "physical_pages": 35,
+  "main_talk_numbering_total": 28,
+  "appendix_divider_page": 29,
+  "original_to_copy_slide_mapping": {
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "6": 6,
+    "7": 7,
+    "8": 34,
+    "9": 35,
+    "10": 10,
+    "11": 11,
+    "12": 12,
+    "13": 13,
+    "14": 14,
+    "15": 15,
+    "16": 16,
+    "17": 17,
+    "18": 18,
+    "19": 19,
+    "20": 20,
+    "21": 21,
+    "22": 22,
+    "23": 23,
+    "24": 24,
+    "25": 25,
+    "26": 26,
+    "27": 27,
+    "28": 28,
+    "29": 29,
+    "30": 30,
+    "31": 31,
+    "32": 32,
+    "33": 33
+  },
+  "slides": [
+    {
+      "position": 1,
+      "title": "Finding missed compiler optimizations",
+      "source": {
+        "base": 1
+      }
+    },
+    {
+      "position": 2,
+      "title": "Compilers miss useful optimizations",
+      "source": {
+        "base": 2
+      }
+    },
+    {
+      "position": 3,
+      "title": "How performance work starts in AscendNPU-IR",
+      "source": {
+        "base": 3
+      }
+    },
+    {
+      "position": 4,
+      "title": "[REWORK] Engineer time in optimization discovery",
+      "source": {
+        "base": 4
+      }
+    },
+    {
+      "position": 5,
+      "title": "Proposition",
+      "source": {
+        "base": 5
+      }
+    },
+    {
+      "position": 6,
+      "title": "Two paper workflows inform the experiment",
+      "source": {
+        "base": 6
+      }
+    },
+    {
+      "position": 7,
+      "title": "Usage scenarios",
+      "source": {
+        "base": 7
+      }
+    },
+    {
+      "position": 8,
+      "title": "An agent found redundant work in Ascend IR",
+      "source": {
+        "evidence": 1
+      }
+    },
+    {
+      "position": 9,
+      "title": "IR edits compiled and executed on an Ascend NPU",
+      "source": {
+        "evidence": 2
+      }
+    },
+    {
+      "position": 10,
+      "title": "[REWORK] Constraints resolve into an explicit experiment profile",
+      "source": {
+        "base": 10
+      }
+    },
+    {
+      "position": 11,
+      "title": "[REWORK] Proposed framework architecture",
+      "source": {
+        "base": 11
+      }
+    },
+    {
+      "position": 12,
+      "title": "Research directions and concrete starting points",
+      "source": {
+        "base": 12
+      }
+    },
+    {
+      "position": 13,
+      "title": "[REWORK] Pass and rewrite search",
+      "source": {
+        "base": 13
+      }
+    },
+    {
+      "position": 14,
+      "title": "Candidate transformations and applicability conditions",
+      "source": {
+        "base": 14
+      }
+    },
+    {
+      "position": 15,
+      "title": "[REWORK] Metric research: concrete indicators and tools",
+      "source": {
+        "base": 15
+      }
+    },
+    {
+      "position": 16,
+      "title": "[REWORK] Compilation checkpoints determine route compatibility",
+      "source": {
+        "base": 16
+      }
+    },
+    {
+      "position": 17,
+      "title": "Validation research: LLVM and MLIR starting points",
+      "source": {
+        "base": 17
+      }
+    },
+    {
+      "position": 18,
+      "title": "Dialect knowledge for the editing agent",
+      "source": {
+        "base": 18
+      }
+    },
+    {
+      "position": 19,
+      "title": "[REWORK] Agent context research: public harness starting points",
+      "source": {
+        "base": 19
+      }
+    },
+    {
+      "position": 20,
+      "title": "Agent tools and editing constraints",
+      "source": {
+        "base": 20
+      }
+    },
+    {
+      "position": 21,
+      "title": "[REWORK] Region discovery and selection",
+      "source": {
+        "base": 21
+      }
+    },
+    {
+      "position": 22,
+      "title": "[REWORK] Feedback and search policy",
+      "source": {
+        "base": 22
+      }
+    },
+    {
+      "position": 23,
+      "title": "A common experiment format joins variants and evidence",
+      "source": {
+        "base": 23
+      }
+    },
+    {
+      "position": 24,
+      "title": "The finding is a replayable experiment",
+      "source": {
+        "base": 24
+      }
+    },
+    {
+      "position": 25,
+      "title": "Continue the same experiment in another environment",
+      "source": {
+        "base": 25
+      }
+    },
+    {
+      "position": 26,
+      "title": "MVP scope and implementation stages",
+      "source": {
+        "base": 26
+      }
+    },
+    {
+      "position": 27,
+      "title": "Primary risks concern finding yield and integration effort",
+      "source": {
+        "base": 27
+      }
+    },
+    {
+      "position": 28,
+      "title": "Pilot success and follow-up studies",
+      "source": {
+        "base": 28
+      }
+    },
+    {
+      "position": 29,
+      "title": "APPENDIX",
+      "source": {
+        "base": 29
+      }
+    },
+    {
+      "position": 30,
+      "title": "Search combines kernel variants and pass pipelines",
+      "source": {
+        "base": 30
+      }
+    },
+    {
+      "position": 31,
+      "title": "Feedback, stopping rules and crash recovery",
+      "source": {
+        "base": 31
+      }
+    },
+    {
+      "position": 32,
+      "title": "Request resolution and dialect knowledge delivery",
+      "source": {
+        "base": 32
+      }
+    },
+    {
+      "position": 33,
+      "title": "Evaluation protocol and controlled refinement studies",
+      "source": {
+        "base": 33
+      }
+    },
+    {
+      "position": 34,
+      "title": "MLIR case \u2014 redundant NaN handling",
+      "source": {
+        "base": 8
+      }
+    },
+    {
+      "position": 35,
+      "title": "One investigation and its expected finding",
+      "source": {
+        "base": 9
+      }
+    }
+  ]
+}

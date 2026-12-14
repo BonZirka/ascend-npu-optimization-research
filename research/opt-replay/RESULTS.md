@@ -1390,3 +1390,44 @@ latest upstream mcf-dev compiler — and the upstream stock does not even
 produce a working binary for this kernel from the same input and flags.
 The candidate (correct, non-stalling, faster) stands as the better
 artifact on every axis.
+
+### Follow-up 25 addendum 8: methodology correction and the structural verdict (2026-12-14)
+
+The operator correctly challenged the mcf-dev comparison: the mcf-dev
+stock was produced by a ONE-SHOT bishengir-compile run, while both the
+old stock and the candidate are SEQUENTIAL-path artifacts (the chain
+replay + hivmc).  Correction applied:
+
+1. **The sequential mcf-dev replay is impossible from the public tree.**
+   The mcf-dev bishengir-opt hard-delegates every --target=Ascend950
+   invocation to `bishengir-opt-a5` (no a5BinaryAvailable fallback, no
+   CMake target in the tree) — the replay dies at chain step 1
+   (hacc-append-device-spec) and again at step 3
+   (adapt-triton-kernel).  Only the one-shot compile is reproducible
+   upstream.
+
+2. **The structural verdict (level-matched, device-independent).**  The
+   mcf-dev one-shot handoff (module.hivm.opt.mlir, 86.7 KB) contains
+   **24 sync_block + 6 pipe_barrier** — the same sync structure and size
+   class as the stock chain handoff at the same IR level (steps 150-158:
+   24 sync_block, ~86 KB).  The upstream compiler performs **none of the
+   agent's optimizations**; they are pass-boundary edits, not compiler
+   behavior.  The gap is confirmed at the IR level.
+
+3. **The old-stock-vs-candidate speedup stands path-consistently**: the
+   sequential replay of the UNEDITED chain is byte-identical to the
+   capture's original one-shot compile (the identity verdict), so the
+   old stock represents both paths simultaneously; the candidate differs
+   from it only by the agent's edits.  ~5 % device speedup, both
+   validated.
+
+4. **The mcf-dev "hangs on device" claim is softened**: the 83 KB npubin
+   was produced through our reconstructed back-end (the CANN llvm-15
+   bisheng + the CANN meta bitcodes), not necessarily the upstream's own
+   binary pipeline — the trap may be a back-end reconstruction artifact
+   as much as an upstream regression.  The size difference (83 KB vs
+   47 KB) is likewise back-end-path divergence, not front-end.  What
+   stands regardless: the front-end structure is stock-equivalent, the
+   agent's shape is absent, and the upstream's own end-to-end path is
+   untestable on this box (their Triton front-end wrapper is broken and
+   the a5 binary is unavailable).

@@ -1,4 +1,5 @@
 """Optchain sequence tests: the per-edit acceptance loop over the fake chain."""
+import difflib
 import hashlib
 import json
 import os
@@ -14,6 +15,12 @@ from test_optchain import opt_toolchain, INPUT
 
 POISON = '    "poison.op"() : () -> ()\n'
 FIXED_EDIT = INPUT.replace('    "useless.op"() : () -> ()\n', '    "work.op"() : () -> ()\n')
+
+# the boundary-2 state the sequence hands the agent: the fake chain's pass-a
+# and pass-b replayed over INPUT (the same replacements OPT_SCRIPT applies)
+ADVANCED_S2 = (INPUT.replace('    "useless.op"() : () -> ()\n', '')
+               .replace('    "work.op"() : () -> ()',
+                        '  "marked.op"() : () -> ()\n  "work.op"() : () -> ()'))
 
 
 def _prepare(root: Path, stages: str = "ttadapter,hivm") -> Path:
@@ -47,6 +54,16 @@ def _chat_seq(calls_list):
 def _wc(content):
     return {"function": {"name": "write_file", "arguments": json.dumps(
         {"path": "candidate.mlir", "content": content})}}
+
+
+def _patch(content):
+    return {"function": {"name": "write_file", "arguments": json.dumps(
+        {"path": "candidate.patch", "content": content})}}
+
+
+def _udiff(base: str, new: str) -> str:
+    return "".join(difflib.unified_diff(base.splitlines(True), new.splitlines(True),
+                                        fromfile="candidate.mlir", tofile="candidate.mlir"))
 
 
 def _finish(proposal=True):
@@ -191,6 +208,63 @@ class OptchainSequenceTest(unittest.TestCase):
             entry = store.read_any("optchain/sequence/s001.json")
             self.assertTrue(entry["accepted"])
             self.assertEqual(entry["compile_attempts"], [False, True])
+
+    def test_sequence_patch_applied_and_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            # the agent submits a unified diff against the boundary's advanced
+            # state instead of editing candidate.mlir directly
+            patched = ADVANCED_S2.replace('"work.op"', '"marked.work.op"')
+            patch_text = _udiff(ADVANCED_S2, patched)
+            calls = [_patch(patch_text), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2"]), 0)
+            entry = store.read_any("optchain/sequence/s002.json")
+            self.assertTrue(entry["accepted"])
+            self.assertEqual(entry["compile_attempts"], [True])
+            self.assertEqual(store.read_any("optchain/sequence/s002.mlir").decode(), patched)
+            self.assertEqual(store.read_any("optchain/sequence/s002.patch").decode(),
+                             patch_text)
+            chain = store.read_any("optchain/chain")
+            self.assertEqual(chain["steps"][1]["status"], "edited")
+            self.assertEqual(store.read_any("optchain/final-verdict")["verdict"], "identity")
+
+    def test_sequence_patch_mismatch_gets_repair_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            # the patch was diffed against the pre-chain input, so its context
+            # lines cannot match the boundary's advanced state; the agent never
+            # repairs and withdraws in the repair round
+            stale = _udiff(INPUT, INPUT.replace('"work.op"', '"marked.work.op"'))
+            calls = [[_patch(stale), _finish(True)], [_finish(False)]]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq(calls)))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2"]), 0)
+            entry = store.read_any("optchain/sequence/s002.json")
+            self.assertFalse(entry["accepted"])
+            self.assertEqual(entry["compile_attempts"], [False])
+            # the failed apply became that round's feedback with the applier's error
+            self.assertIn("no matching context", entry["last_error"])
+            self.assertEqual(entry["turns"], 2)
+            transcript = store.read_any("optchain/sequence/s002-transcript.jsonl").decode()
+            self.assertIn("compile_feedback", transcript)
+            self.assertIn("the patch did not apply", transcript)
+            self.assertIn("no matching context was found in the remaining base", transcript)
+            chain = store.read_any("optchain/chain")
+            self.assertNotEqual(chain["steps"][1]["status"], "edited")
 
     def test_sequence_no_proposal_advances_lineage(self):
         with tempfile.TemporaryDirectory() as tmp:

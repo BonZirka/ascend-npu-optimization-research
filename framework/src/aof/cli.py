@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, checkpoint_archive, optchain, roundtrip, smoke, triton_archive
+from . import agent, archive, checkpoint_archive, optchain, patching, roundtrip, smoke, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -1220,7 +1220,32 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
             session_case["bench_ledger"] = list(bench_ledger)  # snapshot per session
         if getattr(args, "avoid", None):
             session_case["avoid"] = args.avoid
-        def compile_check(candidate_path: Path, step=step):
+        # the patch the current candidate came from, when the agent submitted
+        # a candidate.patch instead of editing candidate.mlir ("materialized"
+        # tracks our own last apply so a revised patch still wins over the
+        # stale materialization)
+        patch_state = {"text": None, "materialized": None}
+        def compile_check(candidate_path: Path, step=step, base=advanced):
+            patch_path = candidate_path.parent / "candidate.patch"
+            current = candidate_path.read_text()
+            if patch_path.is_file() and current in (base, patch_state["materialized"]):
+                # candidate.mlir was left as supplied: apply the agent's diff
+                # to the boundary's advanced state; a directly edited
+                # candidate.mlir wins over a patch when both are submitted
+                patch_text = patch_path.read_text()
+                result, apply_error = patching.apply_unified_diff(base, patch_text)
+                if result is None:
+                    patch_state["text"] = None
+                    patch_state["materialized"] = None
+                    error = f"the patch did not apply: {apply_error}"
+                    print(f"  [verify] step {step}: FAIL — {error[:150]}")
+                    return False, error
+                candidate_path.write_text(result)
+                patch_state["text"] = patch_text
+                patch_state["materialized"] = result
+            else:
+                patch_state["text"] = None
+                patch_state["materialized"] = None
             verdict = finish(step, candidate_path.read_text())
             ok = verdict["verdict"] in ("identity", "divergent")
             if ok:
@@ -1267,6 +1292,9 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
                                          "verdict": "hold"})
             else:
                 _store_bytes(tx, "optchain/lineage.mlir", advanced.encode(), work_dir)
+            if patch_state["text"] is not None:
+                _store_bytes(tx, f"optchain/sequence/s{step:03d}.patch",
+                             patch_state["text"].encode(), work_dir)
             tx.put("optchain/lineage-step", step)
             entry = {
                 "step": step, "pass": pass_name, "accepted": accepted,

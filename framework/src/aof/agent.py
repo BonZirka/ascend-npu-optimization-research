@@ -44,6 +44,8 @@ Preserve the kernel's semantics: function signatures, memref/tensor shapes and s
 
 If you cannot justify a useful change, leave the file as supplied and return `no_proposal` with a short reason."""
 
+PATCH_SUBMISSION_NOTE = """Submit your edit as `candidate.patch`: a unified diff against the `candidate.mlir` supplied at the start of this session (the boundary state), written with the `write_file` tool. Plain unified-diff format only — `---`/`+++` file header lines and `@@` hunk headers with ` `, `-`, `+` body lines; never include git extended headers (`diff --git`, `index ...`, `new file mode ...`) or `\\ No newline at end of file` markers, and the patch must end with a newline. Keep the diff minimal: copy the context lines exactly as they appear in the file and touch only the lines your edit needs. The framework applies the patch to the boundary state and feeds the apply error back to you if it does not fit. Writing the complete edited module to `candidate.mlir` remains an accepted fallback; when both are submitted, the full `candidate.mlir` wins."""
+
 STAGE_INPUTS = {"ttadapter": "kernel.ttadapter.mlir", "hivm": HIVM_MODULE_NAME,
                 "optchain": "optchain-candidate.mlir"}
 
@@ -179,6 +181,7 @@ def tool_specs() -> list:
 class AgentDir:
     def __init__(self, agent_dir: Path):
         self.dir = agent_dir.resolve()
+        self.allow_patch = False  # set for sessions whose runner applies candidate.patch
 
     def resolve(self, raw: str) -> Path | None:
         path = (self.dir / raw).resolve()
@@ -218,19 +221,23 @@ def _constrained_write(agent: AgentDir, args: dict) -> str:
     path = agent.resolve(args.get("path", ""))
     if path is None:
         return f"ERROR: {args.get('path')!r} is outside the writable directory"
-    if path.name != "candidate.mlir":
+    if path.name == "candidate.patch":
+        if not agent.allow_patch:
+            return "ERROR: candidate.patch is not accepted in this session; edit candidate.mlir"
+    elif path.name != "candidate.mlir":
         return "ERROR: only candidate.mlir may be edited"
     content = args.get("content")
     if not isinstance(content, str) or not content.strip():
         return "ERROR: empty content rejected"
     path.write_text(content)
-    return "OK: candidate.mlir updated"
+    return f"OK: {path.name} updated"
 
 
 def prepare_agent_dir(work_dir: Path, capture_meta: dict, *, stage: str = "ttadapter") -> Path:
     agent_dir = work_dir / "agent"
     agent_dir.mkdir(exist_ok=True)
     (agent_dir / "agent-report.json").unlink(missing_ok=True)
+    (agent_dir / "candidate.patch").unlink(missing_ok=True)
     shutil.copy2(work_dir / "inputs" / STAGE_INPUTS[stage], agent_dir / "candidate.mlir")
 
     module_text = (agent_dir / "candidate.mlir").read_text()
@@ -278,6 +285,8 @@ def run_edit_session(
 ) -> SessionRecord:
     agent_dir = prepare_agent_dir(work_dir, capture_meta, stage=stage)
     agent = AgentDir(agent_dir)
+    # the optchain sequence applies candidate.patch to the boundary's state
+    agent.allow_patch = stage == "optchain" and bool(capture_meta.get("sequential"))
     record = SessionRecord(model=client.model, limits=limits.as_dict())
     input_name = STAGE_INPUTS[stage]
 
@@ -296,6 +305,8 @@ def run_edit_session(
         starter = OPTCHAIN_STARTER_PROMPT
     else:
         starter = STARTER_PROMPT
+    if agent.allow_patch:
+        starter = starter + "\n\n" + PATCH_SUBMISSION_NOTE
     avoid = capture_meta.get("avoid")
     if avoid:
         starter = (starter + "\n\nHard constraint from the operator: " + avoid

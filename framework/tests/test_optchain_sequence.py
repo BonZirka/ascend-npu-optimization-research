@@ -76,7 +76,8 @@ def _with_fake_bench(ratios_seq):
     if isinstance(ratios_seq, dict):
         ratios_seq = [ratios_seq]
 
-    def wrapper(work_dir, store, host, remote_python, remote_src, bench=None):
+    def wrapper(work_dir, store, host, remote_python, remote_src, bench=None,
+                target=None, opt_binary=None):
         advance, finish, chain, stock_sha, stage, _ = real(work_dir, store, None,
                                                            remote_python, remote_src)
         scripted = list(ratios_seq)
@@ -216,9 +217,16 @@ class OptchainSequenceTest(unittest.TestCase):
             self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
             store = read_store(work)
             # the agent submits a unified diff against the boundary's advanced
-            # state instead of editing candidate.mlir directly
-            patched = ADVANCED_S2.replace('"work.op"', '"marked.work.op"')
-            patch_text = _udiff(ADVANCED_S2, patched)
+            # state; compute that state exactly as the framework does
+            from aof import optchain as _oc
+            from test_optchain import opt_toolchain
+            chain = read_store(work).read_any("optchain/chain")
+            opt_bin = opt_toolchain(Path(tempfile.mkdtemp())) / "bishengir-opt"
+            base, _failed = _oc.advance_chain(
+                chain["steps"], chain["steps"][0]["oracle_state"], 0, 2,
+                opt_bin, Path(tempfile.mkdtemp()), None, True)
+            patched = base.replace('"work.op"', '"marked.work.op"')
+            patch_text = _udiff(base, patched)
             calls = [_patch(patch_text), _finish(True)]
             cfg, chat = (patch.object(agent, "load_provider_config",
                                       return_value=dict(base_url="u", api_key="k")),

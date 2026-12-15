@@ -1,0 +1,142 @@
+# REPORT: integrating the agent's findings into the compiler (pd1972)
+
+**Date**: 2026-12-15
+**Branch**: `test/mcf-dev-fix-port` (BonZer0/AscendNPU-IR, off `excelsior/feature/mcf-dev` @ 4ed3aeee2)
+**Pass**: `ave-late-optimize` (bishengir/lib/Dialect/HIVMAVE/Transforms/AveLateOptimize.cpp)
+**Commits**: f22dc5f67 (fix-branch port), 09a9c07c4 + f2006591c (the pass), b76fb3e6c (the paired widen-and-drop)
+
+## 1. What was integrated
+
+The pd1972 gated lineage's agent edits, classified by soundness:
+
+| agent edit | class | compiler status |
+|---|---|---|
+| s142: vbrc fills + widened nd2nz | **sound in general** (pad-mode DMA widening under the ttadapter padded-layout ABI) | implemented: the paired widen-and-drop |
+| s148: LICM hoist | **sound in general** | implemented: LICM-lite (pure ops + GM loads, argument-root alias partitioning) |
+| s156: uncalled-func DCE | **sound in general** | implemented (fires when applicable) |
+| s124: dead fill-call removal | **spec-specific** (consumer reads full 8x16 unmasked; tail fill live for partial shapes) | correctly refused by the closure-never-read rule |
+
+## 2. The pass's phases
+
+1. **LICM-lite** — hoists pure ops (arith/affine/memref views) and GM loads out of
+   scf loops, where the stock pipeline runs no LICM after AVE conversion.  GM-load
+   soundness: root must be an input-tensor argument (tt.tensor_kind = 0), the loop's
+   GM write roots (argument-level alias partitioning, wildcard for fabricated
+   pointers) must exclude the load's root.
+2. **Dead outlined-fill-call elimination** — a void single-arg fill call is dead iff
+   no user of the written buffer's view closure observes it anywhere in the caller
+   (writes-only or pure views pass; unknown-semantics users count as reads).  Callee
+   guards: single-block, single-arg, no sync_block, no GM writes, writes contained.
+3. **Paired widen-and-drop** — when a vbrc zero-fill of a fixed-extent fragment
+   precedes a partial-extent nd2nz into the same fragment (typically inside the
+   tail-case scf.if{hivm.unlikely_condition}), and the nd2nz's source chain is
+   rooted at a reinterpret_cast whose static shape exactly covers the fragment's ND
+   extent ([d0*d2, d1*d3]), retarget the transfer to the full source view and the
+   full fragment and drop the fill.  The widened source covers the fragment exactly,
+   so the fill value is irrelevant and the removal is sound for any runtime dims.
+4. **Uncalled private-function removal** — cascades the function's body.
+
+## 3. Three-way IR comparison at the stock step-142 boundary
+
+base = the stock chain state; agent = the manual lineage state after s124+s142;
+fix = the pass applied to the same stock state.
+
+| op | base | agent | fix (pass) |
+|---|---|---|---|
+| `vbrc` | 3 | 0 | 0 |
+| `nd2nz` | 3 partial | 3 widened | **3 widened — byte-identical forms** |
+| `pipe_barrier` | 6 | 3 | 6 |
+| `set_flag` | 37 | 34 | 37 |
+| `wait_flag` | 37 | 34 | 37 |
+| `func.call` | 11 | 10 | 11 |
+| `sync_block` | 24 | 24 | 24 |
+| `mmadL1` | 3 | 3 | 3 |
+| `memref.load` | 13 | 13 | 13 |
+| `maxsi` | 12 | 5 | 12 |
+| `minsi` | 16 | 9 | 16 |
+| `affine.apply` | 28 | 18 | 28 |
+| `arith.ori` | 2 | 0 | 2 |
+| `scf.if` | 9 | 6 | 9 |
+| `scf.for` | 10 | 10 | 10 |
+| `memref.subview` | 34 | 26 | 34 |
+| `hivm.hir.pointer_cast` | 26 | 26 | 26 |
+| IR size (chars) | 54,127 | 48,521 | 53,775 |
+
+The widened nd2nz forms are identical between agent and fix:
+
+```
+hivm.hir.nd2nz {dst_continuous} ins(%reinterpret_cast : memref<32x16xf32, strided<[128, 1], offset: ?>, #hivm.address_space<gm>>) outs(%27 : memref<2x2x16x8xf32, #hivm.address_space<cbuf>>)
+```
+
+**Remaining deltas (agent-only)**: the coupled sync cleanup (3 barriers + 6 flags),
+the s124 dead fill-call, the immediate deletion of the dead tail-clamp arithmetic
+(-7 maxsi, -7 minsi, -10 affine.apply, -8 subviews, -3 scf.if), and the UB-path
+load subview adjustments.
+
+## 4. The cleanup is performed by subsequent passes
+
+The pass leaves the now-dead clamp machinery in place; the chained downstream
+passes (canonicalize/DCE through convert-hivm-to-llvm) remove it.  Final handoff
+comparison (base vs fix, chained 142->161, post-lowering):
+
+| metric | base | fix |
+|---|---|---|
+| handoff size (chars) | 220,576 | 206,144 (**-14,432**) |
+| `llvm.sub` | 14 | 8 |
+| `llvm.select` | 31 | 27 |
+| `llvm.call` | 42 | 38 |
+| `llvm.add` | 67 | 65 |
+| `llvm.icmp` | 32 | 30 |
+| `llvm.store` | 45 | 44 |
+| loads / muls / intrinsics | — | unchanged |
+
+The end-state IR is the same shape the agent produced by hand: the immediate
+dead-arithmetic cleanup is **cosmetic**.
+
+## 5. Controlled A/B results
+
+Same opt, same chain, same oracle-142 input; the only delta = one pass invocation
+at the 142/148 boundaries.
+
+| artifact | sha256 (16) | status |
+|---|---|---|
+| base.o (stock chain) | e6568163c57a95fa | compiled; **deterministic** (byte-identical across two independent runs) |
+| pass.o (chain + pass) | 20e613c9f9ec92f6 | compiled |
+| stock (capture-time) | 84f8405ebdb268e7 | reference |
+| candidate (agent manual) | ffcc7409396ae2d1 | reference |
+
+## 6. Device results
+
+- **Validation: all four objects PASS** (stock, candidate, base, pass) — the sound
+  rewrite is device-correct.
+- **Bench (first window, post-co-tenant-saturation)**: INVALID.  Round variance
+  +/-30 %, and the reference sanity check REVERSED (the candidate measured slower
+  than the stock, contradicting the earlier session's consistent 4-5 %).  A window
+  in which a known 5 % delta inverts cannot resolve margin-level effects.
+  Medians: base 0.01775, pass 0.01765 ms/iter (tied), stock 0.0178 vs cand 0.01895
+  (reversed).
+- **Quiet-state re-run**: armed (45 min thermal settle, then 12 interleaved
+  base/pass rounds + 4x stock/cand references).  Pending.
+
+## 7. Conclusions
+
+1. The agent's two sound classes (s142 pad-mode DMA widening, s148 LICM) are now
+   automated by a compiler pass producing the same IR the agent produced by hand.
+2. The unsound class (s124) is correctly refused — the boundary between
+   "agent found it" and "compiler can do it" is now precisely drawn.
+3. The agent's immediate dead-arithmetic cleanup is cosmetic: the chain reaches
+   the same end state (-14.4 KB, the reduced sub/select/call counts).
+4. The pass's conservative residue (the coupled barriers/flags) is the remaining
+   automatable gap; the bench (quiet state) will quantify how much of the agent's
+   ~4-5 % comes from the sound rewrite alone.
+
+## Honest caveats
+
+- One kernel, one regime (M=32), one device.  The bench evidence for the
+  performance claim is pending a thermally valid window.
+- The rewrite's soundness rests on the ttadapter padded-GM-layout ABI (the
+  widened source stays within the padded allocation).  A stricter form exists
+  (nd2nz init_out_buffer + pad_value, documented in the opdef) if the layout
+  contract is ever questioned.
+- The pass guards are conservative by design: unmatched patterns are left
+  untouched, and every rewrite is a pure operand retarget + fill erase.

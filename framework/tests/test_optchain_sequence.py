@@ -1,6 +1,8 @@
 """Optchain sequence tests: the per-edit acceptance loop over the fake chain."""
+import contextlib
 import difflib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -9,9 +11,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aof import agent, cli
+from aof import agent, cli, optchain_verify
 from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
-from test_optchain import opt_toolchain, INPUT
+from test_optchain import (CAPTURE_OUTPUT_U, INPUT, OPT_SCRIPT_U, STATE_AFTER_C_U,
+                           opt_toolchain)
 
 POISON = '    "poison.op"() : () -> ()\n'
 FIXED_EDIT = INPUT.replace('    "useless.op"() : () -> ()\n', '    "work.op"() : () -> ()\n')
@@ -161,6 +164,26 @@ class OptchainSequenceTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli.main(["optchain-sequence", str(work), "--boundaries", "2",
                           "--bench-regimes", "33554432"])
+
+    def test_sequence_local_target_reaches_finish(self):
+        # regression: the local finish must pass --target as a keyword to
+        # finish_chain (it used to land in the timeout_s parameter slot)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = _prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat", side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2",
+                                           "--target", "fake950"]), 0)
+            entry = store.read_any("optchain/sequence/s002.json")
+            self.assertTrue(entry["accepted"])
+            self.assertEqual(store.read_any("optchain/final-verdict")["verdict"], "identity")
 
     def test_sequence_accepts_verified_edits(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -335,6 +358,66 @@ class OptchainSequenceTest(unittest.TestCase):
             binary_sha = hashlib.sha256(store.read(revision, "evaluate/candidate/kernel.o")).hexdigest()
             self.assertEqual(binary_sha,
                              store.read_any("optchain/final-verdict")["sha256"])
+
+
+class OptchainVerifyBenchBaselineTest(unittest.TestCase):
+    """The bench gate's stock baseline is the no-edit oracle lineage: it must
+    cross unreplayable steps via their oracle states (optchain_verify bench
+    mode drives the deployed runner, which the _with_fake_bench tests fake
+    away at the cli level)."""
+
+    def _prepare(self, root: Path) -> Path:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        (tools / "bishengir-opt").write_text(OPT_SCRIPT_U)
+        work, status = run_prepare(root, fixture, tools)
+        assert status == 0
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT_U)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work
+
+    def test_bench_baseline_compiles_across_unreplayable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            self.assertTrue(chain["steps"][1]["unreplayable"])
+            tools = root / "tools"
+            stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+            # the remote task layout _optchain_runners stages on the host
+            seq = work / "optchain-sequence"
+            seq.mkdir()
+            fixture = seq / "fixture.py"
+            fixture.write_text(FIXTURE)
+            task = {"steps": chain["steps"], "module_attrs": chain.get("module_attrs"),
+                    "opt": str(tools / "bishengir-opt"),
+                    "hivmc_cmd": [str(tools / "hivmc"), "in", "-o", "out.o"],
+                    "stock_sha256": stock_sha, "target": None,
+                    "bench": {"fixture": str(fixture), "kernel": "demo",
+                              "env_key": "AOF_BENCH_N"}}
+            (seq / "task.json").write_text(json.dumps(task))
+            (seq / "stock.mlir").write_text(store.read_any("optchain/step-000.mlir").decode())
+            (seq / "bcandidate.mlir").write_text(
+                STATE_AFTER_C_U.replace('"work.op"', '"edited.op"'))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = optchain_verify.main(
+                    [str(seq / "task.json"), "bench", "--from", "3",
+                     "--candidate", str(seq / "bcandidate.mlir"),
+                     "--stock", str(seq / "stock.mlir"), "--regimes", "8"])
+            out = json.loads(buf.getvalue().strip().splitlines()[-1])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out["ok"], out.get("error"))
+            self.assertEqual(out["baseline_sha256"], stock_sha)
+            self.assertTrue(out["baseline_is_stock"])
+            self.assertEqual(out["regimes"]["8"]["cand"]["median"],
+                             out["regimes"]["8"]["stock"]["median"])
 
 
 if __name__ == "__main__":

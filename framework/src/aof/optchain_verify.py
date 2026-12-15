@@ -77,21 +77,33 @@ def main(argv=None):
         stock_obj = build_root / "stock.o"
         baseline_sha = None
         if not stock_obj.is_file():
-            stock_verdict = optchain.finish_chain(
-                steps, Path(opts["stock"]).read_text(), 0,
-                task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-                task["stock_sha256"], build_root / "stock", target=target)
-            if stock_verdict["verdict"] not in ("identity", "divergent"):
+            # The no-edit stock baseline IS the oracle lineage: there are no
+            # edits to propagate, so re-anchoring every step on its oracle
+            # state (unreplayable steps included) is exactly correct.  The
+            # unreplayable refusal in finish_chain protects EDITED candidates;
+            # the baseline advances like the sequence's unedited base lineage
+            # (reanchor=True) and is compiled here directly.
+            baseline_state, failed = optchain.advance_chain(
+                steps, Path(opts["stock"]).read_text(), 0, len(steps),
+                opt_bin, build_root / "stock", target, reanchor=True)
+            if failed is not None:
+                print(json.dumps({"ok": False, **failed}))
+                return 1
+            snap = build_root / "stock" / "finish-snapshot.mlir"
+            snap.write_text(optchain.ensure_module_attrs(baseline_state,
+                                                         task.get("module_attrs")))
+            stock_result = optchain._hivmc_compile(task["hivmc_cmd"], snap,
+                                                   build_root / "stock" / "finish.o", 900)
+            if stock_result["verdict"] == "failed":
                 print(json.dumps({"ok": False, "error": "stock compile failed"}))
                 return 1
-            baseline_sha = stock_verdict["sha256"]
+            baseline_sha = stock_result["sha256"]
             shutil.move(str(build_root / "stock" / "finish.o"), str(stock_obj))
         # The bench baseline is the SAME-PIPELINE no-edit replay object: the replay
         # has known canonical-gap divergence from the driver's stock npubin, so
         # comparing candidates against the driver stock would attribute the
         # pipeline's own penalty to the edits.  Identity with the driver stock
         # (task["stock_sha256"]) is recorded when it holds, not required.
-        baseline_sha = stock_verdict["sha256"] if not stock_obj.is_file() else None
         bench_cfg = task["bench"]
         fixture = Path(bench_cfg["fixture"])
         kernel = bench_cfg["kernel"]

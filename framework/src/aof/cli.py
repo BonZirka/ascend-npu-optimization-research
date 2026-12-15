@@ -1064,7 +1064,8 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         def finish(step, candidate_text):
             return optchain.finish_chain(chain["steps"], candidate_text, step,
                                          chain.get("module_attrs"), opt_bin, hivmc_cmd,
-                                         stock_sha, seq_dir / f"fin-{step:03d}", target)
+                                         stock_sha, seq_dir / f"fin-{step:03d}",
+                                         target=target)
 
         return advance, finish, chain, stock_sha, None, None
 

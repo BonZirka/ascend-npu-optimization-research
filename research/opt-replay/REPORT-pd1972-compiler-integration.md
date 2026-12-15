@@ -210,3 +210,44 @@ analysis showing the tail columns are unreachable under the captured
 specialization — the framework's own model is per-specialization, M=32 baked
 into the ttadapter).  That is the next pass capability; the pending bench
 will quantify its share of the agent's ~4-5 %.
+
+## 10. The shape-aware s124 elimination implemented and validated (2026-12-15, late)
+
+The clamp chain feeding the dynamic write extent is fully static-analyzable:
+%93 = min(a+16, max(a, 128)) - a with a = iv*16, a in [0, 112] from the
+enclosing scf.for's static bounds -> %93 = 16 provable from the IR alone,
+no shape hints needed (the user's hypothesis confirmed: the shape info is
+baked into the tile constants and loop bounds).
+
+Implemented in ave-late-optimize (commit 8c4d815d0):
+- `geqDiff(x, y, t)` — a recursive proof of x - y >= t over the clamp
+  idiom (minsi/maxsi/addi/affine-difference) with a conservative interval
+  fallback over loop-bound-derived ranges;
+- `isProvablyFullWrite` — the write op's destination subview's dynamic
+  extent provably covers the whole buffer;
+- the dead-fill scan now accepts a covering full-extent write: any read or
+  unknown-semantics consumer after it is safe, so the dead fill call is
+  erased and the now-uncalled outlined function cascades away.
+
+**Verification on the stock step-148 state**: the fused_1 fill call erased,
+the outlined function cascaded away (calls 11->10, funcs 10->9) — the
+agent's s124+s156 edits reproduced automatically.
+
+**Controlled A/B (compile-only)**: base e6568163 (deterministic, third
+identical run) vs pass 82775f68; the pass variant's final IR is 200,538
+chars vs the base's 219,735 (-8.7 %).
+
+**.text recovery**: base 6,460 B -> pass 6,368 B = **-92 bytes (-1.42 %)** —
+vs the sound-refusal version's -16 B.  The s124 class's ~-76 B of executed
+device work is recovered: our pass now takes the same real device-work
+reduction the agent's manual edit produced.
+
+**Device validation: the shape-aware pass object PASSES** (plus stock,
+candidate, and base) — the elimination is correct at the captured
+specialization.
+
+**Bench status**: still thermally noisy in the available windows (a 0.34
+ms outlier; the reference stock-vs-candidate delta flips sign between
+sessions), so the timing attribution remains pending a stable window.
+The correctness and device-work-reduction claims stand on the validation
+and the .text evidence.

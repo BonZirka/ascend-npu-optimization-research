@@ -2,6 +2,7 @@ import base64
 import contextlib
 import io
 import json
+import os
 import re
 import statistics
 import tempfile
@@ -9,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aof import agent, attribution, cli
+from aof import agent, attribution, cli, optchain, optchain_verify, roundtrip
 from hivm_fakes import read_store
 from test_optchain import INPUT
 from test_optchain_sequence import _chat_seq, _finish, _prepare, _wc, _with_fake_bench
@@ -110,6 +111,62 @@ class BenchNwayTest(unittest.TestCase):
                           for label, b64 in payload["variants"].items()},
                          dict(self.VARIANTS))
 
+    def test_device_script_expands_env_fixture_paths(self):
+        # cli.py stages the bench fixture/cache under $HOME/aof-sequence/<work>
+        # on the host; the device script must expand both ~ and $VAR or the
+        # warm run gets a nonexistent relative path.  The embedded script runs
+        # locally here with faked roundtrip runs, so the recorded fixture path
+        # shows exactly what the device would consume.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            work = home / "aof-sequence" / "w1"
+            work.mkdir(parents=True)
+            (work / "fixture.py").write_text("pass\n")
+            npubin = home / "npubin" / "demo.npubin"
+            npubin.parent.mkdir(parents=True)
+            npubin.write_bytes(b"STOCK-NPUBIN")
+            bench = {"fixture": "$HOME/aof-sequence/w1/fixture.py",
+                     "kernel": "demo",
+                     "cache_dir": "$HOME/aof-sequence/w1/cache"}
+            calls = []
+
+            def fake_run(fixture, work_dir, phase, timeout_s=1800, *,
+                         fixture_env=None, runtime_dir=None, **kw):
+                calls.append({"fixture": Path(fixture), "phase": phase,
+                              "runtime_dir": None if runtime_dir is None
+                              else Path(runtime_dir)})
+                return roundtrip.RunResult(0, "VALIDATION: PASS\n"
+                                              "AOF_BENCH: 10.0 ms/iter", "", 0.0)
+
+            def local_runner(script):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    try:
+                        exec(compile(script, "<bench-nway-device>", "exec"), {})
+                    except SystemExit:
+                        pass
+                return buf.getvalue()
+
+            with patch.dict(os.environ, {"HOME": str(home)}), \
+                 patch.object(roundtrip, "run_user_file", side_effect=fake_run), \
+                 patch.object(roundtrip, "find_npubin", side_effect=[None, npubin]):
+                res = attribution.bench_nway(
+                    bench, [("stock", b"STOCK-NPUBIN"), ("e1", b"EDIT-NPUBIN")],
+                    1, {"AOF_M": "32"}, local_runner)
+            self.assertTrue(res["ok"], res.get("error"))
+            self.assertEqual(res["rounds"], 1)
+            self.assertEqual({label: res["variants"][label]["median"]
+                              for label in ("stock", "e1")},
+                             {"stock": 10.0, "e1": 10.0})
+            expanded = work / "fixture.py"
+            self.assertEqual([c["fixture"] for c in calls], [expanded] * 5)
+            # cache_dir expanded too: the runs target cache_dir.parent
+            self.assertEqual([c["runtime_dir"] for c in calls], [work] * 5)
+            self.assertEqual(len(calls), 5)  # warm + 2 validations + 1 round x 2
+            self.assertTrue(calls[0]["phase"].endswith("-warm"))
+            self.assertEqual([c["phase"].rsplit("-", 1)[1] for c in calls[1:3]],
+                             ["stock", "e1"])
+
     def test_validation_failure_aborts_before_rounds(self):
         line = json.dumps({"ok": False,
                            "error": "validation failed: e2: exit 1: VALIDATION: FAIL",
@@ -149,6 +206,79 @@ class BenchNwayTest(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["variants"], {})
         self.assertIn("error", res)
+
+
+class OptchainVerifyBenchFixtureExpandTest(unittest.TestCase):
+    """The sequence bench's device runner consumes the staged bench config the
+    same way the N-way payload does: the $HOME-prefixed fixture path from
+    cli.py's --host staging must be expanded before the warm run."""
+
+    def test_bench_fixture_env_path_is_expanded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            seq = home / "aof-sequence" / "w1"
+            seq.mkdir(parents=True)
+            (seq / "fixture.py").write_text("pass\n")
+            (seq / "cand.mlir").write_text("CAND\n")
+            (seq / "stock.mlir").write_text("STOCK\n")
+            npubin = home / "npubin-demo.npubin"
+            npubin.write_bytes(b"STOCK-NPUBIN")
+            task = {"steps": [{"index": i} for i in range(4)],
+                    "module_attrs": None,
+                    "opt": str(seq / "bishengir-opt"),
+                    "hivmc_cmd": ["hivmc", "in", "-o", "out.o"],
+                    "stock_sha256": "22" * 32,
+                    "bench": {"fixture": "$HOME/aof-sequence/w1/fixture.py",
+                              "kernel": "demo"}}
+            (seq / "task.json").write_text(json.dumps(task))
+            calls = []
+
+            def fake_run(fixture, work_dir, phase, timeout_s=1800, *,
+                         fixture_env=None, runtime_dir=None, **kw):
+                calls.append({"fixture": Path(fixture), "phase": phase,
+                              "runtime_dir": None if runtime_dir is None
+                              else Path(runtime_dir)})
+                return roundtrip.RunResult(0, "AOF_BENCH: 5.0 ms/iter", "", 0.0)
+
+            def fake_finish(steps, candidate, frm, attrs, opt_bin, hivmc, stock_sha,
+                            build_dir, target=None):
+                build_dir = Path(build_dir)
+                build_dir.mkdir(parents=True, exist_ok=True)
+                (build_dir / "finish.o").write_bytes(b"CAND-OBJ")
+                return {"verdict": "identity", "sha256": "11" * 32}
+
+            def fake_advance(steps, state, lo, hi, opt_bin, build_dir, target,
+                             reanchor=True):
+                Path(build_dir).mkdir(parents=True, exist_ok=True)
+                return ("STOCK\n", None)
+
+            def fake_hivmc(cmd, snap, out, timeout):
+                Path(out).write_bytes(b"STOCK-OBJ")
+                return {"verdict": "ok", "sha256": "22" * 32}
+
+            buf = io.StringIO()
+            with patch.dict(os.environ, {"HOME": str(home)}), \
+                 patch.object(optchain, "finish_chain", side_effect=fake_finish), \
+                 patch.object(optchain, "advance_chain", side_effect=fake_advance), \
+                 patch.object(optchain, "_hivmc_compile", side_effect=fake_hivmc), \
+                 patch.object(roundtrip, "run_user_file", side_effect=fake_run), \
+                 patch.object(roundtrip, "find_npubin", side_effect=[None, npubin]), \
+                 contextlib.redirect_stdout(buf):
+                rc = optchain_verify.main(
+                    [str(seq / "task.json"), "bench", "--from", "3",
+                     "--candidate", str(seq / "cand.mlir"),
+                     "--stock", str(seq / "stock.mlir"),
+                     "--regimes", "8", "--rounds", "1"])
+            out = json.loads(buf.getvalue().strip().splitlines()[-1])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out["ok"], out.get("error"))
+            self.assertTrue(out["baseline_is_stock"])
+            expanded = seq / "fixture.py"
+            self.assertEqual([c["fixture"] for c in calls], [expanded] * 3)
+            self.assertTrue(calls[0]["phase"].endswith("warm-n8"))
+            self.assertEqual([c["runtime_dir"] for c in calls],
+                             [seq / "bench-runs" / "n8"] * 3)
+            self.assertEqual(out["regimes"]["8"]["stock"]["all"], [5.0])
 
 
 class OptchainAttributeTest(unittest.TestCase):

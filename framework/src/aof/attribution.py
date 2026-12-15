@@ -63,8 +63,11 @@ def _main():
     root.mkdir(parents=True, exist_ok=True)
     (root / "payload.json").write_text(json.dumps(payload, indent=1))
 
-    cache_dir = Path(payload["cache_dir"]).expanduser()
-    fixture = Path(payload["fixture"]).expanduser()
+    # the cli stages the fixture/cache under $HOME/aof-sequence/<work> on the
+    # host: expand both ~ and environment variables or the runs get a
+    # nonexistent relative path
+    cache_dir = Path(os.path.expanduser(os.path.expandvars(payload["cache_dir"])))
+    fixture = Path(os.path.expanduser(os.path.expandvars(payload["fixture"])))
     kernel_name = payload["npubin"]
     rounds = int(payload["rounds"])
     fixture_env = {str(k): str(v) for k, v in dict(payload["aof_m"]).items()}

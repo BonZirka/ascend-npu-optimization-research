@@ -21,6 +21,7 @@ interleaved rounds per regime (drift cancels); the measurements JSON is
 printed to stdout.
 """
 import json
+import os
 import shutil
 import statistics
 import sys
@@ -105,7 +106,10 @@ def main(argv=None):
         # pipeline's own penalty to the edits.  Identity with the driver stock
         # (task["stock_sha256"]) is recorded when it holds, not required.
         bench_cfg = task["bench"]
-        fixture = Path(bench_cfg["fixture"])
+        # the cli stages the fixture under $HOME/aof-sequence/<work> on the
+        # host: expand both ~ and environment variables or the warm run gets
+        # a nonexistent relative path
+        fixture = Path(os.path.expanduser(os.path.expandvars(bench_cfg["fixture"])))
         kernel = bench_cfg["kernel"]
         env_key = bench_cfg.get("env_key", "AOF_BENCH_N")
         run_root = work / "bench-runs"

@@ -172,3 +172,41 @@ compiles to an object only 0.4 % smaller than stock (46,632 vs 46,840 bytes)
 Conversely our 6.5 % IR reduction is real code-shape change (the fills are
 gone, the transfers widened).  The performance arbiter is the bench, not
 either IR metric.
+
+## 9. Correction: in-place dead-code census and the real device-work split
+
+The operator challenged the "object-neutral" claim.  The corrected analysis
+(in-place reachability, no cleanup) shows:
+
+**Dead-code census**: every version carries the same _mlir_ciface_* wrapper
+artifacts (the backend eliminates them at the object level) and ZERO
+non-wrapper dead functions.  The percentages differ only by the denominator:
+stock/base ~15.0 %, agent 32.8 %, fix 14.5 %.  Function-level dead code needs
+no cleanup from the pass.
+
+**The .text decomposition (real device code)**:
+
+| object | .text | delta |
+|---|---|---|
+| stock | 4,660 B | — |
+| agent (manual lineage) | 4,584 B | **-76 B (-1.6 %)** |
+| base (stock chain) | 6,460 B | — |
+| fix (chain + pass) | 6,444 B | **-16 B (-0.25 %)** |
+
+Decomposition: the s142 class (the vbrc fills + the widened nd2nz) = ~-16 B —
+captured by our pass.  The s124 class (the dead fill-call, whose body compiled
+to ~-60 B of executed machine code) is NOT captured — our sound refusal keeps
+the call, and the backend cannot eliminate a called function.
+
+**Correction of the earlier claims**: (a) the 59 % IR collapse IS cosmetic
+(address plumbing — it compiles to almost nothing); (b) but the s124 edit was
+NOT cosmetic: it removed instructions the device actually executed.  The
+earlier "object-neutral" observation applies to s156 alone.  The container
+sizes (51,008 B padded) hid this; the .text sections reveal it.
+
+**Conclusion**: the remaining automatable gap is the s124 class (~-60 B of
+executed device work), which requires a shape-aware proof (the constant-range
+analysis showing the tail columns are unreachable under the captured
+specialization — the framework's own model is per-specialization, M=32 baked
+into the ttadapter).  That is the next pass capability; the pending bench
+will quantify its share of the agent's ~4-5 %.

@@ -1456,3 +1456,56 @@ on a real PD-1972 boundary:
 
 The patch flow (diff → apply → verify → gate → ledger with both the patch
 and the materialized state) works end-to-end on the real kernel.
+
+### Follow-up 26: the agent's findings integrated as a compiler pass (2026-12-15)
+
+Per the operator's direction — integrate the agent's discoveries into the
+compiler itself as optimizations it previously missed — the fix-branch
+optimizations were ported to `feature/mcf-dev` (branch
+`test/mcf-dev-fix-port`, commits f22dc5f67 and later) and a new pass was
+implemented upstream:
+
+**`ave-late-optimize`** (bishengir/lib/Dialect/HIVMAVE/Transforms/
+AveLateOptimize.cpp) implements the three compiler-native classes the
+agent demonstrated at pass boundaries during the pd1972 gated lineage:
+
+1. **LICM-lite for the lowered hir/AVE region** (the s148 class).  The
+   stock pipeline never runs LICM after AVE conversion (the last
+   canonicalize is step 141 of 161), and the dialect's missing
+   memory-effect modeling makes standard analyses blind.  The pass hoists
+   pure ops (arith/affine/memref views) and global-memory loads out of scf
+   loops.  GM-load soundness: loads are hoisted only when rooted at an
+   input-tensor argument (tt.tensor_kind = 0), the loop's GM write roots
+   (argument-level alias partitioning, wildcard for fabricated pointers)
+   exclude the load's root, and the loop cannot write GM.  Verified
+   against the stock step-148 state: the reinterpret_cast+load pair moves
+   to function level exactly as the agent's manual edit did; op counts
+   preserved.
+2. **Dead outlined-fill-call elimination** (the s124/s156 class), with a
+   position-independent soundness rule: a void call to a single-arg
+   fill helper is dead iff no user of the written buffer's view closure
+   observes it anywhere in the caller (writes-only or pure views pass;
+   unknown-semantics users count as reads).  Callee guards: single-block,
+   single-arg, no sync_block ops, no GM writes, writes contained to the
+   argument and local scratch.  On the pd1972 stock state this rule
+   correctly KEEPS the fills (the zero-padded tail rows are consumed by
+   the outlined compute calls), which revealed the agent's s124/s142
+   removals as M=32-spec-specific semantic judgments rather than sound
+   compiler transformations.
+3. **Uncalled private-function removal** (the s156 class), cascading the
+   function's body.
+
+**Controlled A/B result (compile-only)**: stock oracle state 148 advanced
+148->161 through the mcf-dev-fix opt chained (reanchor=False) twice — once
+raw, once after a single `-ave-late-optimize` invocation — and compiled by
+the capture's hivmc.  Both objects compile: base
+e6568163c57a95fa65a42ebec7b2d963... and pass
+606342fff34e2681cf318cf05388724c6... — the pass's effect propagates
+through the full downstream pipeline into the object.
+
+**Device measurement deferred**: the A5 box is currently unusable for
+device work (co-tenant saturation/wedge; even the byte-identical stock
+canary hangs).  An auto-retry loop on A5run (oc-tmp/pass_ab_retry.sh)
+runs the stock canary every 10 minutes and executes the interleaved
+base-vs-pass bench (5 rounds, M=32, plus stock/candidate reference
+rounds) as soon as the device recovers.

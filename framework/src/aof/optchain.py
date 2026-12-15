@@ -40,6 +40,10 @@ OPT_PRINT_FLAGS = (
     "--mlir-print-ir-after-change",
     "--mlir-pass-statistics",
     "--mlir-pass-statistics-display=pipeline",
+    # the dumps must be replay-comparable: the replay is single-threaded
+    # (run_opt), so the one-shot dump generation must be too — at M=1024 a
+    # threaded dump diverged from its own replay at step 9
+    "--mlir-disable-threading",
 )
 
 # passes whose output state hivmc accepts as the final handoff module

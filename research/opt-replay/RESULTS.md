@@ -1561,3 +1561,41 @@ seq-era cherry-picks it rides on) ran on the seq3 lineage:
   invocation.  Consider a device-timed fixture variant (npu synchronize
   per iteration or profiler-based timing) as a separate improvement —
   the host-timed methodology is load-sensitive by construction.
+
+### Follow-up 27: the paired widen-and-drop rewrite implemented (2026-12-15, evening)
+
+The compiler-legal s142 class is now automated in ave-late-optimize
+(commit b76fb3e6c on test/mcf-dev-fix-port).  The phase
+widenPartialDmaOverFill detects:
+
+- a hivm.hir.vbrc zero-fill of a fixed-extent fragment,
+- a hivm.hir.nd2nz transferring the clamped dynamic extent into the same
+  fragment (typically nested in the tail-case
+  scf.if{hivm.unlikely_condition} region),
+- the nd2nz's source chain rooted at a reinterpret_cast whose static shape
+  exactly covers the fragment's ND extent ([d0*d2, d1*d3]);
+
+and rewrites the nd2nz to the full source view and the full fragment,
+dropping the fill.  Because the widened source covers the fragment
+exactly, the fill value is irrelevant and the removal is sound for any
+runtime dims under the ttadapter padded-GM-layout ABI.
+
+Verification against the stock step-142 state: the pass produces the
+agent's exact widened nd2nz forms (ins 32x16 strided<[128,1]>, outs
+2x2x16x8 cbuf) with all three vbrc fills removed — the same IR the agent
+produced by hand at that boundary.  At the step-148 state the pass fires
+both phases (this rewrite plus the LICM-lite hoist).
+
+**Controlled A/B at the 142 boundary (compile-only)**: the oracle-142
+chained 142->161 through the mcf-dev-fix opt with and without the pass at
+the 142/148 boundaries.  Both handoffs compile: base
+e6568163c57a95fa65a42ebec7b2d963 (byte-identical to the previous run's
+baseline — the chain replay is deterministic) and pass
+20e613c9f9ec92f690e6b23b24bd2981915562f55caf93f89461dffc755e18df (the
+pass variant final IR is 14 KB smaller than the baseline's — the s142
+shrink propagates through the whole downstream pipeline).
+
+Device validation + 5-round interleaved bench (base vs pass, plus
+stock/candidate references) is armed behind the canary auto-retry on A5run
+(oc-tmp/retry2.sh -> pass-ab-retry2.log): as soon as the box frees up the
+stock canary passes and the bench runs unattended.

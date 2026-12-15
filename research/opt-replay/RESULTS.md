@@ -1431,3 +1431,28 @@ replay + hivmc).  Correction applied:
    agent's shape is absent, and the upstream's own end-to-end path is
    untestable on this box (their Triton front-end wrapper is broken and
    the a5 binary is unavailable).
+
+### Follow-up 25 addendum 9: diff-based editing exercised on a real boundary (2026-12-14)
+
+The seq-era framework commits (f836458..25e21fc) were discovered stranded
+on the tla branch and cherry-picked onto main (with integration fixups:
+the bench-gate stub signature, and the patch test's diff base now derived
+via the same advance_chain call the framework uses).  Then diff-based
+editing (the agent submits `candidate.patch`, the framework applies it
+via optchain.patching and feeds apply-errors back as repair rounds) ran
+on a real PD-1972 boundary:
+
+- work dir aof-work/pd1972-diff1, boundary 124 (convert-arith-to-hivmave),
+  the seq3 flags verbatim;
+- the agent submitted a 4.3 KB unified diff (vs the ~60 KB full state the
+  seq3-era runs re-typed), applied on the FIRST attempt (compile_attempts
+  = [True]);
+- **ACCEPTED in turns=4** (the same boundary took turns=9 with full-file
+  editing in seq3);
+- the edit: three provably-dead partial-tile zero-fill `scf.if` blocks
+  removed from the AIC k-loop — compiles to the stock object (identity;
+  codegen-neutral, unlike seq3's s124 which changed codegen — a different
+  edit proposal by the agent, not a framework difference).
+
+The patch flow (diff → apply → verify → gate → ledger with both the patch
+and the materialized state) works end-to-end on the real kernel.

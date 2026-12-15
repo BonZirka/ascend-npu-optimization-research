@@ -140,3 +140,35 @@ at the 142/148 boundaries.
   contract is ever questioned.
 - The pass guards are conservative by design: unmatched patterns are left
   untouched, and every rewrite is a pure operand retarget + fill erase.
+
+## 8. Final-IR comparison (post-chain, pre-hivmc)
+
+Four finals exist.  base/fix come from the same mcf-dev-fix chain (the clean
+pair); stock/agent come from the wheel chain of the earlier lineage run.
+
+| final | size | lines | llvm.func | llvm.call | ptrtoint | getelementptr |
+|---|---|---|---|---|---|---|
+| stock (wheel chain) | 218,142 | 2,580 | 30 | 42 | 26 | 33 |
+| agent (wheel chain) | **89,794** | **1,032** | **27** | 37 | **0** | **6** |
+| base (mcf-dev-fix chain) | 220,576 | 2,617 | 30 | 42 | 29 | 36 |
+| fix (mcf-dev-fix chain + pass) | **206,144** | **2,441** | 28 | **38** | 29 | 36 |
+
+**base vs fix (-6.5 %)**: the s142-class rewrite plus the chain's cleanup —
+sub -6, select -4, call -4, add -2, icmp -2, sdiv -2, func -2; the loads,
+muls and intrinsics unchanged (the real compute untouched).
+
+**stock vs agent (-59 %)**: an order of magnitude larger than our -6.5 %.
+The mechanism: the agent's s124 removed the dead fill CALL, which killed the
+outlined function (s156), which unlocked the downstream collapse of all its
+address-computation plumbing (ptrtoint 26 -> 0, getelementptr 33 -> 6,
+struct/insertvalue machinery -894/-663).  Our pass refuses the s124 class
+(unsound in general), so the outlined functions stay and their plumbing
+stays.
+
+**The trap — IR size is not device code**: the agent's 59 % IR collapse
+compiles to an object only 0.4 % smaller than stock (46,632 vs 46,840 bytes)
+— the backend had already eliminated the dead functions at the object level
+(s156 was object-neutral).  The collapse is IR plumbing, not device work.
+Conversely our 6.5 % IR reduction is real code-shape change (the fills are
+gone, the transfers widened).  The performance arbiter is the bench, not
+either IR metric.

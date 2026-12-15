@@ -212,6 +212,8 @@ def parse_args(argv=None):
     p_oc_attr.add_argument("--aof-m", type=int, default=32,
                            help="fixture regime value for the device bench "
                                 "(AOF_M env, default 32)")
+    p_oc_attr.add_argument("--npu", default=None,
+                           help="pin the bench to this NPU id (sets ASCEND_RT_VISIBLE_DEVICES)")
     p_oc_attr.add_argument("--bench-env-cmd", default=None,
                            help="command sourced before the device bench (e.g. the CANN "
                                 "set_env.sh on the --host)")
@@ -1523,7 +1525,8 @@ def do_optchain_attribute(args, store: CheckpointStore) -> int:
                          _prefix_object_bytes(work_dir, verdict, args.host, stage,
                                               prefix["label"])))
     result = attribution.bench_nway(bench_nway_cfg, variants, args.rounds,
-                                    {"AOF_M": str(args.aof_m)}, bench_runner)
+                                    ({"AOF_M": str(args.aof_m), **({"ASCEND_RT_VISIBLE_DEVICES": str(args.npu)}
+                                if getattr(args, "npu", None) else {})}, bench_runner)
     if not result.get("ok"):
         print(f"[aof] attribute bench FAILED: {result.get('error')}")
         return 1

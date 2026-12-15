@@ -1524,9 +1524,11 @@ def do_optchain_attribute(args, store: CheckpointStore) -> int:
         variants.append((prefix["label"],
                          _prefix_object_bytes(work_dir, verdict, args.host, stage,
                                               prefix["label"])))
+    bench_env = {"AOF_M": str(args.aof_m)}
+    if getattr(args, "npu", None):
+        bench_env["ASCEND_RT_VISIBLE_DEVICES"] = str(args.npu)
     result = attribution.bench_nway(bench_nway_cfg, variants, args.rounds,
-                                    ({"AOF_M": str(args.aof_m), **({"ASCEND_RT_VISIBLE_DEVICES": str(args.npu)}
-                                if getattr(args, "npu", None) else {})}, bench_runner)
+                                    bench_env, bench_runner)
     if not result.get("ok"):
         print(f"[aof] attribute bench FAILED: {result.get('error')}")
         return 1

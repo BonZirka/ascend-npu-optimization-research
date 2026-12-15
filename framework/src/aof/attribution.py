@@ -3,6 +3,7 @@
 import base64
 import json
 import statistics
+from pathlib import Path
 from typing import TypedDict
 
 
@@ -20,10 +21,11 @@ def lineage_prefixes(chain: dict, entries: list[dict]) -> list[Prefix]:
     ``advance_from = 0``. Each accepted ledger entry (in boundary order)
     becomes a row whose state is the accepted candidate text and whose
     ``advance_from`` is the entry's step — ``None`` when that step is the
-    hivmc-entry boundary (``len(chain["steps"]) - 1``), since nothing
-    remains to advance into. Rejected entries are skipped.
+    hivmc-entry boundary (``chain["snapshot_step"]``; real chains are
+    1-based, so the entry step equals the last step index there), since
+    nothing remains to advance into. Rejected entries are skipped.
     """
-    boundary = len(chain["steps"]) - 1
+    boundary = chain.get("snapshot_step", len(chain["steps"]) - 1)
     prefixes: list[Prefix] = [Prefix(
         label="stock", index=0, state=chain["steps"][0]["oracle_state"],
         advance_from=0,
@@ -151,8 +153,16 @@ def bench_nway(bench, variants: list[tuple[str, bytes]], rounds: int, env: dict,
     """
     if not variants:
         raise ValueError("bench_nway needs at least one variant")
+    cache_dir = bench.get("cache_dir") or "~/oc-tmp/attribute/cache"
+    if Path(cache_dir).name != "cache":
+        # the device swap seeds cache_dir.parent/cache (run_user_file pins
+        # TRITON_CACHE_DIR to <runtime>/cache) — a differently named pre-seeded
+        # dir would make the npubin swap a silent no-op
+        raise ValueError(
+            f"bench cache_dir must be named 'cache' (the device swap targets "
+            f"{Path(cache_dir).parent / 'cache'}): got {cache_dir!r}")
     payload = {
-        "cache_dir": bench.get("cache_dir") or "~/oc-tmp/attribute/cache",
+        "cache_dir": cache_dir,
         "npubin": bench["kernel"],
         "fixture": bench["fixture"],
         "aof_m": {str(k): str(v) for k, v in dict(env or {}).items()},

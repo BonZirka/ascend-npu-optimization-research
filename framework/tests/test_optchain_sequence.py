@@ -73,11 +73,20 @@ def _finish(proposal=True):
     return {"function": {"name": "finish", "arguments": json.dumps({"proposal": proposal})}}
 
 
-def _with_fake_bench(ratios_seq):
-    """Patch cli._optchain_runners so the local runners gain a scripted bench closure."""
+@contextlib.contextmanager
+def _with_fake_bench(ratios_seq, *, finish_shas=None, nway=None):
+    """Patch cli._optchain_runners so the local runners gain a scripted bench closure.
+
+    finish_shas scripts the finish verdicts: each finish writes the sha text
+    as the fin-<step>/finish.o object (the path the command reads back),
+    records (step, finished_text) into the second yielded list and returns
+    {"verdict": "identity", "sha256": sha}.  nway scripts the bench_nway
+    runner stdout; the first yielded list collects the scripts handed to the
+    (patched) runner transport."""
     real = cli._optchain_runners
     if isinstance(ratios_seq, dict):
         ratios_seq = [ratios_seq]
+    finish_calls = []
 
     def wrapper(work_dir, store, host, remote_python, remote_src, bench=None,
                 target=None, opt_binary=None):
@@ -90,9 +99,32 @@ def _with_fake_bench(ratios_seq):
             return {"ok": True, "regimes": {
                 n: {"stock": {"median": 1.0}, "cand": {"median": r}} for n, r in ratios.items()}}
 
+        if finish_shas is not None:
+            shas = list(finish_shas)
+
+            def finish(step, candidate_text):
+                fin = work_dir / "optchain-sequence" / f"fin-{step:03d}"
+                fin.mkdir(parents=True, exist_ok=True)
+                sha = shas.pop(0) if len(shas) > 1 else shas[0]
+                (fin / "finish.o").write_text(sha)
+                finish_calls.append((step, candidate_text))
+                return {"verdict": "identity", "sha256": sha,
+                        "snapshot": str(fin / "finish-snapshot.mlir")}
+
         return advance, finish, chain, stock_sha, stage, bench
 
-    return patch.object(cli, "_optchain_runners", side_effect=wrapper)
+    with patch.object(cli, "_optchain_runners", side_effect=wrapper):
+        if nway is None:
+            yield None
+            return
+        scripts = []
+
+        def nway_runner(script):
+            scripts.append(script)
+            return nway
+
+        with patch.object(cli, "_attribute_bench_runner", return_value=nway_runner):
+            yield scripts, finish_calls
 
 
 class OptchainSequenceTest(unittest.TestCase):

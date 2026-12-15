@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, checkpoint_archive, optchain, patching, roundtrip, smoke, triton_archive
+from . import agent, archive, attribution, checkpoint_archive, optchain, patching, roundtrip, smoke, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -199,6 +199,38 @@ def parse_args(argv=None):
     p_oc_accept.add_argument("--step", type=int, required=True)
     p_oc_accept.add_argument("--review", action="store_true",
                              help="flag the step for agent review instead of accepting it")
+
+    p_oc_attr = sub.add_parser("optchain-attribute",
+                               help="attribute the accepted sequence edits: finish every "
+                                    "lineage prefix (stock + each accepted edit advanced to "
+                                    "the hivmc entry), bench all prefix objects N-way "
+                                    "against each other on the device and store "
+                                    "optchain/attribute.json")
+    p_oc_attr.add_argument("work_dir", type=Path)
+    p_oc_attr.add_argument("--rounds", type=int, default=5,
+                           help="interleaved bench rounds per prefix (default 5)")
+    p_oc_attr.add_argument("--aof-m", type=int, default=32,
+                           help="fixture regime value for the device bench "
+                                "(AOF_M env, default 32)")
+    p_oc_attr.add_argument("--bench-env-cmd", default=None,
+                           help="command sourced before the device bench (e.g. the CANN "
+                                "set_env.sh on the --host)")
+    p_oc_attr.add_argument("--target", default=None,
+                           help="pass --target=VALUE to every bishengir-opt replay "
+                                "invocation (advance/finish), matching the captured "
+                                "compiler's target")
+    p_oc_attr.add_argument("--opt-binary", default=None,
+                           help="bishengir-opt binary for the replay (a path on the "
+                                "--host when hosting remotely; default: next to the "
+                                "captured compiler)")
+    p_oc_attr.add_argument("--host", default=None,
+                           help="run the verification and the device bench on this ssh "
+                                "host (the toolchain host); without it both run locally "
+                                "next to the captured command")
+    p_oc_attr.add_argument("--remote-python", default="python3",
+                           help="python interpreter for the remote verification runner")
+    p_oc_attr.add_argument("--remote-src", default="~/aof/src",
+                           help="framework source path on the verification host")
 
     args = parser.parse_args(argv)
     if args.command in ("roundtrip", "prepare"):
@@ -1377,6 +1409,152 @@ def _optchain_lineage_step(store: CheckpointStore) -> int:
         return 0
 
 
+def _optchain_ledger(store: CheckpointStore) -> list[dict]:
+    """The sequence's per-boundary ledger entries in boundary order; accepted
+    entries carry their candidate text as mlir (the lineage_prefixes input).
+    Carried entries re-appear in every later checkpoint, hence the dedup."""
+    found = {}
+    for checkpoint in store.history():
+        for name in store.keys(checkpoint.id):
+            if name.startswith("optchain/sequence/s") and name.endswith(".json"):
+                found[name] = store.read(checkpoint.id, name)
+    entries = []
+    for entry in sorted(found.values(), key=lambda e: e["step"]):
+        if entry.get("accepted"):
+            candidate = store.read_any(f"optchain/sequence/s{entry['step']:03d}.mlir")
+            entry = {**entry, "mlir": candidate.decode(errors="replace")}
+        entries.append(entry)
+    return entries
+
+
+def _attribute_bench_runner(work_dir: Path, host: str | None, remote_python: str,
+                            remote_src: str, env_cmd: str | None, stage: str | None):
+    """runner(script) transport for bench_nway's device script: without --host
+    the script runs on this host; --host stages it into the sequence work area
+    and runs it over ssh with the CANN env sourced (the same transport the
+    sequence's bench closure uses)."""
+    seq_dir = work_dir / "optchain-sequence"
+
+    def runner(script):
+        path = seq_dir / "bench-nway.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(script)
+        if host is None:
+            proc = subprocess.run([sys.executable, str(path)], capture_output=True,
+                                  text=True, timeout=3600)
+            return proc.stdout
+        env_prefix = (f"source {env_cmd} >/dev/null 2>&1; " if env_cmd else "")
+        subprocess.run(["rsync", "-qz", str(path),
+                        f"{host}:aof-sequence/{work_dir.name}/bench-nway.py"],
+                       check=True, capture_output=True, timeout=1800)
+        remote_cmd = (f"bash -ic '{env_prefix}export PYTHONPATH={remote_src}; "
+                      f"{remote_python} {stage}/bench-nway.py'")
+        proc = subprocess.run(["ssh", host, remote_cmd], capture_output=True,
+                              text=True, timeout=3600)
+        return proc.stdout
+
+    return runner
+
+
+def _prefix_object_bytes(work_dir: Path, verdict: dict, host: str | None,
+                         stage: str | None, label: str) -> bytes:
+    """The finished prefix object: local mode reads it next to the finish
+    snapshot; --host mode fetches the staged finish.o (every finish overwrites
+    it, so each prefix is captured right after its own finish)."""
+    if stage is None:
+        return (Path(verdict["snapshot"]).parent / "finish.o").read_bytes()
+    local = work_dir / "optchain-sequence" / f"attr-{label}.npubin"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["scp", "-q", f"{host}:aof-sequence/{work_dir.name}/finish.o",
+                    str(local)], check=True, capture_output=True, timeout=1800)
+    return local.read_bytes()
+
+
+def do_optchain_attribute(args, store: CheckpointStore) -> int:
+    work_dir = args.work_dir.resolve()
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    if case_meta.get("prepare_failed"):
+        raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); optchain unavailable")
+    if not _optchain_chain_present(store):
+        raise SystemExit("no captured chain in this work dir; run optchain-capture first")
+    chain = store.read_any("optchain/chain")
+    prefixes = attribution.lineage_prefixes(chain, _optchain_ledger(store))
+    print(f"[aof] attribute: {len(prefixes)} prefixes "
+          f"(stock + {len(prefixes) - 1} accepted edits), "
+          f"hivmc entry at step {chain['snapshot_step']}")
+    # staging config for _optchain_runners's --host branch (fixture + stock
+    # rsync); the N-way bench itself consumes {fixture, kernel} + its own
+    # rounds/env params
+    bench_cfg = {"regimes": [args.aof_m], "rounds": args.rounds,
+                 "env_cmd": args.bench_env_cmd, "env_key": "AOF_M"}
+    advance, finish, _chain, _stock_sha, stage, _bench = _optchain_runners(
+        work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg,
+        args.target, args.opt_binary)
+    fixture = Path(case_meta["user_file"])
+    bench_nway_cfg = {"kernel": case_meta["kernel_name"],
+                      "fixture": (str(fixture) if stage is None
+                                  else f"{stage}/{fixture.name}")}
+    bench_runner = _attribute_bench_runner(work_dir, args.host, args.remote_python,
+                                           args.remote_src, args.bench_env_cmd, stage)
+    snap = chain["snapshot_step"]
+    variants = []
+    verdicts = {}
+    for prefix in prefixes:
+        state = prefix["state"]
+        if prefix["advance_from"] is not None:
+            # stock (advance_from 0) re-anchors on the oracle states exactly
+            # like the sequence's unedited base lineage; edited prefixes must
+            # chain pass outputs or the re-anchor would discard their edits
+            advanced, failed = advance(prefix["advance_from"], snap, state,
+                                       reanchor=prefix["advance_from"] == 0)
+            if failed is not None:
+                print(f"[aof] prefix {prefix['label']}: advance FAILED at "
+                      f"{failed.get('failed_at')} ({failed.get('arg')}): "
+                      f"{str(failed.get('error'))[:160]}")
+                return 1
+            state = advanced
+        verdict = finish(snap, state)
+        if verdict["verdict"] not in ("identity", "divergent"):
+            print(f"[aof] prefix {prefix['label']}: finish FAILED "
+                  f"({verdict.get('error') or verdict.get('verdict')})")
+            return 1
+        verdicts[prefix["label"]] = verdict
+        variants.append((prefix["label"],
+                         _prefix_object_bytes(work_dir, verdict, args.host, stage,
+                                              prefix["label"])))
+    result = attribution.bench_nway(bench_nway_cfg, variants, args.rounds,
+                                    {"AOF_M": str(args.aof_m)}, bench_runner)
+    if not result.get("ok"):
+        print(f"[aof] attribute bench FAILED: {result.get('error')}")
+        return 1
+    stock_median = result["variants"]["stock"]["median"]
+    rows = []
+    for label, _obj in variants:
+        measured = result["variants"][label]
+        rows.append({
+            "label": label,
+            "object_sha256": verdicts[label]["sha256"],
+            "samples": measured["all"],
+            "median": measured["median"],
+            "delta_vs_stock": measured["median"] - stock_median,
+            "ratio": measured["median"] / stock_median,
+        })
+    report = {"prefixes": rows, "rounds": args.rounds, "aof_m": args.aof_m,
+              "created": datetime.now().isoformat(timespec="seconds")}
+    with store.transaction("optchain/attribute", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        tx.put("optchain/attribute.json", report)
+    print(f"[aof] attribution table (rounds={args.rounds}, aof_m={args.aof_m}):")
+    print("  prefix  object            median(ms)  delta_vs_stock  ratio")
+    for row in rows:
+        print(f"  {row['label']:<7} {row['object_sha256'][:16]}  "
+              f"{row['median']:>10.4f}  {row['delta_vs_stock']:>+13.4f}  "
+              f"{row['ratio']:.3f}x")
+    print(f"[aof] attribute stored: optchain/attribute.json "
+          f"(checkpoint {tx.checkpoint.id})")
+    return 0
+
+
 def _optchain_chain_present(store: CheckpointStore) -> bool:
     try:
         store.read_any("optchain/chain")
@@ -1687,6 +1865,8 @@ def main(argv=None):
         return do_optchain_accept(args, store)
     if args.command == "optchain-sequence":
         return do_optchain_sequence(args, store)
+    if args.command == "optchain-attribute":
+        return do_optchain_attribute(args, store)
     if args.command in ("prepare", "roundtrip"):
         with store.transaction("prepare", fresh=True) as tx:
             status = do_prepare(args, args.work_dir, tx)

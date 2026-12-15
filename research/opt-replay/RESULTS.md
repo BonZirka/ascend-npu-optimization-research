@@ -1537,3 +1537,27 @@ Deeper IR analysis revised the s124/s142 verdicts:
   fill (sound because the first touch after the fill is a full-extent
   overwrite).  The current closure-never-read rule correctly refuses the
   un-paired fill removal and would need this predecessor rewrite to fire.
+
+### Follow-up 25 addendum 10: the attribution machinery works; the box is too contended for clean numbers (2026-12-14)
+
+`optchain-attribute` (commits c96e70e, 01c944d, af87a9a, 0c48147, plus the
+seq-era cherry-picks it rides on) ran on the seq3 lineage:
+
+- **The prefix machinery is exact**: the five prefixes reconstructed
+  stock/e1/e2/e3/e4, and every prefix object compiled to the *expected*
+  sha — 84f8405e (stock), 82bc13bd (e1), 2ca1dcb4 (e2), ffcc7409 (e3 = e4,
+  the object-neutral s156 edit) — byte-identical to the seq3 per-boundary
+  objects.  The replay + finish + capture chain is correct end to end.
+- **Two bench runs are noise-contaminated**:
+  run 1 (device 0, NPU in Alarm with a 51 GB leak): medians inflated ~4x
+  (0.065-0.087 ms) and the identical-bytes e3/e4 rows "differed" by +13.9%
+  — physically impossible, pure contention noise;
+  run 2 (--npu 1, device OK but the box at load 210 with 230 users): all
+  variants flat (0.999-1.008x) at ~0.115 ms — the fixture's host-timed
+  30-launch loop is dominated by host-side launch overhead under that
+  load, so no variant can differentiate.
+- **Follow-up**: re-run the attribution bench when the box is quiet
+  (load < ~50); the prefix objects are stable and the command is one
+  invocation.  Consider a device-timed fixture variant (npu synchronize
+  per iteration or profiler-based timing) as a separate improvement —
+  the host-timed methodology is load-sensitive by construction.

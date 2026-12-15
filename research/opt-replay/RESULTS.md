@@ -1509,3 +1509,31 @@ canary hangs).  An auto-retry loop on A5run (oc-tmp/pass_ab_retry.sh)
 runs the stock canary every 10 minutes and executes the interleaved
 base-vs-pass bench (5 rounds, M=32, plus stock/candidate reference
 rounds) as soon as the device recovers.
+
+### Follow-up 26 correction + the compiler-legal path (2026-12-15, later)
+
+Deeper IR analysis revised the s124/s142 verdicts:
+
+- **s142 is sound in general, not spec-specific.**  The agent's edit widened
+  the nd2nz transfers from the clamped dynamic extent (ins ?x?, outs
+  ?x?x16x8) to the full static fragment (ins 32x16, the full-tile view;
+  outs 2x2x16x8), keeping pad_mode = <PadValue> pad_value = 0.0.  The
+  fixed-extent CBUF fragment the mmadL1 reads whole is therefore fully
+  defined by the DMA for ANY runtime dims, making the three vbrc fills and
+  their barriers redundant.  This is the compiler-legal pattern: *when a
+  partial-extent DMA feeds a fixed-extent consumer, widen the transfer to
+  the full fragment and drop the separate on-device fill*.  It rests on the
+  ttadapter's padded-GM-layout contract.  The earlier "M=32-specific"
+  judgment applied only to s124.
+- **s124 remains unsound in general**: the UB-tile copy can only left-pad,
+  and the consumer (outlined vf_1) reads the full static 8x16 unmasked —
+  the right-side tail fill is live for partial shapes.  Confirmed by
+  reading vf_1's body: scf.for over 8 rows, [1, 16] subviews, no extent
+  masking.
+- **The pass extension that would make the class automatic**: a paired
+  rewrite in ave-late-optimize — detect fill(B) + a partial-extent DMA
+  into B + a fixed-extent consumer of B; widen the DMA to the full
+  fragment (pad_mode zero, pad_value = the fill's constant); then drop the
+  fill (sound because the first touch after the fill is a full-extent
+  overwrite).  The current closure-never-read rule correctly refuses the
+  un-paired fill removal and would need this predecessor rewrite to fire.

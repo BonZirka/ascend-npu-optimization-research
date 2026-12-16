@@ -12,7 +12,9 @@
         --stock S --regimes N1,N2 [--rounds R]
 
 The task JSON carries: steps (chain metas), module_attrs, opt (bishengir-opt
-path), hivmc_cmd, stock_sha256 and, for bench, {"fixture", "kernel"}.
+path), hivmc_cmd, stock_sha256 (the fixture npubin's sha), hivmc_stock_sha256
+(the hivmc-path stock reference recorded by the prepare's identity gate —
+verdicts prefer it) and, for bench, {"fixture", "kernel"}.
 For "advance", state/candidate names the input lineage file and the advanced
 state is written next to it as <state>.advanced.  For "finish", candidate
 names the edited state and the verdict JSON is printed to stdout.  For
@@ -20,6 +22,7 @@ names the edited state and the verdict JSON is printed to stdout.  For
 interleaved rounds per regime (drift cancels); the measurements JSON is
 printed to stdout.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -28,6 +31,27 @@ import sys
 from pathlib import Path
 
 from . import optchain
+
+
+def verdict_reference_sha(task_or_store) -> str:
+    """The reference sha that finish/validate verdicts compare against:
+    hivmc_stock_sha256 (the hivmc-path stock bytes, recorded by the prepare's
+    mismatch-tolerant identity gate) when present and non-empty, else
+    stock_sha256 (the fixture npubin's sha; the pre-change task JSONs, whose
+    stock is the hivmc-path bytes anyway).  Accepts the task JSON dict or the
+    local CheckpointStore (reads prepare/hivmc-identity and
+    prepare/kernel.npubin)."""
+    if isinstance(task_or_store, dict):
+        hivmc_sha = task_or_store.get("hivmc_stock_sha256")
+        stock_sha = task_or_store["stock_sha256"]
+    else:
+        store = task_or_store
+        try:
+            hivmc_sha = store.read_any("prepare/hivmc-identity").get("hivmc_stock_sha256")
+        except KeyError:
+            hivmc_sha = None
+        stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+    return hivmc_sha or stock_sha
 
 
 def main(argv=None):
@@ -58,7 +82,7 @@ def main(argv=None):
         candidate = Path(opts["candidate"]).read_text()
         verdict = optchain.finish_chain(steps, candidate, int(opts["from"]),
                                         task.get("module_attrs"), opt_bin,
-                                        task["hivmc_cmd"], task["stock_sha256"], work,
+                                        task["hivmc_cmd"], verdict_reference_sha(task), work,
                                         target=target)
         print(json.dumps(verdict))
         return 0 if verdict["verdict"] in ("identity", "divergent") else 1
@@ -70,7 +94,7 @@ def main(argv=None):
         cand_verdict = optchain.finish_chain(
             steps, Path(opts["candidate"]).read_text(), int(opts["from"]),
             task.get("module_attrs"), opt_bin, task["hivmc_cmd"],
-            task["stock_sha256"], build_root / "cand", target=target)
+            verdict_reference_sha(task), build_root / "cand", target=target)
         if cand_verdict["verdict"] not in ("identity", "divergent"):
             print(json.dumps({"ok": False, "error": "candidate compile failed"}))
             return 1
@@ -103,8 +127,10 @@ def main(argv=None):
         # The bench baseline is the SAME-PIPELINE no-edit replay object: the replay
         # has known canonical-gap divergence from the driver's stock npubin, so
         # comparing candidates against the driver stock would attribute the
-        # pipeline's own penalty to the edits.  Identity with the driver stock
-        # (task["stock_sha256"]) is recorded when it holds, not required.
+        # pipeline's own penalty to the edits.  Identity with the verdict
+        # reference (verdict_reference_sha: the hivmc-path stock bytes when the
+        # prepare recorded them, else the driver stock) is recorded when it
+        # holds, not required.
         bench_cfg = task["bench"]
         # the cli stages the fixture under $HOME/aof-sequence/<work> on the
         # host: expand both ~ and environment variables or the warm run gets
@@ -117,7 +143,7 @@ def main(argv=None):
         out = {"ok": True, "rounds": rounds, "regimes": {},
                "env_key": env_key,
                "baseline_sha256": baseline_sha,
-               "baseline_is_stock": baseline_sha == task["stock_sha256"]}
+               "baseline_is_stock": baseline_sha == verdict_reference_sha(task)}
         for n in regimes:
             runtime = run_root / f"n{n}"
             runtime.mkdir(parents=True, exist_ok=True)

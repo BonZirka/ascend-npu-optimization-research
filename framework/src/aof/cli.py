@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, attribution, checkpoint_archive, optchain, patching, roundtrip, smoke, triton_archive
+from . import agent, archive, attribution, checkpoint_archive, optchain, optchain_verify, patching, roundtrip, smoke, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -1018,7 +1018,9 @@ def do_fork(args) -> int:
 
 def _optchain_context(work_dir: Path, store: CheckpointStore):
     """Shared resolution for the optchain commands: relocated captured command,
-    the chain input, the bishengir-opt sibling and the recorded hivmc command."""
+    the chain input, the bishengir-opt sibling, the recorded hivmc command and
+    the verdict reference sha (the prepare's hivmc-path stock sha when its
+    identity gate recorded one, else the fixture npubin's sha)."""
     case_meta = json.loads((work_dir / "case.json").read_text())
     if case_meta.get("prepare_failed"):
         raise SystemExit(f"prepare failed ({case_meta['prepare_failed']}); optchain unavailable")
@@ -1039,11 +1041,11 @@ def _optchain_context(work_dir: Path, store: CheckpointStore):
         input_path = work_dir / "inputs" / "kernel.ttadapter.mlir"
     if not input_path.is_file():
         raise SystemExit("missing the captured ttadapter input; re-run prepare")
-    stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+    verdict_sha = optchain_verify.verdict_reference_sha(store)
     opt_bin = Path(command[0]).parent / "bishengir-opt"
     if not opt_bin.is_file():
         raise SystemExit(f"bishengir-opt not found next to the captured compiler: {opt_bin}")
-    return command, input_path, opt_bin, hivmc_cmd, stock_sha
+    return command, input_path, opt_bin, hivmc_cmd, verdict_sha
 
 
 def do_optchain_capture(args, store: CheckpointStore) -> int:
@@ -1082,10 +1084,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
     hivmc_cmd = store.read_any("prepare/hivmc-command")
     chain = store.read_any("optchain/chain")
     stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
-    try:
-        hivmc_stock_sha = store.read_any("prepare/hivmc-identity").get("hivmc_stock_sha256") or stock_sha
-    except KeyError:
-        hivmc_stock_sha = stock_sha
+    verdict_sha = optchain_verify.verdict_reference_sha(store)
     if host is None:
         opt_bin = Path(command[0]).parent / "bishengir-opt"
         if not opt_bin.is_file():
@@ -1101,10 +1100,10 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         def finish(step, candidate_text):
             return optchain.finish_chain(chain["steps"], candidate_text, step,
                                          chain.get("module_attrs"), opt_bin, hivmc_cmd,
-                                         stock_sha, seq_dir / f"fin-{step:03d}",
+                                         verdict_sha, seq_dir / f"fin-{step:03d}",
                                          target=target)
 
-        return advance, finish, chain, stock_sha, None, None
+        return advance, finish, chain, verdict_sha, None, None
 
     stage = f"$HOME/aof-sequence/{work_dir.name}"
     stage_rsync = f"aof-sequence/{work_dir.name}"  # rsync expands no $HOME
@@ -1116,7 +1115,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         "opt": remote_opt,
         "hivmc_cmd": hivmc_cmd,
         "stock_sha256": stock_sha,
-        "hivmc_stock_sha256": hivmc_stock_sha,
+        "hivmc_stock_sha256": verdict_sha,
         "target": target,
     }
     if bench:
@@ -1207,7 +1206,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
 
         bench_runner = bench
 
-    return advance, finish, chain, stock_sha, stage, bench_runner
+    return advance, finish, chain, verdict_sha, stage, bench_runner
 
 
 def _ratios_text(ratios: dict) -> str:
@@ -1236,7 +1235,7 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
                      "env_key": args.bench_env_key}
         if not bench_cfg["regimes"]:
             raise SystemExit("--bench-regimes requires at least one element count")
-    advance, finish, chain, stock_sha, _stage, bench_runner = _optchain_runners(
+    advance, finish, chain, verdict_sha, _stage, bench_runner = _optchain_runners(
         work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg,
         getattr(args, "target", None), getattr(args, "opt_binary", None))
     bench_check = None
@@ -1328,7 +1327,7 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
             verdict = finish(step, candidate_path.read_text())
             ok = verdict["verdict"] in ("identity", "divergent")
             if ok:
-                error = f"compiles; object {verdict.get('sha256', '')[:16]} (stock {stock_sha[:16]})"
+                error = f"compiles; object {verdict.get('sha256', '')[:16]} (stock {verdict_sha[:16]})"
                 if bench_check is not None:
                     b = bench_check(step, candidate_path.read_text())
                     bench_by_step[step] = b
@@ -1606,7 +1605,7 @@ def do_optchain_status(args, store: CheckpointStore) -> int:
 
 def do_optchain_validate(args, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
-    _, _, opt_bin, hivmc_cmd, stock_sha = _optchain_context(work_dir, store)
+    _, _, opt_bin, hivmc_cmd, verdict_sha = _optchain_context(work_dir, store)
     chain = store.read_any("optchain/chain")
     total = len(chain["steps"])
     if args.all:
@@ -1621,7 +1620,7 @@ def do_optchain_validate(args, store: CheckpointStore) -> int:
     with store.transaction("optchain/validate", carry=OPTCHAIN_CARRY) as tx:
         for step in targets:
             verdict = optchain.validate_step(work_dir, store, step, opt_bin=opt_bin,
-                                             hivmc_cmd=hivmc_cmd, stock_sha256=stock_sha)
+                                             hivmc_cmd=hivmc_cmd, stock_sha256=verdict_sha)
             verdicts[step] = verdict
             tx.put(f"optchain/step-{step:03d}.validate", verdict)
             detail = verdict.get("error") or verdict.get("sha256", "")[:16]
@@ -1635,7 +1634,7 @@ def do_optchain_validate(args, store: CheckpointStore) -> int:
 
 def do_optchain_edit(args, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
-    _, _, opt_bin, hivmc_cmd, stock_sha = _optchain_context(work_dir, store)
+    _, _, opt_bin, hivmc_cmd, verdict_sha = _optchain_context(work_dir, store)
     chain = store.read_any("optchain/chain")
     total = len(chain["steps"])
     if args.step < 1 or args.step > total:
@@ -1659,7 +1658,7 @@ def do_optchain_edit(args, store: CheckpointStore) -> int:
     print(f"[aof] step {args.step} ({chain['steps'][args.step - 1]['arg']}): "
           f"agent edit installed")
     verdict = optchain.validate_step(work_dir, store, args.step, opt_bin=opt_bin,
-                                     hivmc_cmd=hivmc_cmd, stock_sha256=stock_sha)
+                                     hivmc_cmd=hivmc_cmd, stock_sha256=verdict_sha)
     if verdict["verdict"] == "invalid":
         # the acceptance criterion failed: roll the step back to the genuine state
         genuine_bytes = store.read_any(f"optchain/step-{args.step:03d}.genuine.mlir")

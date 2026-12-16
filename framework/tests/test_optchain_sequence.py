@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aof import agent, cli, optchain_verify
-from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
+from hivm_fakes import FIXTURE, hivmc_script, make_toolchain, run_prepare, read_store
 from test_optchain import (CAPTURE_OUTPUT_U, INPUT, OPT_SCRIPT_U, STATE_AFTER_C_U,
                            opt_toolchain)
 
@@ -450,6 +450,203 @@ class OptchainVerifyBenchBaselineTest(unittest.TestCase):
             self.assertTrue(out["baseline_is_stock"])
             self.assertEqual(out["regimes"]["8"]["cand"]["median"],
                              out["regimes"]["8"]["stock"]["median"])
+
+
+class VerdictReferenceShaTest(unittest.TestCase):
+    """The verdict-reference rule (62d4dde): compare finished objects against
+    hivmc_stock_sha256 when present, else stock_sha256 — the pre-change task
+    JSONs carry only the fixture sha and their stock is the hivmc-path bytes."""
+
+    def test_hivmc_sha_wins_when_present(self):
+        self.assertEqual(optchain_verify.verdict_reference_sha(
+            {"stock_sha256": "aa", "hivmc_stock_sha256": "bb"}), "bb")
+
+    def test_falls_back_to_stock_sha(self):
+        self.assertEqual(optchain_verify.verdict_reference_sha(
+            {"stock_sha256": "aa"}), "aa")
+
+    def test_empty_hivmc_sha_falls_back(self):
+        self.assertEqual(optchain_verify.verdict_reference_sha(
+            {"stock_sha256": "aa", "hivmc_stock_sha256": ""}), "aa")
+
+
+class OptchainVerifyFinishReferenceTest(unittest.TestCase):
+    """optchain_verify's finish/bench verdicts on a MISMATCH-regime task: the
+    fake hivmc always emits b'@demoAOF-MISMATCH' while the fixture npubin is
+    b'@demo', so the fixture sha is the wrong reference for the hivmc-path
+    handoffs and the task's hivmc_stock_sha256 must govern."""
+
+    def _prepare(self, root: Path) -> tuple:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        hivmc = tools / "hivmc"
+        hivmc.write_text(hivmc_script(mismatch=True))
+        hivmc.chmod(0o755)
+        work, status = run_prepare(root, fixture, tools)
+        assert status == 0
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT_U)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work, tools
+
+    def _finish(self, work: Path, tools: Path, chain: dict, refs: dict) -> dict:
+        seq = work / "optchain-sequence"
+        seq.mkdir(parents=True, exist_ok=True)
+        cand = seq / "cand.mlir"
+        cand.write_text(STATE_AFTER_C_U)
+        task = {"steps": chain["steps"], "module_attrs": chain.get("module_attrs"),
+                "opt": str(tools / "bishengir-opt"),
+                "hivmc_cmd": [str(tools / "hivmc"), "in", "-o", "out.o"],
+                "target": None, **refs}
+        (seq / "task.json").write_text(json.dumps(task))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = optchain_verify.main([str(seq / "task.json"), "finish", "--from", "3",
+                                       "--candidate", str(cand)])
+        self.assertEqual(rc, 0)
+        return json.loads(buf.getvalue().strip().splitlines()[-1])
+
+    def test_hivmc_reference_overrides_matching_stock_sha(self):
+        # the object matches the task's stock_sha256, but the task carries a
+        # DIFFERENT hivmc reference: the verdict must follow the hivmc sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, tools = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            chain = read_store(work).read_any("optchain/chain")
+            out = self._finish(work, tools, chain, {
+                "stock_sha256": hashlib.sha256(b"@demoAOF-MISMATCH").hexdigest(),
+                "hivmc_stock_sha256": "ee" * 32})
+            self.assertEqual(out["verdict"], "divergent")
+
+    def test_hivmc_reference_gives_identity_despite_foreign_stock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, tools = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            chain = read_store(work).read_any("optchain/chain")
+            out = self._finish(work, tools, chain, {
+                "stock_sha256": "ff" * 32,
+                "hivmc_stock_sha256": hashlib.sha256(b"@demoAOF-MISMATCH").hexdigest()})
+            self.assertEqual(out["verdict"], "identity")
+
+    def test_stock_only_task_falls_back(self):
+        # the pre-change task JSONs: no hivmc field, stock = the hivmc-path bytes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, tools = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            chain = read_store(work).read_any("optchain/chain")
+            out = self._finish(work, tools, chain, {
+                "stock_sha256": hashlib.sha256(b"@demoAOF-MISMATCH").hexdigest()})
+            self.assertEqual(out["verdict"], "identity")
+
+    def test_bench_mismatch_regime_gates_on_hivmc_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, tools = self._prepare(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            chain = store.read_any("optchain/chain")
+            hivmc_sha = hashlib.sha256(b"@demoAOF-MISMATCH").hexdigest()
+            stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+            self.assertNotEqual(hivmc_sha, stock_sha)
+            seq = work / "optchain-sequence"
+            seq.mkdir()
+            fixture = seq / "fixture.py"
+            fixture.write_text(FIXTURE)
+            task = {"steps": chain["steps"], "module_attrs": chain.get("module_attrs"),
+                    "opt": str(tools / "bishengir-opt"),
+                    "hivmc_cmd": [str(tools / "hivmc"), "in", "-o", "out.o"],
+                    "stock_sha256": stock_sha, "hivmc_stock_sha256": hivmc_sha,
+                    "target": None,
+                    "bench": {"fixture": str(fixture), "kernel": "demo",
+                              "env_key": "AOF_BENCH_N"}}
+            (seq / "task.json").write_text(json.dumps(task))
+            (seq / "stock.mlir").write_text(store.read_any("optchain/step-000.mlir").decode())
+            (seq / "bcandidate.mlir").write_text(
+                STATE_AFTER_C_U.replace('"work.op"', '"edited.op"'))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = optchain_verify.main(
+                    [str(seq / "task.json"), "bench", "--from", "3",
+                     "--candidate", str(seq / "bcandidate.mlir"),
+                     "--stock", str(seq / "stock.mlir"), "--regimes", "8"])
+            out = json.loads(buf.getvalue().strip().splitlines()[-1])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out["ok"], out.get("error"))
+            # both the candidate verdict and the baseline provenance follow the
+            # hivmc reference: before the fix the candidate finish compared
+            # against the fixture sha and bench aborted with "candidate compile
+            # failed", and baseline_is_stock pointed at the wrong bytes
+            self.assertEqual(out["baseline_sha256"], hivmc_sha)
+            self.assertTrue(out["baseline_is_stock"])
+            self.assertEqual(out["regimes"]["8"]["stock"]["median"], 10.0)
+            self.assertEqual(out["regimes"]["8"]["cand"]["median"], 8.0)
+
+
+class MismatchRegimeLocalReferenceTest(unittest.TestCase):
+    """On a mismatch-regime work dir the LOCAL paths (store-derived) must gate
+    against the prepare's hivmc reference too: the local finish closure, the
+    sequence loop's feedback, optchain-validate and optchain-edit."""
+
+    def _prepare_mismatch(self, root: Path) -> Path:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        hivmc = tools / "hivmc"
+        hivmc.write_text(hivmc_script(mismatch=True))
+        hivmc.chmod(0o755)
+        work, status = run_prepare(root, fixture, tools)
+        assert status == 0
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        shutil.copy2(work / "prepare" / "kernel.ttadapter.mlir",
+                     work / "inputs" / "kernel.ttadapter.mlir")
+        capture_file = root / "capture-output.txt"
+        from test_optchain import CAPTURE_OUTPUT
+        capture_file.write_text(CAPTURE_OUTPUT)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work
+
+    def test_local_paths_gate_on_hivmc_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = self._prepare_mismatch(root)
+            self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+            store = read_store(work)
+            hivmc_sha = hashlib.sha256(b"@demoAOF-MISMATCH").hexdigest()
+            stock_sha = hashlib.sha256(b"@demo").hexdigest()
+            self.assertNotEqual(hivmc_sha, stock_sha)
+            identity = store.read_any("prepare/hivmc-identity")
+            self.assertEqual(identity["hivmc_stock_sha256"], hivmc_sha)
+            # the store-derived verdict reference prefers the hivmc sha
+            self.assertEqual(optchain_verify.verdict_reference_sha(store), hivmc_sha)
+            self.assertEqual(cli._optchain_context(work, store)[4], hivmc_sha)
+            runners = cli._optchain_runners(work, store, None, remote_python="python3",
+                                            remote_src="~/aof/src")
+            self.assertEqual(runners[3], hivmc_sha)
+            # validate: the unedited input's hivmc object IS the hivmc
+            # reference -> identity (was divergent against the fixture sha)
+            self.assertEqual(cli.main(["optchain-validate", str(work)]), 0)
+            verdict = store.read_any("optchain/step-000.validate")
+            self.assertEqual(verdict["verdict"], "identity")
+            self.assertEqual(verdict["sha256"], hivmc_sha)
+            # the local sequence finish (the acceptance criterion) too
+            calls = [_wc(INPUT.replace('"work.op"', '"marked.work.op"')), _finish(True)]
+            cfg, chat = (patch.object(agent, "load_provider_config",
+                                      return_value=dict(base_url="u", api_key="k")),
+                         patch.object(agent.ChatClient, "chat",
+                                      side_effect=_chat_seq([calls])))
+            with cfg, chat:
+                self.assertEqual(cli.main(["optchain-sequence", str(work),
+                                           "--boundaries", "2"]), 0)
+            final = store.read_any("optchain/final-verdict")
+            self.assertEqual(final["verdict"], "identity")
+            self.assertEqual(final["sha256"], hivmc_sha)
 
 
 if __name__ == "__main__":

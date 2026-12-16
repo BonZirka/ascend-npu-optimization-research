@@ -5,8 +5,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from aof import cli, optchain
+from aof import cli, optchain, roundtrip
 from hivm_fakes import FIXTURE, make_toolchain, run_prepare, read_store
 
 INPUT = """module attributes {hivm.module_core_type = 0} {
@@ -318,6 +319,47 @@ class OptchainTest(unittest.TestCase):
             (work / "case.json").write_text(json.dumps(case))
             with self.assertRaises(SystemExit):
                 cli.main(["optchain-capture", str(work)])
+
+
+class HivmcBackEndEnvTest(unittest.TestCase):
+    """hivmc_back_end_env derives the vendor toolchain vars from ASCEND_HOME_PATH."""
+
+    def test_sets_three_vars_from_ascend_home_path(self):
+        install = "/cann/x86_64-linux/ccec_compiler"
+        env = roundtrip.hivmc_back_end_env({"ASCEND_HOME_PATH": "/cann", "PATH": "/usr/bin"})
+        self.assertEqual(env["BISHENG_INSTALL_PATH"], install)
+        self.assertEqual(env["BISHENG_LLC_LIBRARY"], install + "/lib/libbisheng-llc.so")
+        self.assertEqual(env["PATH"], install + "/bin:/usr/bin")
+
+    def test_passthrough_when_bisheng_install_path_already_set(self):
+        env = {"BISHENG_INSTALL_PATH": "/vendor/bisheng", "ASCEND_HOME_PATH": "/cann",
+               "PATH": "/usr/bin"}
+        self.assertEqual(roundtrip.hivmc_back_end_env(env), env)
+
+    def test_unchanged_when_neither_variable_is_present(self):
+        env = {"PATH": "/usr/bin"}
+        self.assertEqual(roundtrip.hivmc_back_end_env(env), env)
+
+
+class HivmcBitcodeArgsTest(unittest.TestCase):
+    """hivmc_bitcode_args links the CANN c310 O2 bitcodes into attr-less handoffs."""
+
+    def test_one_comma_joined_arg_for_module_without_attrs(self):
+        module = b"module attributes {hivm.module_core_type = 0} {}\n"
+        with patch.dict(os.environ, {"ASCEND_HOME_PATH": "/cann"}):
+            args = roundtrip.hivmc_bitcode_args(module)
+        self.assertEqual(args, ["--link-aicore-bitcode="
+                                "/cann/tools/bishengir/lib/meta_op.aic.c310.O2.bc,"
+                                "/cann/tools/bishengir/lib/meta_op.aiv.c310.O2.bc"])
+
+    def test_empty_when_module_carries_the_attributes(self):
+        module = b"module attributes {#hivm.aic_bitcode = \"a.bc\", #hivm.aiv_bitcode = \"v.bc\"}\n"
+        with patch.dict(os.environ, {"ASCEND_HOME_PATH": "/cann"}):
+            self.assertEqual(roundtrip.hivmc_bitcode_args(module), [])
+
+    def test_empty_when_ascend_home_path_is_unset(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(roundtrip.hivmc_bitcode_args(b"hivm.module_core_type = 0\n"), [])
 
 
 if __name__ == "__main__":

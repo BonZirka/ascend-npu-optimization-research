@@ -298,6 +298,48 @@ def build_hivmc_command(captured_cmd: list[str], module_path: Path, output_path:
     return argv
 
 
+def hivmc_back_end_env(env: dict | None = None) -> dict:
+    """Augment env so the vendor hivmc resolves its device toolchain.
+
+    hivmc expects the bisheng toolchain at BISHENG_INSTALL_PATH (<root>/bin/bisheng,
+    <root>/lib/libbisheng-llc.so) plus BISHENG_LLC_LIBRARY, but new-era (v3-front)
+    invocations run without them.  On A5 hosts the toolchain ships inside the CANN
+    tree exported by set_env.sh as ASCEND_HOME_PATH
+    (<root>/x86_64-linux/ccec_compiler), so derive the three variables from it when
+    BISHENG_INSTALL_PATH is not already configured.  Returns env unchanged (a copy
+    of os.environ when env is None) when neither variable applies.
+    """
+    merged = dict(os.environ if env is None else env)
+    if merged.get("BISHENG_INSTALL_PATH") or not merged.get("ASCEND_HOME_PATH"):
+        return merged
+    install = str(Path(merged["ASCEND_HOME_PATH"]) / "x86_64-linux" / "ccec_compiler")
+    merged["BISHENG_INSTALL_PATH"] = install
+    merged["BISHENG_LLC_LIBRARY"] = str(Path(install) / "lib" / "libbisheng-llc.so")
+    merged["PATH"] = str(Path(install) / "bin") + os.pathsep + merged.get("PATH", "")
+    return merged
+
+
+def hivmc_bitcode_args(module_bytes: bytes) -> list[str]:
+    """Return the `--link-aicore-bitcode=<aic>,<aiv>` argument for a handoff module.
+
+    Old-era handoffs carry the #hivm.aic_bitcode/#hivm.aiv_bitcode attributes and
+    hivmc resolves the bitcodes itself; new-era handoffs lack the attributes, so the
+    matching c310 O2 meta-op bitcodes from the CANN tree
+    ($ASCEND_HOME_PATH/tools/bishengir/lib) must be linked in explicitly as ONE
+    comma-joined argument.  Returns [] when the module already carries the
+    attributes or ASCEND_HOME_PATH is unset (nothing to derive).
+    """
+    if b"aic_bitcode" in module_bytes:
+        return []
+    root = os.environ.get("ASCEND_HOME_PATH")
+    if not root:
+        return []
+    lib = Path(root) / "tools" / "bishengir" / "lib"
+    aic = str(lib / "meta_op.aic.c310.O2.bc")
+    aiv = str(lib / "meta_op.aiv.c310.O2.bc")
+    return [f"--link-aicore-bitcode={aic},{aiv}"]
+
+
 def hivmc_identity_check(
     hivmc_cmd: list[str], module_bytes: bytes, stock_sha256: str,
     artifacts_dir: Path, timeout_s: int = 600,
@@ -316,7 +358,8 @@ def hivmc_identity_check(
     cmd = list(hivmc_cmd)
     cmd[1] = str(module)
     cmd[cmd.index("-o") + 1] = str(output)
-    env = os.environ.copy()
+    cmd += hivmc_bitcode_args(module_bytes)
+    env = hivmc_back_end_env(os.environ)
     env["PATH"] = str(Path(cmd[0]).parent) + os.pathsep + env["PATH"]
     try:
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout_s)

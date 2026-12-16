@@ -26,7 +26,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .roundtrip import patch_compiler_cmd
+from .roundtrip import hivmc_back_end_env, hivmc_bitcode_args, patch_compiler_cmd
 
 BANNER_RE = re.compile(r"^// -----// IR Dump After (\S+) \((\S+)\) //----- //\s*$",
                        re.MULTILINE)
@@ -782,7 +782,8 @@ def _hivmc_compile(hivmc_cmd: list[str], module_path: Path, output_path: Path,
     cmd = list(hivmc_cmd)
     cmd[1] = str(module_path)
     cmd[cmd.index("-o") + 1] = str(output_path)
-    env = os.environ.copy()
+    cmd += hivmc_bitcode_args(module_path.read_bytes())
+    env = hivmc_back_end_env(os.environ)
     env["PATH"] = str(Path(cmd[0]).parent) + os.pathsep + env["PATH"]
     try:
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout_s)

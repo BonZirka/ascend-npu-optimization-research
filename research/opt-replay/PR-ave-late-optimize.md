@@ -1,6 +1,6 @@
 # PR draft: ave-late-optimize — late-stage LICM, redundant-fill elimination and orphaned-sync cleanup for the post-AVE pipeline
 
-**Branch**: `test/mcf-dev-fix-port` (fork: BonZer0/AscendNPU-IR) — base: `feature/mcf-dev` @ adffa38bc
+**Branch**: `test/mcf-dev-fix-port` (fork: BonZer0/AscendNPU-IR) — base: `Ascend/AscendNPU-IR` `feature/mcf-dev` @ 4ec6eddc5 (!5925)
 **Commits**: 6 (rebased onto the current upstream head; build verified post-rebase)
 
 ## What it does
@@ -83,8 +83,9 @@ edits automatically:
 
 ## Test plan
 
-- `ninja -C build bin/bishengir-opt` — builds clean (rebased on the
-  current mcf-dev head).
+- `ninja -C build bin/bishengir-opt` — builds clean on the Ascend upstream
+  head (4ec6eddc5, rebased across the 106 upstream commits that the
+  excelsior mirror lacked).
 - `bishengir-opt <module> -ave-late-optimize` on the validation kernel's
   step-142/step-148 states: reproduces the documented op-count reductions
   (calls 11->10, funcs 10->9, vbrc 3->0, barriers 6->3, flag pairs

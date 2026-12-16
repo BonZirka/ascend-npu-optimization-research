@@ -275,3 +275,41 @@ agent's class amounts).
 The decisive follow-up: a larger-M capture (M=512) - per-tile fill savings
 multiply while launch overhead amortizes, turning the margin-level effect
 into a measurable one.
+
+## 12. Orphaned sync-only region removal: DCE-parity achieved (2026-12-15, night)
+
+The DCE-parity check (canonicalize + symbol-dce on the stock step-148
+state, per the operator's protocol) found the pass still carried ~1.4 KB
+of dead IR the agent cleaned by hand: the tail-case
+scf.if{hivm.unlikely_condition} blocks, left sync-only after the fills
+died, whose sync ops (effects!) block canonicalize and whose conditions
+keep the clamp arithmetic alive.
+
+Implemented the port of the framework sync gate's coupled verdict (commit
+ed3c84473, separate commit per the operator's instruction):
+- mark-then-sweep restructure: doomed device ops (the erased fills) stay
+  alive until the orphan analysis walks the guard chain, then everything
+  erases in one sweep;
+- a sync op is removable iff the device op it guards (the nearest
+  preceding for pipe_barrier/sync_block_set, the nearest following for
+  set_flag/wait_flag/sync_block_wait) is marked-for-erasure this run;
+- an scf.if containing only orphaned syncs, dead views, and marked device
+  ops is erased whole, unblocking the clamp arithmetic for the DCE.
+
+**DCE-parity result**: ours 48,437 chars vs the agent's 48,484 after
+canonicalize+symbol-dce -- the pass now does just as much as the agent's
+manual cleanup, a hair more.  The agent's sync numbers reproduced
+exactly: barriers 6->3, flag pairs 37->34, tail ifs 9->6.
+
+**Device results**: the new pass object 66131253... validates PASS (as do
+stock, candidate, base).  .text stays at -92 B vs base (the syncs are
+object-level neutral for both the agent and us -- the device work was the
+fills, already recovered).  The timing windows remain noisy (the
+reference delta flipped sign again); the attribution stays pending a
+stable window.
+
+**Final state of the integration**: the compiler pass reproduces all four
+agent classes (s124 shape-aware fill removal, s142 pad-mode DMA widening,
+s148 LICM-lite, s156 uncalled-function cascade) plus the coupled sync
+cleanup, at full DCE-parity with the agent's manual lineage, device-
+correct, never slower in any window measured.

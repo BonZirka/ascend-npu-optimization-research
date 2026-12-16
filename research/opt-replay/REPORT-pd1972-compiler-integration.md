@@ -251,3 +251,27 @@ ms outlier; the reference stock-vs-candidate delta flips sign between
 sessions), so the timing attribution remains pending a stable window.
 The correctness and device-work-reduction claims stand on the validation
 and the .text evidence.
+
+## 11. Triple re-measurement: base vs candidate vs pass (2026-12-15, night)
+
+10 interleaved rounds each + 4 stock references, one device window:
+
+| variant | median ms/iter | vs base |
+|---|---|---|
+| base (compiler alone) | 0.01765 | - |
+| candidate (agent manual) | 0.01770 | +0.3 % |
+| pass (compiler + ave-late-optimize) | 0.01745 | -1.1 % |
+| stock (capture-time) | 0.01695 | - |
+
+Verdict: the pass is nominally the fastest (6/10 rounds vs base) and
+statistically tied with the agent's manual lineage - the compiler
+integration achieves parity with the hand edits.  But round variance is
++/-15 % (vs +/-2 % in the earlier stable window where the 4-5 % delta was
+measured), so margin-level timing claims remain unresolvable on the box in
+its current state.  The load-bearing evidence stays the device validation
+(all four PASS) and the .text device-work reduction (-92 B, matching the
+agent's class amounts).
+
+The decisive follow-up: a larger-M capture (M=512) - per-tile fill savings
+multiply while launch overhead amortizes, turning the margin-level effect
+into a measurable one.

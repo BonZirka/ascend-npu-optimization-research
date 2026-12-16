@@ -55,22 +55,28 @@ for a in sys.argv:
 '''
 
 
-def hivmc_script(mismatch: bool) -> str:
-    suffix = " + b'AOF-MISMATCH'" if mismatch else ""
+def hivmc_script(mismatch: bool = False, fail: bool = False) -> str:
+    if fail:
+        emit = "raise SystemExit(3)"
+    else:
+        suffix = " + b'AOF-MISMATCH'" if mismatch else ""
+        emit = f"out.write_bytes(b'@demo'{suffix})"
     return f'''#!/usr/bin/env python3
 import pathlib, sys
 if sys.argv[1] == '--version':
     print('stand-in hivmc')
     raise SystemExit
 out = pathlib.Path(sys.argv[sys.argv.index('-o') + 1])
-out.write_bytes(b'@demo'{suffix})
+{emit}
 '''
 
 
-def make_toolchain(root: Path, *, hivmc_mismatch: bool = False) -> Path:
+def make_toolchain(root: Path, *, hivmc_mismatch: bool = False,
+                   hivmc_failure: bool = False) -> Path:
     tools = root / "tools"
     tools.mkdir()
-    for name, body in (("bishengir-compile", COMPILER), ("hivmc", hivmc_script(hivmc_mismatch))):
+    for name, body in (("bishengir-compile", COMPILER),
+                       ("hivmc", hivmc_script(hivmc_mismatch, hivmc_failure))):
         path = tools / name
         path.write_text(body)
         path.chmod(0o755)

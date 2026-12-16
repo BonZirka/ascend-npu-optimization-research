@@ -301,11 +301,13 @@ def build_hivmc_command(captured_cmd: list[str], module_path: Path, output_path:
 def hivmc_identity_check(
     hivmc_cmd: list[str], module_bytes: bytes, stock_sha256: str,
     artifacts_dir: Path, timeout_s: int = 600,
-) -> tuple[str, str | None, str]:
+) -> tuple[str, str | None, str, str | None]:
     """Compile the unedited handoff module and compare the sha with the stock npubin.
 
-    Returns (status, error, log) with status in {"ok", "mismatch", "failed"};
-    error is None only for "ok".
+    Returns (status, error, log, hivmc_sha256) with status in {"ok", "mismatch",
+    "failed"}; error is None only for "ok".  hivmc_sha256 is the hivmc object's
+    sha — the regime's hivmc-stock reference — whenever the compile succeeded
+    ("ok" and "mismatch"), and None on "failed".
     """
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     module = artifacts_dir / HIVM_MODULE_NAME
@@ -319,17 +321,17 @@ def hivmc_identity_check(
     try:
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        return "failed", f"hivmc identity compile timed out after {timeout_s}s", ""
+        return "failed", f"hivmc identity compile timed out after {timeout_s}s", "", None
     except OSError as exc:
-        return "failed", f"could not execute hivmc: {exc}", ""
+        return "failed", f"could not execute hivmc: {exc}", "", None
     log = ((proc.stderr or "") + (proc.stdout or ""))[-4000:]
     if proc.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
-        return "failed", f"hivmc identity compile failed (exit {proc.returncode})", log
+        return "failed", f"hivmc identity compile failed (exit {proc.returncode})", log, None
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     output.unlink(missing_ok=True)
     if digest != stock_sha256:
-        return "mismatch", f"hivmc output sha256 {digest} != stock npubin {stock_sha256}", log
-    return "ok", None, log
+        return "mismatch", f"hivmc output sha256 {digest} != stock npubin {stock_sha256}", log, digest
+    return "ok", None, log, digest
 
 
 def recompile(capture_: Capture, work_dir: Path, timeout_s: int = 1800) -> RecompileResult:

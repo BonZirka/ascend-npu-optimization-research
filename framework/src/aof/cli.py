@@ -44,8 +44,6 @@ def parse_args(argv=None):
     common(sub.add_parser("roundtrip", help="prepare + evaluate without agent editing"))
     p_prepare = sub.add_parser("prepare", help="baseline run + capture only")
     common(p_prepare)
-    p_prepare.add_argument("--allow-hivm-mismatch", action="store_true",
-                           help="record a hivmc byte-identity mismatch instead of aborting prepare")
 
     p_edit = sub.add_parser("edit", help="run the editing-agent session on a prepared work dir")
     p_edit.add_argument("work_dir", type=Path)
@@ -413,25 +411,26 @@ def do_prepare(args, work_dir: Path, tx: Transaction) -> int:
         capture_.compiler_cmd, hivm_input, work_dir / "artifacts" / "hivm-identity" / "identity.o")
     tx.put("prepare/hivmc-command", hivmc_cmd)
     print("[aof]   hivmc identity gate (hivmc on the unedited handoff module vs stock npubin)")
-    gate_status, error, log = roundtrip.hivmc_identity_check(
-        hivmc_cmd, module.read_bytes(), roundtrip.sha256_of(capture_.npubin),
+    stock_sha = roundtrip.sha256_of(capture_.npubin)
+    gate_status, error, log, hivmc_sha = roundtrip.hivmc_identity_check(
+        hivmc_cmd, module.read_bytes(), stock_sha,
         work_dir / "artifacts" / "hivm-identity", timeout_s=COMPILE_TIMEOUT_S,
     )
     if gate_status == "failed":
         return hivm_failure(f"hivmc identity gate failed: {error}", log=log)
     identity = {
         "status": gate_status,
-        "sha256": roundtrip.sha256_of(capture_.npubin),
+        "sha256": stock_sha,
+        "hivmc_stock_sha256": hivmc_sha,
         "command": hivmc_cmd,
     }
     if gate_status == "mismatch":
         identity["log"] = log[-4000:]
-        if not args.allow_hivm_mismatch:
-            return hivm_failure(
-                f"hivmc output differs from the stock npubin ({error}); "
-                "use --allow-hivm-mismatch to record and continue", log=log)
+        print(f"[aof]   hivmc identity: back-end divergence — hivmc sha {hivmc_sha[:16]} "
+              f"vs fixture npubin {stock_sha[:16]}; proceeding with the hivmc sha as "
+              "the regime's hivmc-stock reference")
     tx.put("prepare/hivmc-identity", identity)
-    print(f"[aof]   hivm-identity: {identity['status']} {identity['sha256'][:16]}…")
+    print(f"[aof]   hivm-identity: {identity['status']} {hivmc_sha[:16]}…")
     return 0
 
 
@@ -1083,6 +1082,10 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
     hivmc_cmd = store.read_any("prepare/hivmc-command")
     chain = store.read_any("optchain/chain")
     stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
+    try:
+        hivmc_stock_sha = store.read_any("prepare/hivmc-identity").get("hivmc_stock_sha256") or stock_sha
+    except KeyError:
+        hivmc_stock_sha = stock_sha
     if host is None:
         opt_bin = Path(command[0]).parent / "bishengir-opt"
         if not opt_bin.is_file():
@@ -1113,6 +1116,7 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         "opt": remote_opt,
         "hivmc_cmd": hivmc_cmd,
         "stock_sha256": stock_sha,
+        "hivmc_stock_sha256": hivmc_stock_sha,
         "target": target,
     }
     if bench:

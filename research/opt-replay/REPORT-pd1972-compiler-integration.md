@@ -313,3 +313,23 @@ agent classes (s124 shape-aware fill removal, s142 pad-mode DMA widening,
 s148 LICM-lite, s156 uncalled-function cascade) plus the coupled sync
 cleanup, at full DCE-parity with the agent's manual lineage, device-
 correct, never slower in any window measured.
+
+## 13. The M=512 experiment: shape-generality confirmed, amplification hypothesis refuted
+
+Ran the same four objects at M=512 (the fixture's AOF_M parameter; M is a
+runtime argument under the divisible-by-16 specialization, so the same
+npubins are valid): **all four validate PASS** — the shape-aware s124
+elimination is empirically correct at a 16x different shape, confirming
+the proof was not M=32-specific.
+
+The timing hypothesis was refuted: M is the grid dimension (M=512 runs 32
+parallel programs vs 2), so per-core work and wall time are flat.  Medians:
+base 0.0192, cand 0.01875, pass 0.01945, stock 0.0194 ms/iter — all tied.
+The fill savings scale with the tiles, so the optimization is
+ratio-invariant (~4-5 % of the kernel's own time at any shape); no shape
+experiment will amplify it.
+
+Conclusion: the performance attribution requires a thermally stable device
+window (the original session's +/-2 % variance), not a shape change.  The
+correctness, parity, and device-work-reduction claims stand on the
+validation and the structural evidence.

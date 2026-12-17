@@ -595,6 +595,9 @@ class ChainStep:
             meta["oracle_state"] = self.oracle_state
         if self.replay_group:
             meta["replay_group"] = self.replay_group
+        meta["via"] = ("oracle" if self.unreplayable
+                       else f"group[{self.replay_group[0]}-{self.replay_group[-1]}]"
+                       if self.replay_group else "standalone")
         return meta
 
 
@@ -630,6 +633,80 @@ def run_capture(command: list[str], input_bytes: bytes, artifacts_dir: Path,
     return proc.stdout + proc.stderr
 
 
+GROUP_WINDOW_MAX = 2  # extra predecessors tried: pair [n-1, n], then triple [n-2, n-1, n]
+
+
+def _replay_standalone(opt_bin, state_path, invocation, options_table, occurrence,
+                       out_path, target):
+    """Strategy 1 — isolated replay at both nestings, trying the reproducer
+    variant, bare and the semantic repairs.  Returns (best, error) with
+    best=(score, opts, our_text) or None."""
+    best = None
+    error = None
+    for opts in candidates_for(invocation["arg"], options_table, occurrence):
+        ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
+                            invocation["level"], out_path, target)
+        if not ok:
+            continue
+        our_text = out_path.read_text()
+        score = (None if invocation.get("inserted")
+                 else invocation_score(our_text, invocation, alias_defs(state_path.read_text())))
+        if best is None or score is None or (best[0] is not None and score < best[0]):
+            best = (score, opts, our_text)
+        if score == 0:
+            break
+    return best, error
+
+
+def _replay_group_search(opt_bin, steps, steps_dir, n, invocation, options_table,
+                         occurrence, out_path, target, input_text):
+    """Strategy 2 — the driver runs pass sequences as GROUPS inside one
+    -pass-pipeline; some passes (the analyze-vector-layout class) only succeed
+    there: their analysis depends on in-pass-manager state the group preserves
+    and an isolated replay loses.  Grow the window backwards while every
+    member replayed at the same level: pair [n-1, n], then triple
+    [n-2, n-1, n], each run as ONE pipeline over the state that fed its first
+    pass.  Returns (best, window, error): best=(score, opts, our_text) or None,
+    window=[start..n] indices or None."""
+    best = None
+    error = None
+    for size in range(1, GROUP_WINDOW_MAX + 1):
+        start = n - size
+        if start < 1:
+            break
+        members = [m for m in steps if start <= m.index < n]
+        if len(members) != size:
+            continue
+        if any(m.unreplayable or m.inserted or m.level != invocation["level"]
+               for m in members):
+            continue
+        if start == 1:
+            start_text = input_text
+        else:
+            state_file = steps_dir / f"{start - 1:03d}-state.mlir"
+            if not state_file.is_file():
+                continue
+            start_text = state_file.read_text()
+        window_in = steps_dir / f"{start - 1:03d}-window-in.mlir"
+        window_in.write_text(start_text)
+        for opts in candidates_for(invocation["arg"], options_table, occurrence):
+            metas = ([{"arg": m.arg, "opts": m.opts} for m in members]
+                     + [{"arg": invocation["arg"], "opts": opts}])
+            ok, error = run_opt_window(opt_bin, window_in, metas,
+                                       invocation["level"], out_path, target)
+            if not ok:
+                continue
+            our_text = out_path.read_text()
+            score = invocation_score(our_text, invocation, alias_defs(start_text))
+            if best is None or score < best[0]:
+                best = (score, opts, our_text)
+            if score == 0:
+                break
+        if best is not None:
+            return best, list(range(start, n + 1)), error
+    return None, None, error
+
+
 def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
                   opt_bin: Path, target: str | None = None) -> dict:
     """Build the checkpoint chain: replay every invocation, keep the genuine
@@ -662,72 +739,36 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
         out_path = steps_dir / f"{n:03d}-out.mlir"
         occurrence = occurrences.get(invocation["arg"], 0)
         occurrences[invocation["arg"]] = occurrence + 1
-        best = None
-        error = None
-        for opts in candidates_for(invocation["arg"], options_table, occurrence):
-            ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
-                                invocation["level"], out_path, target)
-            if not ok:
-                continue
-            our_text = out_path.read_text()
-            if invocation.get("inserted"):
-                score = None
-            else:
-                score = invocation_score(our_text, invocation, alias_defs(state))
-            if best is None or score is None or (best[0] is not None and score < best[0]):
-                best = (score, opts, our_text)
-            if score == 0:
-                break
+        best, error = _replay_standalone(opt_bin, state_path, invocation,
+                                         options_table, occurrence, out_path, target)
+        group_meta = None
         if best is None and not invocation.get("inserted"):
-            # Group replay fallback: the driver runs pass sequences as
-            # GROUPS inside one -pass-pipeline; some passes (the
-            # analyze-vector-layout class) only succeed there — their
-            # analysis depends on in-pass-manager state the group preserves
-            # and an isolated replay loses.  Retry step N together with the
-            # previous step's pass, applied to the state that fed step N-1
-            # (identical to the standalone N-1 output when N-1 replayed
-            # faithfully, which its score==0 guarantees).
-            group_meta = None
-            if (steps and steps[-1].level == invocation["level"]
-                    and not steps[-1].unreplayable and not steps[-1].inserted):
-                prev = steps[-1]
-                prev_in = steps_dir / f"{n - 1:03d}-in.mlir"
-                if prev_in.is_file():
-                    for opts in candidates_for(invocation["arg"], options_table,
-                                               occurrence):
-                        ok, gerr = run_opt_group(
-                            opt_bin, prev_in, prev.arg, prev.opts,
-                            invocation["arg"], opts, invocation["level"],
-                            out_path, target)
-                        if not ok:
-                            continue
-                        our_text = out_path.read_text()
-                        score = invocation_score(our_text, invocation,
-                                                 alias_defs(prev_in.read_text()))
-                        if best is None or score is None or (best[0] is not None
-                                                             and score < best[0]):
-                            best = (score, opts, our_text)
-                            group_meta = [prev.index, n]
-                        if score == 0:
-                            break
-            if best is not None:
-                score, opts, _ = best
-                state = best[2]
-                steps.append(ChainStep(
-                    index=n, arg=invocation["arg"], opts=opts,
-                    level=invocation["level"], score=score,
-                    oracle_files=[d["arg"] for d in invocation["dumps"]],
-                    inserted=False, unreplayable=False, oracle_state=state,
-                    replay_group=group_meta,
-                ))
-                (steps_dir / f"{n:03d}-state.mlir").write_text(state)
-                print(f"[aof] step {n} ({invocation['arg']}): replayed via "
-                      f"group with step {group_meta[0]}")
-                continue
-            # The driver runs some passes through internal context plain
-            # bishengir-opt cannot reproduce (e.g. hivm-split-mix-kernel's
-            # AIC/AIV split crashes standalone even on the genuine state).
-            # Record the step as unreplayable and advance with the oracle.
+            best, group_meta, error = _replay_group_search(
+                opt_bin, steps, steps_dir, n, invocation, options_table,
+                occurrence, out_path, target,
+                input_bytes.decode(errors="replace"))
+        if best is not None:
+            score, opts, _ = best
+            state = best[2]
+            steps.append(ChainStep(
+                index=n, arg=invocation["arg"], opts=opts,
+                level=invocation["level"], score=score,
+                oracle_files=[d["arg"] for d in invocation["dumps"]],
+                inserted=bool(invocation.get("inserted")),
+                unreplayable=False, oracle_state=state,
+                replay_group=group_meta,
+            ))
+            (steps_dir / f"{n:03d}-state.mlir").write_text(state)
+            if group_meta:
+                print(f"[aof] step {n} ({invocation['arg']}): replayed via group "
+                      f"[{group_meta[0]}-{group_meta[-1]}]")
+            continue
+        if not invocation.get("inserted"):
+            # Strategy 3 — oracle advance: the driver runs some passes through
+            # internal context plain bishengir-opt cannot reproduce (e.g.
+            # hivm-split-mix-kernel's AIC/AIV split crashes standalone even on
+            # the genuine state).  Record the step as unreplayable and advance
+            # with the genuine dump.
             for dump in invocation["dumps"]:
                 if invocation["level"] == 1:
                     state = strip_ir(dump["text"])
@@ -742,28 +783,9 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
             print(f"[aof] step {n} ({invocation['arg']}): unreplayable via bishengir-opt "
                   f"({str(error)[:120]}); oracle-advanced")
             continue
-        if best is None:
-            raise RuntimeError(
-                f"step {n} ({invocation['arg']}): every option candidate failed; "
-                f"last error: {error}")
-        score, opts, _ = best
-        # advance with the genuine oracle: module dumps reset the state,
-        # nested fragments are spliced by symbol; an inserted pass has no
-        # oracle, so the state advances with our own output
-        if invocation.get("inserted"):
-            state = best[2]
-        else:
-            for dump in invocation["dumps"]:
-                if invocation["level"] == 1:
-                    state = strip_ir(dump["text"])
-                else:
-                    state = apply_fragment(state, dump["text"])
-        steps.append(ChainStep(
-            index=n, arg=invocation["arg"], opts=opts, level=invocation["level"],
-            score=score, oracle_files=[d["arg"] for d in invocation["dumps"]],
-            inserted=bool(invocation.get("inserted")), oracle_state=state,
-        ))
-        (steps_dir / f"{n:03d}-state.mlir").write_text(state)
+        raise RuntimeError(
+            f"step {n} ({invocation['arg']}): every option candidate failed; "
+            f"last error: {error}")
 
     chain = {
         "input_sha256": hashlib.sha256(input_bytes).hexdigest(),

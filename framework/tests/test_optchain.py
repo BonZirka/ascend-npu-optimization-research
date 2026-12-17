@@ -620,3 +620,113 @@ class SyncGateCallWrapperTest(unittest.TestCase):
         )
         v = optchain.sync_gate(self.BASE, cand)
         self.assertEqual(v["verdict"], "coupled")
+
+
+# ---- group-WINDOW fixtures: wpass fails standalone AND in a pair with pass-b,
+# succeeds only as the triple [pass-a, pass-b, wpass] ----
+STATE_AFTER_B_W = KERNEL_AFTER_A.replace(
+    '    "work.op"() : () -> ()',
+    '  "marked.op"() : () -> ()\n    "work.op"() : () -> ()')
+
+STATE_AFTER_WPASS = STATE_AFTER_B_W.replace(
+    '    "work.op"() : () -> ()',
+    '    "window.mark"() : () -> ()\n    "work.op"() : () -> ()')
+
+STATE_AFTER_C_W = STATE_AFTER_WPASS.replace(
+    "module attributes {hivm.module_core_type = 0}",
+    "module attributes {hivm.module_core_type = 0, final = true}")
+
+CAPTURE_OUTPUT_W = (
+    "// -----// IR Dump After PassA (pass-a) //----- //\n"
+    + KERNEL_AFTER_A + "\n"
+    + "// -----// IR Dump After PassB (pass-b) //----- //\n"
+    + STATE_AFTER_B_W + "\n"
+    + "// -----// IR Dump After WindowPass (wpass) //----- //\n"
+    + STATE_AFTER_WPASS + "\n"
+    + "// -----// IR Dump After PassC (pass-c) //----- //\n"
+    + STATE_AFTER_C_W + "\n"
+)
+
+OPT_SCRIPT_W = '''#!/usr/bin/env python3
+import pathlib, sys
+args = sys.argv[1:]
+inp = pathlib.Path(args[0])
+out = pathlib.Path(args[args.index('-o') + 1])
+pipe = next(a for a in args if a.startswith('-pass-pipeline='))
+text = inp.read_text()
+if 'wpass' in pipe and not ('pass-a' in pipe and 'pass-b' in pipe):
+    sys.stderr.write('window pass needs its full group\\n')
+    raise SystemExit(1)
+# independent ifs: a GROUP pipeline applies every member pass
+if 'pass-a' in pipe:
+    text = text.replace('    "useless.op"() : () -> ()\\n', '')
+if 'pass-b' in pipe:
+    text = text.replace('    "work.op"() : () -> ()',
+                        '  "marked.op"() : () -> ()\\n    "work.op"() : () -> ()')
+if 'wpass' in pipe and 'pass-a' in pipe and 'pass-b' in pipe:
+    text = text.replace('    "work.op"() : () -> ()',
+                        '    "window.mark"() : () -> ()\\n    "work.op"() : () -> ()')
+if 'pass-c' in pipe:
+    text = text.replace('module attributes {hivm.module_core_type = 0}',
+                        'module attributes {hivm.module_core_type = 0, final = true}')
+out.write_text(text)
+'''
+
+
+class GroupWindowTest(unittest.TestCase):
+    def _capture(self, root: Path) -> tuple:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        (tools / "bishengir-opt").write_text(OPT_SCRIPT_W)
+        work, status = run_prepare(root, fixture, tools)
+        self.assertEqual(status, 0)
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT_W)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+        store = read_store(work)
+        chain = store.read_any("optchain/chain")
+        return work, store, chain, root / "tools"
+
+    def test_capture_replays_via_triple_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            self.assertEqual([m["arg"] for m in chain["steps"]],
+                             ["pass-a", "pass-b", "wpass", "pass-c"])
+            w = chain["steps"][2]
+            self.assertEqual(w["replay_group"], [1, 2, 3])
+            self.assertEqual(w["score"], 0)
+            self.assertEqual(w["via"], "group[1-3]")
+            self.assertFalse(w["unreplayable"])
+
+    def test_edited_lineage_chains_through_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            edited = INPUT.replace('"work.op"', '"edited.op"')
+            state, failed = optchain.advance_chain(
+                chain["steps"], edited, 0, 4, tools / "bishengir-opt",
+                work / "adv-w", None, False)
+            self.assertIsNone(failed)
+            self.assertIn('"edited.op"', state)
+            self.assertIn("final = true", state)
+            # reaching a final state at all proves the WINDOW form ran:
+            # standalone wpass refuses any pipeline without pass-a+pass-b
+            self.assertNotIn('"useless.op"', state)
+
+    def test_finish_from_before_the_window_compiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            stock_sha = hashlib.sha256(
+                store.read_any("prepare/kernel.npubin")).hexdigest()
+            verdict = optchain.finish_chain(
+                chain["steps"], INPUT, 0, chain.get("module_attrs"),
+                tools / "bishengir-opt",
+                [str(tools / "hivmc"), "in", "-o", "out.o"],
+                stock_sha, work / "fin-w")
+            self.assertIn(verdict["verdict"], ("identity", "divergent"))

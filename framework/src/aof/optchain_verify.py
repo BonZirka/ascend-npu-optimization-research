@@ -28,30 +28,51 @@ import os
 import shutil
 import statistics
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import optchain
 
 
-def verdict_reference_sha(task_or_store) -> str:
-    """The reference sha that finish/validate verdicts compare against:
-    hivmc_stock_sha256 (the hivmc-path stock bytes, recorded by the prepare's
-    mismatch-tolerant identity gate) when present and non-empty, else
-    stock_sha256 (the fixture npubin's sha; the pre-change task JSONs, whose
-    stock is the hivmc-path bytes anyway).  Accepts the task JSON dict or the
-    local CheckpointStore (reads prepare/hivmc-identity and
-    prepare/kernel.npubin)."""
-    if isinstance(task_or_store, dict):
-        hivmc_sha = task_or_store.get("hivmc_stock_sha256")
-        stock_sha = task_or_store["stock_sha256"]
-    else:
+@dataclass(frozen=True)
+class StockRef:
+    """The sha pair a work dir verifies against.
+
+    fixture_sha  — the fixture npubin's sha (prepare/kernel.npubin)
+    hivmc_sha    — the hivmc-path stock bytes, recorded by the prepare's
+                   mismatch-tolerant identity gate (prepare/hivmc-identity)
+
+    Verdicts compare against `reference`: the hivmc-path bytes when recorded,
+    else the fixture npubin (pre-gate work dirs, whose stock is the hivmc-path
+    bytes anyway).
+    """
+    fixture_sha: str
+    hivmc_sha: str | None = None
+
+    @classmethod
+    def resolve(cls, task_or_store) -> "StockRef":
+        """Accept a remote task JSON dict or a local CheckpointStore."""
+        if isinstance(task_or_store, dict):
+            return cls(fixture_sha=task_or_store["stock_sha256"],
+                       hivmc_sha=task_or_store.get("hivmc_stock_sha256") or None)
         store = task_or_store
         try:
             hivmc_sha = store.read_any("prepare/hivmc-identity").get("hivmc_stock_sha256")
         except KeyError:
             hivmc_sha = None
-        stock_sha = hashlib.sha256(store.read_any("prepare/kernel.npubin")).hexdigest()
-    return hivmc_sha or stock_sha
+        return cls(fixture_sha=hashlib.sha256(
+            store.read_any("prepare/kernel.npubin")).hexdigest(),
+            hivmc_sha=hivmc_sha or None)
+
+    @property
+    def reference(self) -> str:
+        return self.hivmc_sha or self.fixture_sha
+
+
+def verdict_reference_sha(task_or_store) -> str:
+    """The reference sha that finish/validate verdicts compare against
+    (StockRef.resolve(task_or_store).reference)."""
+    return StockRef.resolve(task_or_store).reference
 
 
 def main(argv=None):

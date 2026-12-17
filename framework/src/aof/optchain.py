@@ -26,7 +26,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .roundtrip import hivmc_back_end_env, hivmc_bitcode_args, patch_compiler_cmd
+from .hivmc import hivmc_back_end_env, hivmc_bitcode_args
+from .roundtrip import patch_compiler_cmd
 
 BANNER_RE = re.compile(r"^// -----// IR Dump After (\S+) \((\S+)\) //----- //\s*$",
                        re.MULTILINE)

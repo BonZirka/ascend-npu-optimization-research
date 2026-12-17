@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, archive, attribution, checkpoint_archive, optchain, optchain_verify, patching, roundtrip, smoke, triton_archive
+from . import agent, archive, attribution, checkpoint_archive, optchain, optchain_verify, patching, roundtrip, sequence as sequence_mod, smoke, transport, triton_archive
 from .checkpoints import CheckpointStore, Transaction
 
 COMPILE_TIMEOUT_S = 600
@@ -1079,13 +1079,36 @@ def do_optchain_capture(args, store: CheckpointStore) -> int:
     return 0
 
 
+class BenchGateFactory:
+    """Builds one bench check per boundary; carries the config the sessions see."""
+
+    def __init__(self, bench_runner, regimes, tol):
+        self.bench_runner = bench_runner
+        self.regimes = regimes
+        self.tol = tol
+
+    def __call__(self, step):
+        def bench_check(_step, candidate_text):
+            meas = self.bench_runner(step, candidate_text)
+            if not meas.get("ok"):
+                return {"verdict": "error", "error": meas.get("error", "bench failed")}
+            ratios = {n: meas["regimes"][n]["cand"]["median"] /
+                         meas["regimes"][n]["stock"]["median"]
+                      for n in meas["regimes"]}
+            verdict = ("hold" if all(r >= 1.0 - self.tol for r in ratios.values())
+                       else "regress")
+            return {"verdict": verdict, "ratios": ratios,
+                    "regimes": meas["regimes"], "tol": self.tol}
+        return bench_check
+
+
 def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
                       remote_python: str, remote_src: str, bench: dict | None = None,
                       target: str | None = None, opt_binary: str | None = None):
     """Verification runners for the sequence: advance a lineage across
     boundaries and finish a candidate (the acceptance criterion).  Local mode
-    runs the toolchain next to the captured command; --host mode drives the
-    deployed framework on the toolchain host over ssh."""
+    runs the replay in-process next to the captured command; --host mode
+    stages the deployed framework on the toolchain host (transport.py)."""
     command = store.read_any("prepare/command")
     hivmc_cmd = store.read_any("prepare/hivmc-command")
     chain = store.read_any("optchain/chain")
@@ -1095,124 +1118,31 @@ def _optchain_runners(work_dir: Path, store: CheckpointStore, host: str | None,
         opt_bin = Path(command[0]).parent / "bishengir-opt"
         if not opt_bin.is_file():
             raise SystemExit(f"bishengir-opt not found next to the captured compiler: {opt_bin}")
-        seq_dir = work_dir / "optchain-sequence"
+        runner = transport.InProcessRunner(chain, opt_bin, hivmc_cmd, verdict_sha,
+                                           work_dir / "optchain-sequence", target)
+        return runner.advance, runner.finish, chain, verdict_sha, None, None
 
-        def advance(prev, step, lineage_text, reanchor=True):
-            state, failed = optchain.advance_chain(chain["steps"], lineage_text, prev, step,
-                                                   opt_bin, seq_dir / f"adv-{step:03d}",
-                                                   target, reanchor)
-            return (None, failed) if failed else (state, None)
-
-        def finish(step, candidate_text):
-            return optchain.finish_chain(chain["steps"], candidate_text, step,
-                                         chain.get("module_attrs"), opt_bin, hivmc_cmd,
-                                         verdict_sha, seq_dir / f"fin-{step:03d}",
-                                         target=target)
-
-        return advance, finish, chain, verdict_sha, None, None
-
-    stage = f"$HOME/aof-sequence/{work_dir.name}"
-    stage_rsync = f"aof-sequence/{work_dir.name}"  # rsync expands no $HOME
     remote_opt = (str(Path(opt_binary).expanduser()) if opt_binary
                   else str(Path(command[0]).parent / "bishengir-opt"))
-    remote_task = {
-        "steps": chain["steps"],
-        "module_attrs": chain.get("module_attrs"),
-        "opt": remote_opt,
-        "hivmc_cmd": hivmc_cmd,
-        "stock_sha256": stock_sha,
-        "hivmc_stock_sha256": verdict_sha,
-        "target": target,
-    }
-    if bench:
-        case_meta = json.loads((work_dir / "case.json").read_text())
-        fixture = work_dir / "fixture" / Path(case_meta["user_file"]).name
-        if not fixture.is_file():
-            raise SystemExit(f"bench gating needs the fixture in the work dir: {fixture}")
-        remote_task["bench"] = {"fixture": f"{stage}/{fixture.name}",
-                                "kernel": case_meta["kernel_name"],
-                                "env_key": bench.get("env_key", "AOF_BENCH_N")}
-    subprocess.run(["ssh", host, f"mkdir -p {stage}"], check=True, timeout=60)
-    task_local = work_dir / "optchain-sequence-task.json"
-    task_local.write_text(json.dumps(remote_task))
-    subprocess.run(["rsync", "-qz", str(task_local), f"{host}:{stage_rsync}/task.json"], check=True,
-                   timeout=1800)
-    if bench:
-        subprocess.run(["rsync", "-qz", str(fixture), f"{host}:{stage_rsync}/{fixture.name}"],
-                       check=True, timeout=1800)
-        stock_local = work_dir / "optchain-sequence-stock.mlir"
-        stock_local.write_text(store.read_any("optchain/step-000.mlir").decode(errors="replace"))
-        subprocess.run(["rsync", "-qz", str(stock_local), f"{host}:{stage_rsync}/stock.mlir"],
-                       check=True, timeout=1800)
-    verify_timeout = 5400
-
-    def advance(prev, step, lineage_text, reanchor=True):
-        local = work_dir / "optchain-sequence" / f"lineage-{step:03d}.mlir"
-        local.parent.mkdir(parents=True, exist_ok=True)
-        local.write_text(lineage_text)
-        subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/lineage.mlir"],
-                       check=True, timeout=1800)
-        reanchor_arg = "" if reanchor else " --reanchor 0"
-        remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
-                      f"aof.optchain_verify {stage}/task.json advance --from {prev} "
-                      f"--to {step} --state {stage}/lineage.mlir{reanchor_arg}'")
-        proc = subprocess.run(["ssh", host, remote_cmd],
-                              capture_output=True, text=True, timeout=verify_timeout)
-        out = proc.stdout.strip().splitlines()
-        if not out or not json.loads(out[-1]).get("ok"):
-            report = json.loads(out[-1]) if out else {"error": proc.stderr[-300:]}
-            return None, {"failed_at": report.get("failed_at"), "arg": report.get("arg"),
-                          "error": report.get("error", "remote advance failed")}
-        fetch = subprocess.run(["scp", "-q", f"{host}:{stage_rsync}/lineage.mlir.advanced", str(local)],
-                               check=True, capture_output=True, timeout=120)
-        return local.read_text(), None
-
-    def finish(step, candidate_text):
-        local = work_dir / "optchain-sequence" / f"cand-{step:03d}.mlir"
-        local.parent.mkdir(parents=True, exist_ok=True)
-        local.write_text(candidate_text)
-        subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/candidate.mlir"],
-                       check=True, timeout=1800)
-        remote_cmd = (f"bash -ic 'export PYTHONPATH={remote_src}; {remote_python} -m "
-                      f"aof.optchain_verify {stage}/task.json finish --from {step} "
-                      f"--candidate {stage}/candidate.mlir'")
-        proc = subprocess.run(["ssh", host, remote_cmd],
-                              capture_output=True, text=True, timeout=verify_timeout)
-        out = proc.stdout.strip().splitlines()
-        verdict = json.loads(out[-1]) if out else {"verdict": "failed", "error": proc.stderr[-300:]}
-        if verdict["verdict"] in ("identity", "divergent"):
-            snap_local = work_dir / "optchain-sequence" / f"snap-{step:03d}.mlir"
-            subprocess.run(["scp", "-q", f"{host}:" + verdict["snapshot"], str(snap_local)],
-                           check=True, capture_output=True, timeout=1800)
-            verdict["snapshot"] = str(snap_local)
-        return verdict
-
     bench_runner = None
     if bench:
         env_cmd = bench.get("env_cmd")
         env_prefix = (f"source {env_cmd} >/dev/null 2>&1; " if env_cmd else "")
-        bench_timeout = 1800
+        regimes = ",".join(str(n) for n in bench["regimes"])
+        stock_text = store.read_any("optchain/step-000.mlir").decode(errors="replace")
+        runner = transport.SshRunner(host, work_dir, chain, hivmc_cmd, stock_sha,
+                                     verdict_sha, target, remote_opt, remote_python,
+                                     remote_src, stock_text=stock_text, bench=bench)
 
-        def bench(step, candidate_text):
-            local = work_dir / "optchain-sequence" / f"bcand-{step:03d}.mlir"
-            local.parent.mkdir(parents=True, exist_ok=True)
-            local.write_text(candidate_text)
-            subprocess.run(["rsync", "-qz", str(local), f"{host}:{stage_rsync}/bcandidate.mlir"],
-                           check=True, timeout=1800)
-            regimes = ",".join(str(n) for n in bench["regimes"])
-            remote_cmd = (f"bash -ic '{env_prefix}export PYTHONPATH={remote_src}; "
-                          f"{remote_python} -m aof.optchain_verify {stage}/task.json bench "
-                          f"--from {step} --candidate {stage}/bcandidate.mlir "
-                          f"--stock {stage}/stock.mlir --regimes {regimes} "
-                          f"--rounds {bench.get('rounds', 3)}'")
-            proc = subprocess.run(["ssh", host, remote_cmd],
-                                  capture_output=True, text=True, timeout=bench_timeout)
-            out = proc.stdout.strip().splitlines()
-            return json.loads(out[-1]) if out else {"ok": False, "error": proc.stderr[-300:]}
+        def bench_runner(step, candidate_text):
+            return runner.bench(step, candidate_text, env_cmd, regimes,
+                                bench.get("rounds", 3))
+        return runner.advance, runner.finish, chain, verdict_sha, runner.stage, bench_runner
 
-        bench_runner = bench
-
-    return advance, finish, chain, verdict_sha, stage, bench_runner
+    runner = transport.SshRunner(host, work_dir, chain, hivmc_cmd, stock_sha,
+                                 verdict_sha, target, remote_opt, remote_python,
+                                 remote_src)
+    return runner.advance, runner.finish, chain, verdict_sha, runner.stage, None
 
 
 def _ratios_text(ratios: dict) -> str:
@@ -1244,19 +1174,6 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
     advance, finish, chain, verdict_sha, _stage, bench_runner = _optchain_runners(
         work_dir, store, args.host, args.remote_python, args.remote_src, bench_cfg,
         getattr(args, "target", None), getattr(args, "opt_binary", None))
-    bench_check = None
-    if bench_cfg:
-        def bench_check(step, candidate_text):
-            meas = bench_runner(step, candidate_text)
-            if not meas.get("ok"):
-                return {"verdict": "error", "error": meas.get("error", "bench failed")}
-            ratios = {n: meas["regimes"][n]["cand"]["median"] /
-                         meas["regimes"][n]["stock"]["median"]
-                      for n in meas["regimes"]}
-            verdict = ("hold" if all(r >= 1.0 - bench_cfg["tol"] for r in ratios.values())
-                       else "regress")
-            return {"verdict": verdict, "ratios": ratios,
-                    "regimes": meas["regimes"], "tol": bench_cfg["tol"]}
     total = len(chain["steps"])
     if boundaries[0] < 1 or boundaries[-1] > total:
         raise SystemExit(f"boundaries must be within 1..{total}")
@@ -1266,15 +1183,8 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
             f"edit boundaries must lie after unreplayable pass step "
             f"{max(unreplayable)} ({next(m['arg'] for m in chain['steps'] if m['index'] == max(unreplayable))}); "
             f"candidates cannot be verified across it")
-
-    try:
-        lineage = store.read_any("optchain/lineage.mlir").decode(errors="replace")
-        prev = store.read_any("optchain/lineage-step")
-    except KeyError:
-        lineage = store.read_any("optchain/step-000.mlir").decode(errors="replace")
-        prev = 0
-    inputs = work_dir / "inputs"
-    inputs.mkdir(exist_ok=True)
+    gss_idx = next((m["index"] for m in chain["steps"]
+                    if "gss" in m["arg"] or "graph-sync" in m["arg"]), None)
 
     limits = agent.Limits(max_turns=args.max_turns, per_call_timeout_s=args.per_call_timeout_s,
                           session_budget_s=args.session_budget_s,
@@ -1284,154 +1194,20 @@ def do_optchain_sequence(args, store: CheckpointStore) -> int:
     cfg = agent.load_provider_config(args.opencode_config, args.provider)
     client = agent.ChatClient(cfg["base_url"], cfg["api_key"], args.model, limits)
 
-    gss_idx = next((m["index"] for m in chain["steps"]
-                    if "gss" in m["arg"] or "graph-sync" in m["arg"]), None)
-    accepted_edits = []
-    bench_ledger = []
-    bench_by_step = {}
-    for step in boundaries:
-        advanced, failed = advance(prev, step, lineage, reanchor=not accepted_edits)
-        if failed is not None:
-            print(f"[aof] step {step}: lineage advance FAILED at {failed.get('failed_at')} "
-                  f"({failed.get('arg')}): {str(failed.get('error'))[:160]}")
-            return 1
-        (inputs / "optchain-candidate.mlir").write_text(advanced)
-        pass_name = next(m["arg"] for m in chain["steps"] if m["index"] == step)
-        session_case = {**case_meta, "stage": "optchain", "pass_boundary": pass_name,
-                        "chain_step": step, "sequential": True,
-                        "note": "verified accumulated edits: "
-                                + (", ".join(accepted_edits) or "none")}
-        if bench_cfg:
-            session_case["protected_regimes"] = bench_cfg["regimes"]
-            session_case["bench_ledger"] = list(bench_ledger)  # snapshot per session
-        if getattr(args, "avoid", None):
-            session_case["avoid"] = args.avoid
-        # the patch the current candidate came from, when the agent submitted
-        # a candidate.patch instead of editing candidate.mlir ("materialized"
-        # tracks our own last apply so a revised patch still wins over the
-        # stale materialization)
-        patch_state = {"text": None, "materialized": None}
-        def compile_check(candidate_path: Path, step=step, base=advanced):
-            patch_path = candidate_path.parent / "candidate.patch"
-            current = candidate_path.read_text()
-            if patch_path.is_file() and current in (base, patch_state["materialized"]):
-                # candidate.mlir was left as supplied: apply the agent's diff
-                # to the boundary's advanced state; a directly edited
-                # candidate.mlir wins over a patch when both are submitted
-                patch_text = patch_path.read_text()
-                result, apply_error = patching.apply_unified_diff(base, patch_text)
-                if result is None:
-                    patch_state["text"] = None
-                    patch_state["materialized"] = None
-                    error = f"the patch did not apply: {apply_error}"
-                    print(f"  [verify] step {step}: FAIL — {error[:150]}")
-                    return False, error
-                candidate_path.write_text(result)
-                patch_state["text"] = patch_text
-                patch_state["materialized"] = result
-            else:
-                patch_state["text"] = None
-                patch_state["materialized"] = None
-            verdict = finish(step, candidate_path.read_text())
-            ok = verdict["verdict"] in ("identity", "divergent")
-            if ok:
-                error = f"compiles; object {verdict.get('sha256', '')[:16]} (stock {verdict_sha[:16]})"
-                if gss_idx is not None and step >= gss_idx:
-                    sg = optchain.sync_gate(advanced, candidate_path.read_text())
-                    bench_by_step.setdefault(step, {})["sync_gate"] = sg
-                    if sg["verdict"] == "stall":
-                        ok = False
-                        error = ("SYNCHRONIZATION GATE: the edit can stall the device "
-                                 "(orphaned wait: " + str(sg["orphans"][:2]) + ") — "
-                                 "fix the edit so every wait keeps its set, or withdraw")
-                    elif sg["verdict"] == "removed":
-                        ok = False
-                        error = ("SYNCHRONIZATION GATE: the edit removed synchronization "
-                                 "operations (" + str(sg["removed"][:2]) + ") — restore them "
-                                 "or withdraw; removals break device clearance")
-                    elif sg["verdict"] == "coupled":
-                        error += ("; sync gate coupled-removal allowed (guarded ops also "
-                                  "removed: " + str(sg["coupled"][:1]) + ") — validate the "
-                                  "replacement dataflow on device")
-                    else:
-                        error += "; sync gate hold"
-                if bench_check is not None:
-                    b = bench_check(step, candidate_path.read_text())
-                    bench_by_step[step] = b
-                    if b["verdict"] == "hold":
-                        error += "; bench hold: " + _ratios_text(b["ratios"])
-                    elif b["verdict"] == "regress":
-                        ok = False
-                        error = (error + "; but REGRESSED the protected regimes: "
-                                 + _ratios_text(b["ratios"])
-                                 + f" (tolerance {b['tol']:.2f}) — revise the edit so it "
-                                   "holds these regimes, or withdraw")
-                    else:
-                        ok = False
-                        error = error + "; bench failed: " + b.get("error", "?")[:120]
-            else:
-                error = verdict.get("error") or verdict.get("log") or "compilation failed"
-            print(f"  [verify] step {step}: {'OK' if ok else 'FAIL'} — {error[:150]}")
-            return ok, error
+    def session_runner(work_dir, limits, session_case, compile_check, stage, progress=None):
         agent.run_edit_session(work_dir, client, limits, session_case, compile_check,
-                               stage="optchain")
-        summary = json.loads((work_dir / "agent" / "agent-report.json").read_text())
-        accepted = bool(summary.get("has_candidate"))
-        with store.transaction(f"optchain/sequence/s{step:03d}", carry=OPTCHAIN_CARRY) as tx:
-            tx.put("case", case_meta)
-            if step in bench_by_step:
-                tx.put("bench", bench_by_step[step])
-            if accepted:
-                for meta in chain["steps"]:
-                    if meta["index"] == step:
-                        meta["status"] = "edited"
-                tx.put("optchain/chain", chain)
-                candidate_text = (work_dir / "agent" / "candidate.mlir").read_text()
-                _store_bytes(tx, "optchain/lineage.mlir", candidate_text.encode(), work_dir)
-                _store_bytes(tx, f"optchain/sequence/s{step:03d}.mlir",
-                             candidate_text.encode(), work_dir)
-                accepted_edits.append(f"s{step} {pass_name}")
-                if step in bench_by_step and bench_by_step[step].get("ratios"):
-                    bench_ledger.append({"step": step, "pass": pass_name,
-                                         "ratios": bench_by_step[step]["ratios"],
-                                         "verdict": "hold"})
-            else:
-                _store_bytes(tx, "optchain/lineage.mlir", advanced.encode(), work_dir)
-            if patch_state["text"] is not None:
-                _store_bytes(tx, f"optchain/sequence/s{step:03d}.patch",
-                             patch_state["text"].encode(), work_dir)
-            tx.put("optchain/lineage-step", step)
-            entry = {
-                "step": step, "pass": pass_name, "accepted": accepted,
-                "turns": summary.get("turns_used"), "wall_s": summary.get("wall_s"),
-                "proposal": summary.get("proposal"),
-                "compile_attempts": [a.get("ok") for a in summary.get("compile_attempts", [])],
-                "no_proposal_reason": (summary.get("no_proposal_reason") or "")[:220],
-                "changed_operations": (summary.get("changed_operations") or "")[:220],
-                "last_error": (summary.get("compile_attempts") or [{}])[-1].get("error", "")[-220:],
-            }
-            if step in bench_by_step:
-                entry["bench"] = bench_by_step[step]
-            tx.put(f"optchain/sequence/s{step:03d}.json", entry)
-            transcript = work_dir / "agent" / "transcript.jsonl"
-            if transcript.is_file():
-                tx.file(f"optchain/sequence/s{step:03d}-transcript.jsonl", transcript)
-        print(f"[aof] step {step} ({pass_name}): "
-              f"{'ACCEPTED (verified)' if accepted else 'rejected / no candidate'} "
-              f"turns={summary.get('turns_used')}")
-        lineage = (work_dir / "agent" / "candidate.mlir").read_text() if accepted else advanced
-        prev = step
+                               stage=stage, progress=progress)
 
-    verdict = finish(prev, lineage)
-    with store.transaction("optchain/sequence-finish", carry=OPTCHAIN_CARRY) as tx:
-        tx.put("case", case_meta)
-        tx.put("optchain/final-verdict", verdict)
-        snapshot = Path(verdict.get("snapshot", ""))
-        if snapshot.is_file():
-            tx.file("optchain/final-snapshot.mlir", snapshot)
-    detail = verdict.get("error") or verdict.get("sha256", "")[:16]
-    print(f"[aof] final object: {verdict['verdict']} ({detail})")
-    return 0 if verdict["verdict"] in ("identity", "divergent") else 1
+    bench_factory = None
+    if bench_cfg and bench_runner is not None:
+        bench_factory = BenchGateFactory(bench_runner, bench_cfg["regimes"],
+                                         bench_cfg["tol"])
+
+    driver = sequence_mod.SequenceDriver(
+        work_dir, store, case_meta, chain, advance, finish, verdict_sha,
+        session_runner, limits, boundaries, gss_idx=gss_idx,
+        bench_check_factory=bench_factory, avoid=getattr(args, "avoid", None))
+    return driver.run()
 
 
 def _optchain_lineage_step(store: CheckpointStore) -> int:

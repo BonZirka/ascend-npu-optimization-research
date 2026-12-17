@@ -282,6 +282,7 @@ def run_edit_session(
     compile_check=None,
     *,
     stage: str = "ttadapter",
+    progress=None,
 ) -> SessionRecord:
     agent_dir = prepare_agent_dir(work_dir, capture_meta, stage=stage)
     agent = AgentDir(agent_dir)
@@ -360,6 +361,8 @@ def run_edit_session(
                 break
             assistant, usage = client.chat(messages, tool_specs())
             record.turns_used = turn
+            if progress is not None:
+                progress(turn)
             record.input_tokens += usage.get("prompt_tokens", 0)
             record.output_tokens += usage.get("completion_tokens", 0)
             log({"type": "message", "role": "assistant", "content": assistant.get("content"),

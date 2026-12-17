@@ -121,3 +121,92 @@ with CheckpointStore(sys.argv[1]).transaction('killed') as tx:
             db.execute("UPDATE objects SET data = ?", (b"9",))
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             self.store.read(tx.checkpoint.id, "value")
+
+
+class TombstoneTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.store = CheckpointStore(self.root / "store.sqlite3")
+
+    def test_delete_hides_the_name_from_here_on(self):
+        with self.store.transaction("a") as tx:
+            tx.put("optchain/lineage.mlir", "old")
+        with self.store.transaction("b", carry=("optchain/",)) as tx:
+            tx.delete("optchain/lineage.mlir")
+        with self.assertRaises(KeyError):
+            self.store.read_any("optchain/lineage.mlir")
+        self.assertNotIn("optchain/lineage.mlir", self.store.keys(self.store.history()[-1].id))
+
+    def test_carried_tombstone_stays_deleted(self):
+        with self.store.transaction("a") as tx:
+            tx.put("optchain/lineage-step", 7)
+        with self.store.transaction("b", carry=("optchain/",)) as tx:
+            tx.delete("optchain/lineage-step")
+        with self.store.transaction("c", carry=("optchain/",)) as tx:
+            tx.put("case", {"k": 1})
+        with self.assertRaises(KeyError):
+            self.store.read_any("optchain/lineage-step")
+
+    def test_readd_after_delete_is_visible(self):
+        with self.store.transaction("a") as tx:
+            tx.put("optchain/lineage.mlir", "old")
+        with self.store.transaction("b", carry=("optchain/",)) as tx:
+            tx.delete("optchain/lineage.mlir")
+        with self.store.transaction("c", carry=("optchain/",)) as tx:
+            tx.put("optchain/lineage.mlir", "new")
+        self.assertEqual(self.store.read_any("optchain/lineage.mlir"), "new")
+
+    def test_diff_reports_delete_as_removed_and_readd_as_added(self):
+        with self.store.transaction("a") as tx:
+            tx.put("x", 1)
+        with self.store.transaction("b", carry=("x",)) as tx:
+            tx.delete("x")
+        self.assertEqual(self.store.diff(self.store.history()[-1].id)["removed"], ["x"])
+        with self.store.transaction("c", carry=("x",)) as tx:
+            tx.put("x", 2)
+        self.assertEqual(self.store.diff(self.store.history()[-1].id)["added"], ["x"])
+
+
+class OptchainResetTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.store = CheckpointStore(self.work / "checkpoints.sqlite3")
+        (self.work / "case.json").write_text('{"kernel_name": "k"}')
+
+    def test_reset_tombstones_the_lineage_state(self):
+        with self.store.transaction("prepare") as tx:
+            tx.put("case", {"kernel_name": "k"})
+            tx.put("optchain/chain", {"steps": []})
+            tx.put("optchain/step-000.mlir", "module")
+        with self.store.transaction("optchain/sequence/s001", carry=("case", "prepare/", "inputs/", "optchain/")) as tx:
+            tx.put("optchain/lineage.mlir", "edited")
+            tx.put("optchain/lineage-step", 5)
+            tx.put("optchain/sequence/s001.json", {"accepted": True})
+            tx.put("optchain/final-verdict", {"verdict": "divergent"})
+        out = StringIO()
+        with redirect_stdout(out):
+            status = cli.main(["optchain-reset", str(self.work)])
+        self.assertEqual(status, 0)
+        for name in ("optchain/lineage.mlir", "optchain/lineage-step",
+                     "optchain/sequence/s001.json", "optchain/final-verdict"):
+            with self.assertRaises(KeyError, msg=name):
+                self.store.read_any(name)
+        # the chain and the base state survive
+        self.assertEqual(self.store.read_any("optchain/chain"), {"steps": []})
+        self.assertEqual(self.store.read_any("optchain/step-000.mlir"), "module")
+        self.assertIn("reset: 4 entries", out.getvalue())
+
+    def test_reset_without_lineage_is_a_noop(self):
+        with self.store.transaction("prepare") as tx:
+            tx.put("case", {"kernel_name": "k"})
+        out = StringIO()
+        with redirect_stdout(out):
+            status = cli.main(["optchain-reset", str(self.work)])
+        self.assertEqual(status, 0)
+        self.assertIn("nothing to reset", out.getvalue())

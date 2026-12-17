@@ -36,8 +36,11 @@ class Transaction:
         self._put(name, "file", source.read_bytes())
 
     def delete(self, name: str):
-        self._db.execute("DELETE FROM entries WHERE checkpoint = ? AND name = ?",
-                         (self.checkpoint.id, name))
+        """Deletion via tombstone: an entry of kind "deleted" is written for
+        this revision, so read/read_any treat the name as absent from here on
+        while the append-only history stays intact (a plain row delete would
+        let read_any resurrect the value from an older checkpoint)."""
+        self._put(name, "deleted", b"")
 
 
 class CheckpointStore:
@@ -112,11 +115,14 @@ class CheckpointStore:
             return [Checkpoint(*row) for row in db.execute("SELECT id, parent, label FROM commits ORDER BY id")]
 
     def keys(self, revision: int) -> list[str]:
+        """Names this revision provides (tombstoned names excluded — they read
+        as absent; read_any walks kinds() to honor that)."""
         with self._reader() as db:
             if db.execute("SELECT 1 FROM commits WHERE id = ?", (revision,)).fetchone() is None:
                 raise KeyError(revision)
             return [row[0] for row in db.execute(
-                "SELECT name FROM entries WHERE checkpoint = ? ORDER BY name", (revision,))]
+                "SELECT name FROM entries WHERE checkpoint = ? AND kind != 'deleted' "
+                "ORDER BY name", (revision,))]
 
     def diff(self, revision: int) -> dict[str, list[str]]:
         """List changed entry names relative to the parent, using metadata only."""
@@ -131,7 +137,10 @@ class CheckpointStore:
                 (revision, parent),
             ):
                 entries[checkpoint][name] = (kind, digest)
-        current, previous = entries[revision], entries[parent]
+        # tombstones mean absence: drop them from their side so a delete
+        # surfaces as "removed" and a re-add as "added"
+        current = {n: v for n, v in entries[revision].items() if v[0] != "deleted"}
+        previous = {n: v for n, v in entries[parent].items() if v[0] != "deleted"}
         return {
             "added": sorted(current.keys() - previous.keys()),
             "changed": sorted(name for name in current.keys() & previous.keys() if current[name] != previous[name]),
@@ -139,11 +148,24 @@ class CheckpointStore:
         }
 
     def read_any(self, name: str):
-        """Read an entry from the newest checkpoint that carries it."""
+        """Read an entry from the newest checkpoint that carries it.  A
+        tombstone (kind "deleted") stops the walk: the name is absent from
+        that revision on, even if older checkpoints still hold real data."""
         for checkpoint in reversed(self.history()):
-            if name in self.keys(checkpoint.id):
+            kinds = self.kinds(checkpoint.id)
+            if name in kinds:
+                if kinds[name] == "deleted":
+                    raise KeyError(name)
                 return self.read(checkpoint.id, name)
         raise KeyError(name)
+
+    def kinds(self, revision: int) -> dict[str, str]:
+        """Name → entry kind for a revision ("json" | "file" | "deleted")."""
+        with self._reader() as db:
+            if db.execute("SELECT 1 FROM commits WHERE id = ?", (revision,)).fetchone() is None:
+                raise KeyError(revision)
+            return dict(db.execute(
+                "SELECT name, kind FROM entries WHERE checkpoint = ?", (revision,)))
 
     def read(self, revision: int, name: str):
         """Recover a JSON value or the original file bytes after checking its digest."""
@@ -153,6 +175,8 @@ class CheckpointStore:
         if row is None:
             raise KeyError((revision, name))
         kind, digest, data = row
+        if kind == "deleted":
+            raise KeyError((revision, name))  # tombstone: absent from here on
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"checksum mismatch for {name!r} at checkpoint {revision}")
         return json.loads(data) if kind == "json" else data

@@ -140,6 +140,12 @@ def parse_args(argv=None):
     p_oc_edit.add_argument("--step", type=int, required=True)
     p_oc_edit.add_argument("--file", type=Path, required=True)
 
+    p_oc_reset = sub.add_parser("optchain-reset",
+                                 help="clear the sequential-lineage state (lineage, ledger, "
+                                      "final verdict) so a new sequence starts from step 0; "
+                                      "deletions are tombstones, history stays inspectable")
+    p_oc_reset.add_argument("work_dir", type=Path)
+
     p_oc_seq = sub.add_parser("optchain-sequence",
                               help="run the agent sequentially over pass boundaries: advance the "
                                    "verified lineage to each boundary, collect an agent edit, "
@@ -1653,6 +1659,30 @@ def do_optchain_validate(args, store: CheckpointStore) -> int:
     return 0
 
 
+RESET_PREFIXES = ("optchain/lineage.mlir", "optchain/lineage-step",
+                  "optchain/final-verdict", "optchain/final-snapshot.mlir",
+                  "optchain/sequence/", "bench")
+
+
+def do_optchain_reset(args, store: CheckpointStore) -> int:
+    """Clear the sequential-lineage state via tombstones so a fresh sequence
+    starts from step 0; earlier checkpoints remain fully inspectable."""
+    work_dir = args.work_dir.resolve()
+    latest = store.history()[-1].id
+    doomed = [name for name in store.keys(latest)
+              if name.startswith(RESET_PREFIXES) or name in RESET_PREFIXES]
+    if not doomed:
+        print("[aof] nothing to reset (no sequential lineage in this work dir)")
+        return 0
+    case_meta = json.loads((work_dir / "case.json").read_text())
+    with store.transaction("optchain/reset", carry=OPTCHAIN_CARRY) as tx:
+        tx.put("case", case_meta)
+        for name in doomed:
+            tx.delete(name)
+    print(f"[aof] reset: {len(doomed)} entries tombstoned (checkpoint {tx.checkpoint.id})")
+    return 0
+
+
 def do_optchain_edit(args, store: CheckpointStore) -> int:
     work_dir = args.work_dir.resolve()
     _, _, opt_bin, hivmc_cmd, verdict_sha = _optchain_context(work_dir, store)
@@ -1888,6 +1918,8 @@ def main(argv=None):
         return do_optchain_status(args, store)
     if args.command == "optchain-validate":
         return do_optchain_validate(args, store)
+    if args.command == "optchain-reset":
+        return do_optchain_reset(args, CheckpointStore(args.work_dir.resolve() / "checkpoints.sqlite3"))
     if args.command == "optchain-edit":
         return do_optchain_edit(args, store)
     if args.command == "optchain-accept":

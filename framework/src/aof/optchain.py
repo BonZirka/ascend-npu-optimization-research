@@ -299,44 +299,66 @@ def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, s
     return total
 
 
+def _run_pipeline(opt_bin: Path, state_path: Path, pipeline: str, out_path: Path,
+                  target: str | None = None) -> tuple[bool, str]:
+    """Run one bishengir-opt invocation with the given -pass-pipeline."""
+    cmd = [str(opt_bin), str(state_path)]
+    if target:
+        cmd.append(f"--target={target}")
+    # Deterministic replay: the pass pipelines are not thread-safe for
+    # every driver pass (observed intermittent SIGSEGV in
+    # hfusion-remove-mask-from-unaligned-reduction-loop under load).
+    cmd.append("--mlir-disable-threading")
+    cmd += [f"-pass-pipeline={pipeline}", "-o", str(out_path)]
+    env = os.environ.copy()
+    env["PATH"] = str(opt_bin.parent) + os.pathsep + env["PATH"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True, text=True, timeout=MAX_OPTS_TIMEOUT_S, env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"bishengir-opt timed out after {MAX_OPTS_TIMEOUT_S}s"
+    except OSError as exc:
+        return False, f"could not execute bishengir-opt: {exc}"
+    if proc.returncode == 0 and out_path.is_file():
+        return True, ""
+    return False, ((proc.stderr or "") + (proc.stdout or "")).strip()[-500:]
+
+
 def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
             out_path: Path, target: str | None = None) -> tuple[bool, str]:
     """Run one bishengir-opt invocation; retry at the other nesting level when
     the pass is restricted to func.func (or module)."""
     body = arg + (f"{{{opts}}}" if opts else "")
-    pipelines = []
     primary = (f"builtin.module({body})" if level == 1
                else f"builtin.module(func.func({body}))")
     alternate = (f"builtin.module(func.func({body}))" if level == 1
                  else f"builtin.module({body})")
-    pipelines.append(primary)
-    pipelines.append(alternate)
-    env = os.environ.copy()
-    env["PATH"] = str(opt_bin.parent) + os.pathsep + env["PATH"]
     last_error = ""
-    for pipeline in pipelines:
-        cmd = [str(opt_bin), str(state_path)]
-        if target:
-            cmd.append(f"--target={target}")
-        # Deterministic replay: the pass pipelines are not thread-safe for
-        # every driver pass (observed intermittent SIGSEGV in
-        # hfusion-remove-mask-from-unaligned-reduction-loop under load).
-        cmd.append("--mlir-disable-threading")
-        cmd += [f"-pass-pipeline={pipeline}", "-o", str(out_path)]
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True, text=True, timeout=MAX_OPTS_TIMEOUT_S, env=env,
-            )
-        except subprocess.TimeoutExpired:
-            last_error = f"bishengir-opt timed out after {MAX_OPTS_TIMEOUT_S}s"
-            continue
-        except OSError as exc:
-            return False, f"could not execute bishengir-opt: {exc}"
-        if proc.returncode == 0 and out_path.is_file():
+    for pipeline in (primary, alternate):
+        ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
+        if ok:
             return True, ""
-        last_error = ((proc.stderr or "") + (proc.stdout or "")).strip()[-500:]
+        last_error = error
     return False, last_error
+
+
+def run_opt_group(opt_bin: Path, state_path: Path, prev_arg: str, prev_opts: str,
+                  arg: str, opts: str, level: int, out_path: Path,
+                  target: str | None = None) -> tuple[bool, str]:
+    """Run two consecutive invocations as ONE combined pass-pipeline over the
+    state that fed the first of them — the form the driver uses when it runs
+    a pass sequence as a GROUP inside a single -pass-pipeline.  Some passes
+    (the analyze-vector-layout class) only succeed there: their analysis
+    depends on in-pass-manager state the group preserves and an isolated
+    replay loses."""
+    bodies = [prev_arg + (f"{{{prev_opts}}}" if prev_opts else ""),
+              arg + (f"{{{opts}}}" if opts else "")]
+    inner = ",".join(bodies)
+    pipeline = (f"builtin.module({inner})" if level == 1
+                else f"builtin.module(func.func({inner}))")
+    return _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
 
 
 def candidates_for(arg: str, options_table: dict[str, list[str]] | None = None,
@@ -461,6 +483,8 @@ class ChainStep:
     inserted: bool = False
     unreplayable: bool = False
     oracle_state: str = ""     # the genuine state after an unreplayable step
+    replay_group: list[int] | None = None  # [N-1, N]: replayed as a group
+                                           # with the previous step's pass
 
     def meta(self) -> dict:
         meta = {
@@ -471,6 +495,8 @@ class ChainStep:
         }
         if self.oracle_state:
             meta["oracle_state"] = self.oracle_state
+        if self.replay_group:
+            meta["replay_group"] = self.replay_group
         return meta
 
 
@@ -555,6 +581,51 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
             if score == 0:
                 break
         if best is None and not invocation.get("inserted"):
+            # Group replay fallback: the driver runs pass sequences as
+            # GROUPS inside one -pass-pipeline; some passes (the
+            # analyze-vector-layout class) only succeed there — their
+            # analysis depends on in-pass-manager state the group preserves
+            # and an isolated replay loses.  Retry step N together with the
+            # previous step's pass, applied to the state that fed step N-1
+            # (identical to the standalone N-1 output when N-1 replayed
+            # faithfully, which its score==0 guarantees).
+            group_meta = None
+            if (steps and steps[-1].level == invocation["level"]
+                    and not steps[-1].unreplayable and not steps[-1].inserted):
+                prev = steps[-1]
+                prev_in = steps_dir / f"{n - 1:03d}-in.mlir"
+                if prev_in.is_file():
+                    for opts in candidates_for(invocation["arg"], options_table,
+                                               occurrence):
+                        ok, gerr = run_opt_group(
+                            opt_bin, prev_in, prev.arg, prev.opts,
+                            invocation["arg"], opts, invocation["level"],
+                            out_path, target)
+                        if not ok:
+                            continue
+                        our_text = out_path.read_text()
+                        score = invocation_score(our_text, invocation,
+                                                 alias_defs(prev_in.read_text()))
+                        if best is None or score is None or (best[0] is not None
+                                                             and score < best[0]):
+                            best = (score, opts, our_text)
+                            group_meta = [prev.index, n]
+                        if score == 0:
+                            break
+            if best is not None:
+                score, opts, _ = best
+                state = best[2]
+                steps.append(ChainStep(
+                    index=n, arg=invocation["arg"], opts=opts,
+                    level=invocation["level"], score=score,
+                    oracle_files=[d["arg"] for d in invocation["dumps"]],
+                    inserted=False, unreplayable=False, oracle_state=state,
+                    replay_group=group_meta,
+                ))
+                (steps_dir / f"{n:03d}-state.mlir").write_text(state)
+                print(f"[aof] step {n} ({invocation['arg']}): replayed via "
+                      f"group with step {group_meta[0]}")
+                continue
             # The driver runs some passes through internal context plain
             # bishengir-opt cannot reproduce (e.g. hivm-split-mix-kernel's
             # AIC/AIV split crashes standalone even on the genuine state).
@@ -664,16 +735,36 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
     state = _state_bytes(store, f"optchain/step-{step_index:03d}.mlir").decode(errors="replace")
     failed_at = None
     error = None
+    prev_state = None
     for meta in steps[step_index:]:
         state_path = artifacts / "state.mlir"
         state_path.write_text(state)
         out_path = artifacts / "state-out.mlir"
-        ok, run_error = run_opt(opt_bin, state_path, meta["arg"], meta["opts"],
-                                meta["level"], out_path)
+        group = meta.get("replay_group")
+        if group:
+            if prev_state is None:
+                failed_at = meta["index"]
+                error = (f"group replay step {meta['index']} ({meta['arg']}) "
+                         "reached the group start cold")
+                break
+            prev_m = next((m for m in steps if m["index"] == group[0]), None)
+            if prev_m is None:
+                failed_at = meta["index"]
+                error = f"group predecessor step {group[0]} not found"
+                break
+            group_in = artifacts / "group-in.mlir"
+            group_in.write_text(prev_state)
+            ok, run_error = run_opt_group(
+                opt_bin, group_in, prev_m["arg"], prev_m.get("opts", ""),
+                meta["arg"], meta.get("opts", ""), meta["level"], out_path)
+        else:
+            ok, run_error = run_opt(opt_bin, state_path, meta["arg"], meta["opts"],
+                                    meta["level"], out_path)
         if not ok:
             failed_at = meta["index"]
             error = f"bishengir-opt failed at step {meta['index']} ({meta['arg']}): {run_error}"
             break
+        prev_state = state
         state = out_path.read_text()
     verdict = {"step": step_index, "failed_at": failed_at, "error": error}
     if failed_at is not None:
@@ -705,6 +796,8 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
     work = Path(work_dir)
     work.mkdir(parents=True, exist_ok=True)
     state = state_text
+    prev_state = None  # the lineage state before the last applied step —
+                       # a group-replayed step needs the group's start state
     failed = None
     for meta in steps:
         idx = meta["index"]
@@ -712,6 +805,40 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
             continue
         if meta.get("unreplayable"):
             state = meta["oracle_state"]
+            prev_state = None
+            continue
+        group = meta.get("replay_group")
+        if group and reanchor:
+            # The re-anchored base lineage takes the genuine oracle state,
+            # exactly like an unreplayable step.
+            state = meta["oracle_state"]
+            prev_state = None
+            continue
+        if group:
+            # The step only succeeds as a group with its predecessor pass,
+            # applied to the state that fed the predecessor; an EDITED
+            # lineage must chain through the group or the edit is lost.
+            if prev_state is None:
+                failed = {"failed_at": idx, "arg": meta["arg"],
+                          "error": "group replay reached the group start cold"}
+                break
+            inp = work / "advance-group-in.mlir"
+            inp.write_text(prev_state)
+            out = work / "advance-out.mlir"
+            prev_m = next((m for m in steps if m["index"] == group[0]), None)
+            if prev_m is None:
+                failed = {"failed_at": idx, "arg": meta["arg"],
+                          "error": f"group predecessor step {group[0]} not found"}
+                break
+            ok, error = run_opt_group(opt_bin, inp, prev_m["arg"], prev_m.get("opts", ""),
+                                      meta["arg"], meta.get("opts", ""), meta["level"],
+                                      out, target)
+            if not ok:
+                failed = {"failed_at": idx, "arg": meta["arg"],
+                          "error": (error or "")[-400:]}
+                break
+            prev_state = state
+            state = out.read_text()
             continue
         inp = work / "advance-in.mlir"
         inp.write_text(state)
@@ -728,8 +855,10 @@ def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: i
         # base lineage may re-anchor — an edited lineage must chain pass outputs
         # or the re-anchoring would silently discard the edits.
         if reanchor and meta.get("oracle_state"):
+            prev_state = state
             state = meta["oracle_state"]
         else:
+            prev_state = state
             state = out.read_text()
     return state, failed
 

@@ -364,3 +364,117 @@ class HivmcBitcodeArgsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- group-replay fixtures: grouppass fails standalone, succeeds in the
+# comma-group with pass-a (the analyze-vector-layout class) ----
+STATE_AFTER_GROUP = KERNEL_AFTER_A.replace(
+    '    "work.op"() : () -> ()',
+    '    "group.mark"() : () -> ()\n    "work.op"() : () -> ()')
+
+STATE_AFTER_C_G = STATE_AFTER_GROUP.replace(
+    "module attributes {hivm.module_core_type = 0}",
+    "module attributes {hivm.module_core_type = 0, final = true}")
+
+CAPTURE_OUTPUT_G = (
+    "// -----// IR Dump After PassA (pass-a) //----- //\n"
+    + KERNEL_AFTER_A + "\n"
+    + "// -----// IR Dump After GroupPass (grouppass) //----- //\n"
+    + STATE_AFTER_GROUP + "\n"
+    + "// -----// IR Dump After PassC (pass-c) //----- //\n"
+    + STATE_AFTER_C_G + "\n"
+)
+
+OPT_SCRIPT_G = OPT_SCRIPT.replace(
+    "if 'poison.op' in text:",
+    "if 'grouppass' in pipe and 'pass-a' not in pipe:\n"
+    "    sys.stderr.write('layout constraints unsupported bitwidth\\n')\n"
+    "    raise SystemExit(1)\n"
+    "if 'grouppass' in pipe and 'pass-a' in pipe:\n"
+    "    text = text.replace('    \"work.op\"() : () -> ()',\n"
+    "                        '    \"group.mark\"() : () -> ()\\n    \"work.op\"() : () -> ()')\n"
+    "if 'poison.op' in text:")
+
+
+class GroupReplayTest(unittest.TestCase):
+    def _prepare(self, root: Path) -> Path:
+        fixture = root / "launch.py"
+        fixture.write_text(FIXTURE)
+        tools = opt_toolchain(root)
+        (tools / "bishengir-opt").write_text(OPT_SCRIPT_G)
+        work, status = run_prepare(root, fixture, tools)
+        self.assertEqual(status, 0)
+        (work / "prepare" / "kernel.ttadapter.mlir").write_text(INPUT)
+        capture_file = root / "capture-output.txt"
+        capture_file.write_text(CAPTURE_OUTPUT_G)
+        os.environ["AOF_CAPTURE_OUTPUT"] = str(capture_file)
+        self.addCleanup(os.environ.pop, "AOF_CAPTURE_OUTPUT", None)
+        return work
+
+    def _capture(self, root: Path) -> tuple:
+        work = self._prepare(root)
+        self.assertEqual(cli.main(["optchain-capture", str(work)]), 0)
+        store = read_store(work)
+        chain = store.read_any("optchain/chain")
+        return work, store, chain, root / "tools"
+
+    def test_capture_replays_via_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            self.assertEqual([m["arg"] for m in chain["steps"]],
+                             ["pass-a", "grouppass", "pass-c"])
+            mid = chain["steps"][1]
+            self.assertFalse(mid["unreplayable"])
+            self.assertEqual(mid["replay_group"], [1, 2])
+            self.assertEqual(mid["score"], 0)
+
+    def test_advance_reanchor_takes_oracle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            state, failed = optchain.advance_chain(
+                chain["steps"], INPUT, 0, 3, tools / "bishengir-opt",
+                work / "adv-g", None, True)
+            self.assertIsNone(failed)
+            self.assertEqual(state.strip(), STATE_AFTER_C_G.strip())
+
+    def test_advance_edited_chains_through_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            edited = INPUT.replace('"work.op"', '"edited.op"')
+            state, failed = optchain.advance_chain(
+                chain["steps"], edited, 0, 3, tools / "bishengir-opt",
+                work / "adv-ge", None, False)
+            self.assertIsNone(failed)
+            self.assertIn('"edited.op"', state)
+            self.assertIn("final = true", state)
+
+    def test_finish_from_before_group_is_not_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            stock_sha = hashlib.sha256(
+                store.read_any("prepare/kernel.npubin")).hexdigest()
+            verdict = optchain.finish_chain(
+                chain["steps"], INPUT, 0, chain.get("module_attrs"),
+                tools / "bishengir-opt",
+                [str(tools / "hivmc"), "in", "-o", "out.o"],
+                stock_sha, work / "fin-g")
+            self.assertEqual(verdict["verdict"], "identity")
+
+    def test_sequence_boundaries_before_group_allowed(self):
+        # the group step is replayable, so boundaries before it are legal
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work, store, chain, tools = self._capture(root)
+            guard = 0
+            try:
+                cli.main(["optchain-sequence", str(work), "--boundaries", "1"])
+            except SystemExit:
+                guard = 1
+                raise AssertionError("boundary before the group step must be allowed")
+            except SystemExit as e:
+                raise
+            self.assertEqual(guard, 0)

@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import optchain
+from .device_bench import swap_bench
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ def main(argv=None):
                "env_key": env_key,
                "baseline_sha256": baseline_sha,
                "baseline_is_stock": baseline_sha == verdict_reference_sha(task)}
+        cand_bytes = cand_obj.read_bytes()
         for n in regimes:
             runtime = run_root / f"n{n}"
             runtime.mkdir(parents=True, exist_ok=True)
@@ -178,27 +180,18 @@ def main(argv=None):
                     return 1
             npubin = roundtrip.find_npubin(runtime / "cache", kernel)
             stock_bytes = npubin.read_bytes()
-            cand_bytes = cand_obj.read_bytes()
-            samples = {"stock": [], "cand": []}
-            for r in range(rounds):
-                for name, blob in (("stock", stock_bytes), ("cand", cand_bytes)):
-                    npubin.write_bytes(blob)
-                    b = roundtrip.run_user_file(fixture, run_root, f"b-n{n}-r{r}-{name}",
-                                                fixture_env={env_key: str(n),
-                                                             "AOF_BENCH": "1"},
-                                                runtime_dir=runtime)
-                    ms = roundtrip.parse_bench_ms(b.stdout)
-                    if ms is None:
-                        print(json.dumps({"ok": False, "error": f"bench parse failed "
-                                                                f"n={n} {name} "
-                                                                f"round={r}"}))
-                        return 1
-                    samples[name].append(ms)
-                npubin.write_bytes(stock_bytes)
-            out["regimes"][str(n)] = {
-                name: {"median": statistics.median(xs), "min": min(xs), "max": max(xs),
-                       "all": xs}
-                for name, xs in samples.items()}
+            def run_fixture(env, phase="run", _fixture=fixture, _run_root=run_root,
+                            _runtime=runtime):
+                return roundtrip.run_user_file(_fixture, _run_root, f"b-n{n}-{phase}",
+                                               fixture_env=env, runtime_dir=_runtime)
+            result = swap_bench(npubin, stock_bytes, run_fixture,
+                                {"stock": stock_bytes, "cand": cand_bytes},
+                                rounds, {env_key: str(n)}, validate=False)
+            if not result.get("ok"):
+                print(json.dumps({"ok": False, "error": result.get("error", "bench failed"),
+                                  "variants": result.get("variants", {})}))
+                return 1
+            out["regimes"][str(n)] = result["variants"]
         print(json.dumps(out))
         return 0
     raise SystemExit(f"unknown mode {mode!r}")

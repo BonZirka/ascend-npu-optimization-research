@@ -51,6 +51,7 @@ os.environ["TRITON_ALWAYS_COMPILE"] = "0"
 payload = json.loads(base64.b64decode("__PAYLOAD_B64__").decode())
 
 from aof import roundtrip
+from aof.device_bench import swap_bench
 
 
 def _emit(result):
@@ -74,16 +75,11 @@ def _main():
     variants = {label: base64.b64decode(b64) for label, b64 in payload["variants"].items()}
     tag = uuid.uuid4().hex[:8]
 
-    def run(phase, bench=False):
-        env = dict(fixture_env)
-        if bench:
-            env["AOF_BENCH"] = "1"
-        return roundtrip.run_user_file(fixture, root, f"{tag}-{phase}",
-                                       fixture_env=env, runtime_dir=cache_dir.parent)
-
     npubin = roundtrip.find_npubin(cache_dir, kernel_name)
     if npubin is None:
-        warm = run("warm")
+        warm = roundtrip.run_user_file(fixture, root, f"{tag}-warm",
+                                       fixture_env=dict(fixture_env),
+                                       runtime_dir=cache_dir.parent)
         if warm.returncode != 0:
             _emit({"ok": False, "error": f"warm run failed: {warm.stderr[-200:]}"})
         npubin = roundtrip.find_npubin(cache_dir, kernel_name)
@@ -91,38 +87,11 @@ def _main():
         _emit({"ok": False, "error": f"no cache npubin for kernel {kernel_name!r} after warm"})
     stock_bytes = npubin.read_bytes()
 
-    results = {}
-    try:
-        for label, blob in variants.items():
-            npubin.write_bytes(blob)
-            checked = run(f"val-{label}")
-            line = next((l.strip() for l in checked.stdout.splitlines()
-                         if l.strip().startswith("VALIDATION:")), "")
-            if checked.returncode != 0 or line != "VALIDATION: PASS":
-                detail = line or f"no VALIDATION line; stderr tail: {checked.stderr[-160:]}"
-                results[label] = {"validation": f"exit {checked.returncode}: {detail}"}
-            else:
-                results[label] = {"validation": "PASS"}
-        failed = [l for l, v in results.items() if v["validation"] != "PASS"]
-        if failed:
-            _emit({"ok": False, "variants": results,
-                   "error": "validation failed: " + "; ".join(
-                       f"{l}: {results[l]['validation']}" for l in failed)})
-        samples = {label: [] for label in variants}
-        for r in range(rounds):
-            for label, blob in variants.items():
-                npubin.write_bytes(blob)
-                benched = run(f"b-r{r}-{label}", bench=True)
-                ms = roundtrip.parse_bench_ms(benched.stdout)
-                if ms is None:
-                    _emit({"ok": False, "variants": results,
-                           "error": f"bench parse failed round={r} variant={label}"})
-                samples[label].append(ms)
-        for label, xs in samples.items():
-            results[label] = {"validation": "PASS", "all": xs}
-        _emit({"ok": True, "rounds": rounds, "variants": results})
-    finally:
-        npubin.write_bytes(stock_bytes)
+    def run_fixture(env, phase="run"):
+        return roundtrip.run_user_file(fixture, root, f"{tag}-{phase}",
+                                       fixture_env=dict(env),
+                                       runtime_dir=cache_dir.parent)
+    _emit(swap_bench(npubin, stock_bytes, run_fixture, variants, rounds, fixture_env))
 
 
 try:
@@ -133,7 +102,6 @@ except Exception as exc:
     print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
     raise SystemExit(1)
 '''
-
 
 def bench_nway(bench, variants: list[tuple[str, bytes]], rounds: int, env: dict, runner) -> dict:
     """Validation-gated interleaved N-way bench over seeded-cache npubin swaps.

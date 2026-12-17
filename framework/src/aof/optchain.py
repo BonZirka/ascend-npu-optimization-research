@@ -345,21 +345,118 @@ def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
     return False, last_error
 
 
-def run_opt_group(opt_bin: Path, state_path: Path, prev_arg: str, prev_opts: str,
-                  arg: str, opts: str, level: int, out_path: Path,
-                  target: str | None = None) -> tuple[bool, str]:
-    """Run two consecutive invocations as ONE combined pass-pipeline over the
-    state that fed the first of them — the form the driver uses when it runs
-    a pass sequence as a GROUP inside a single -pass-pipeline.  Some passes
-    (the analyze-vector-layout class) only succeed there: their analysis
-    depends on in-pass-manager state the group preserves and an isolated
-    replay loses."""
-    bodies = [prev_arg + (f"{{{prev_opts}}}" if prev_opts else ""),
-              arg + (f"{{{opts}}}" if opts else "")]
+def run_opt_window(opt_bin: Path, state_path: Path, metas: list[dict], level: int,
+                   out_path: Path, target: str | None = None) -> tuple[bool, str]:
+    """Run a window of consecutive invocations as ONE combined pass-pipeline
+    over the state that fed the first of them — the form the driver uses when
+    it runs a pass sequence as a GROUP inside a single -pass-pipeline.  Some
+    passes (the analyze-vector-layout class) only succeed there: their
+    analysis depends on in-pass-manager state the group preserves and an
+    isolated replay loses."""
+    bodies = [m["arg"] + (f"{{{m.get('opts', '')}}}" if m.get("opts") else "")
+              for m in metas]
     inner = ",".join(bodies)
     pipeline = (f"builtin.module({inner})" if level == 1
                 else f"builtin.module(func.func({inner}))")
     return _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
+
+
+def run_opt_group(opt_bin: Path, state_path: Path, prev_arg: str, prev_opts: str,
+                  arg: str, opts: str, level: int, out_path: Path,
+                  target: str | None = None) -> tuple[bool, str]:
+    """Two-invocation form of run_opt_window (kept for the historical callers)."""
+    return run_opt_window(opt_bin, state_path,
+                          [{"arg": prev_arg, "opts": prev_opts},
+                           {"arg": arg, "opts": opts}],
+                          level, out_path, target)
+
+
+class Replayer:
+    """THE step-replay loop — the one implementation the three verification
+    paths (base advance, candidate advance, checkpoint validation) share.
+
+    Modes:
+    - BASE (edited=False): after every replayed step the lineage re-anchors on
+      the genuine oracle state — cosmetic drift never propagates, and
+      spelling-sensitive passes always see the driver's own text.  Group-replay
+      steps take their oracle state like unreplayable ones.
+    - EDITED (edited=True): pass outputs chain so the edit propagates through
+      every remaining pass; a replay_group step runs the group pipeline over
+      the state that fed the window's first pass (the edit flows through the
+      group form the driver itself uses).  Insufficient history to reach a
+      window's start is a hard failure.
+
+    Unreplayable steps advance with their oracle state in both modes.
+    """
+
+    def __init__(self, steps: list[dict], opt_bin: Path, work_dir: Path,
+                 target: str | None = None, edited: bool = False,
+                 file_prefix: str = "advance"):
+        self.steps = steps
+        self.opt_bin = opt_bin
+        self.work = Path(work_dir)
+        self.target = target
+        self.edited = edited
+        self.prefix = file_prefix
+
+    def run(self, state_text: str, from_step: int, to_step: int) -> tuple[str, dict | None]:
+        """Replay steps from_step+1..to_step.  Returns (state, failed) with
+        failed=None on success, else the failing step's index/arg/error."""
+        self.work.mkdir(parents=True, exist_ok=True)
+        state = state_text
+        history: list[str] = []  # inputs of the last applied steps (newest last)
+        for meta in self.steps:
+            idx = meta["index"]
+            if idx <= from_step or idx > to_step:
+                continue
+            if meta.get("unreplayable"):
+                state = meta["oracle_state"]
+                history = []
+                continue
+            window = meta.get("replay_group") or [idx]
+            if len(window) > 1:
+                if not self.edited:
+                    state = meta["oracle_state"]
+                    history = []
+                    continue
+                start = window[0]
+                depth = idx - start  # history entries needed to reach the window start
+                if len(history) < depth:
+                    return "", {"failed_at": idx, "arg": meta["arg"],
+                                "error": "group replay reached the group start cold"}
+                window_metas = [m for m in self.steps if start <= m["index"] <= idx]
+                inp = self.work / f"{self.prefix}-group-in.mlir"
+                inp.write_text(history[-depth])
+                out = self.work / f"{self.prefix}-out.mlir"
+                ok, error = run_opt_window(self.opt_bin, inp, window_metas,
+                                           meta["level"], out, self.target)
+                if not ok:
+                    return "", {"failed_at": idx, "arg": meta["arg"],
+                                "error": (error or "")[-400:]}
+                history.append(state)
+                state = out.read_text()
+                continue
+            inp = self.work / f"{self.prefix}-in.mlir"
+            inp.write_text(state)
+            out = self.work / f"{self.prefix}-out.mlir"
+            ok, error = run_opt(self.opt_bin, inp, meta["arg"], meta["opts"],
+                                meta["level"], out, self.target)
+            if not ok:
+                return "", {"failed_at": idx, "arg": meta["arg"],
+                            "error": (error or "")[-400:]}
+            history.append(state)
+            # Re-anchor on the genuine pipeline state after each step (the
+            # capture does the same): pass outputs are semantically equal to
+            # the oracle dumps but textually different, and some passes are
+            # spelling-sensitive (observed SIGSEGV on the chained-output
+            # spelling).  Only the UNEDITED base lineage may re-anchor — an
+            # edited lineage must chain pass outputs or the re-anchoring would
+            # silently discard the edits.
+            if not self.edited and meta.get("oracle_state"):
+                state = meta["oracle_state"]
+            else:
+                state = out.read_text()
+        return state, None
 
 
 def candidates_for(arg: str, options_table: dict[str, list[str]] | None = None,
@@ -734,39 +831,10 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
     artifacts = work_dir / "optchain-validate" / f"step-{step_index:03d}"
     artifacts.mkdir(parents=True, exist_ok=True)
     state = _state_bytes(store, f"optchain/step-{step_index:03d}.mlir").decode(errors="replace")
-    failed_at = None
-    error = None
-    prev_state = None
-    for meta in steps[step_index:]:
-        state_path = artifacts / "state.mlir"
-        state_path.write_text(state)
-        out_path = artifacts / "state-out.mlir"
-        group = meta.get("replay_group")
-        if group:
-            if prev_state is None:
-                failed_at = meta["index"]
-                error = (f"group replay step {meta['index']} ({meta['arg']}) "
-                         "reached the group start cold")
-                break
-            prev_m = next((m for m in steps if m["index"] == group[0]), None)
-            if prev_m is None:
-                failed_at = meta["index"]
-                error = f"group predecessor step {group[0]} not found"
-                break
-            group_in = artifacts / "group-in.mlir"
-            group_in.write_text(prev_state)
-            ok, run_error = run_opt_group(
-                opt_bin, group_in, prev_m["arg"], prev_m.get("opts", ""),
-                meta["arg"], meta.get("opts", ""), meta["level"], out_path)
-        else:
-            ok, run_error = run_opt(opt_bin, state_path, meta["arg"], meta["opts"],
-                                    meta["level"], out_path)
-        if not ok:
-            failed_at = meta["index"]
-            error = f"bishengir-opt failed at step {meta['index']} ({meta['arg']}): {run_error}"
-            break
-        prev_state = state
-        state = out_path.read_text()
+    _state, failed = Replayer(steps, opt_bin, artifacts, edited=True,
+                              file_prefix="state").run(state, step_index, len(steps))
+    failed_at = failed["failed_at"] if failed else None
+    error = f"bishengir-opt failed at step {failed['failed_at']} ({failed['arg']}): {failed['error']}" if failed else None
     verdict = {"step": step_index, "failed_at": failed_at, "error": error}
     if failed_at is not None:
         verdict["verdict"] = "invalid"
@@ -790,78 +858,11 @@ def validate_step(work_dir: Path, store, step_index: int, *, opt_bin: Path,
 def advance_chain(steps: list[dict], state_text: str, from_step: int, to_step: int,
                   opt_bin: Path, work_dir: Path, target: str | None = None,
                   reanchor: bool = True) -> tuple[str, dict | None]:
-    """Replay steps from_step+1..to_step from a lineage state, self-advancing.
-
-    Returns (state, failed) with failed=None on success, else the failing
-    step's index/arg/error."""
-    work = Path(work_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    state = state_text
-    prev_state = None  # the lineage state before the last applied step —
-                       # a group-replayed step needs the group's start state
-    failed = None
-    for meta in steps:
-        idx = meta["index"]
-        if idx <= from_step or idx > to_step:
-            continue
-        if meta.get("unreplayable"):
-            state = meta["oracle_state"]
-            prev_state = None
-            continue
-        group = meta.get("replay_group")
-        if group and reanchor:
-            # The re-anchored base lineage takes the genuine oracle state,
-            # exactly like an unreplayable step.
-            state = meta["oracle_state"]
-            prev_state = None
-            continue
-        if group:
-            # The step only succeeds as a group with its predecessor pass,
-            # applied to the state that fed the predecessor; an EDITED
-            # lineage must chain through the group or the edit is lost.
-            if prev_state is None:
-                failed = {"failed_at": idx, "arg": meta["arg"],
-                          "error": "group replay reached the group start cold"}
-                break
-            inp = work / "advance-group-in.mlir"
-            inp.write_text(prev_state)
-            out = work / "advance-out.mlir"
-            prev_m = next((m for m in steps if m["index"] == group[0]), None)
-            if prev_m is None:
-                failed = {"failed_at": idx, "arg": meta["arg"],
-                          "error": f"group predecessor step {group[0]} not found"}
-                break
-            ok, error = run_opt_group(opt_bin, inp, prev_m["arg"], prev_m.get("opts", ""),
-                                      meta["arg"], meta.get("opts", ""), meta["level"],
-                                      out, target)
-            if not ok:
-                failed = {"failed_at": idx, "arg": meta["arg"],
-                          "error": (error or "")[-400:]}
-                break
-            prev_state = state
-            state = out.read_text()
-            continue
-        inp = work / "advance-in.mlir"
-        inp.write_text(state)
-        out = work / "advance-out.mlir"
-        ok, error = run_opt(opt_bin, inp, meta["arg"], meta["opts"], meta["level"], out,
-                            target)
-        if not ok:
-            failed = {"failed_at": idx, "arg": meta["arg"], "error": (error or "")[-400:]}
-            break
-        # Re-anchor on the genuine pipeline state after each step (the capture
-        # does the same): pass outputs are semantically equal to the oracle
-        # dumps but textually different, and some passes are spelling-sensitive
-        # (observed SIGSEGV on the chained-output spelling).  Only the UNEITDED
-        # base lineage may re-anchor — an edited lineage must chain pass outputs
-        # or the re-anchoring would silently discard the edits.
-        if reanchor and meta.get("oracle_state"):
-            prev_state = state
-            state = meta["oracle_state"]
-        else:
-            prev_state = state
-            state = out.read_text()
-    return state, failed
+    """Replay steps from_step+1..to_step from a lineage state (Replayer BASE
+    mode when reanchor, EDITED mode otherwise).  Returns (state, failed) with
+    failed=None on success, else the failing step's index/arg/error."""
+    return Replayer(steps, opt_bin, work_dir, target, edited=not reanchor) \
+        .run(state_text, from_step, to_step)
 
 
 def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attrs: str | None,
@@ -878,10 +879,10 @@ def finish_chain(steps: list[dict], state_text: str, from_step: int, module_attr
                           f"step {crossed[0]} ({next(m['arg'] for m in steps if m['index'] == crossed[0])}); "
                           f"edit boundaries must lie after it")}
     # Candidate replay: chain pass outputs (no oracle re-anchoring) so the
-    # edit propagates through every remaining pass.
-    saved_states = [{**m, "oracle_state": ""} for m in steps]
-    snapshot_text, failed = advance_chain(saved_states, state_text, from_step, len(steps),
-                                          opt_bin, work_dir, target)
+    # edit propagates through every remaining pass (Replayer EDITED mode).
+    snapshot_text, failed = Replayer(steps, opt_bin, work_dir, target,
+                                     edited=True, file_prefix="finish") \
+        .run(state_text, from_step, len(steps))
     if failed is not None:
         return {"verdict": "invalid", **failed}
     snapshot = ensure_module_attrs(snapshot_text, module_attrs)

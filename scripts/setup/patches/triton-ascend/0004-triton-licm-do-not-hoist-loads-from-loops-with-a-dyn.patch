@@ -1,0 +1,60 @@
+From b17627fd2d7289b87ca9f83c73b6a3a8e1d28fb5 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 12:27:35 +0300
+Subject: [PATCH 04/12] triton-licm: do not hoist loads from loops with a
+ dynamic step
+
+A dynamic step may be negative at runtime, in which case the slt
+guard direction would be wrong (hoisted load masked off entirely).
+Bail out instead, matching the HoistInvariantDmaLoads behavior.
+---
+ .../Transforms/LoopInvariantCodeMotion.cpp    |  6 ++++--
+ test/Triton/loop-invariant-code-motion.mlir   | 20 +++++++++++++++++++
+ 2 files changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+index f860d6c52..fd6ee72f6 100644
+--- a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
++++ b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+@@ -66,9 +66,11 @@ class LoopInvariantCodeMotionPass
+               int64_t lb, ub, step;
+               bool constStep =
+                   matchPattern(forOp.getStep(), m_ConstantInt(&step));
+-              if (constStep && step == 0)
++              if (!constStep || step == 0)
++                // A dynamic step may be negative at runtime, in which case
++                // the slt guard direction would be wrong; do not hoist.
+                 return;
+-              bool descending = constStep && step < 0;
++              bool descending = step < 0;
+ 
+               if (constStep &&
+                   matchPattern(forOp.getLowerBound(), m_ConstantInt(&lb)) &&
+diff --git a/test/Triton/loop-invariant-code-motion.mlir b/test/Triton/loop-invariant-code-motion.mlir
+index 88e427478..288f34bc6 100644
+--- a/test/Triton/loop-invariant-code-motion.mlir
++++ b/test/Triton/loop-invariant-code-motion.mlir
+@@ -288,3 +288,23 @@ tt.func @no_hoist_zero_trip_constant_bounds(%arg0: tensor<1024x!tt.ptr<f32>>, %a
+   tt.store %arg5, %1 : tensor<1024x!tt.ptr<f32>>
+   tt.return
+ }
++
++// -----
++
++// A dynamic step may be negative at runtime, in which case the slt guard
++// direction would be wrong: do not hoist.
++tt.func @no_hoist_dynamic_step(%arg0: tensor<1024x!tt.ptr<f32>>, %arg3: i32, %arg4 : i32, %step: i32, %arg5: tensor<1024x!tt.ptr<f32>>) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  // CHECK-LABEL: no_hoist_dynamic_step
++  // CHECK-NOT: tt.load
++  // CHECK: scf.for
++  // CHECK: tt.load
++  %1 = scf.for %arg7 = %arg3 to %arg4 step %step iter_args(%arg6 = %cst) -> (tensor<1024xf32>) : i32 {
++    %2 = tt.load %arg0 : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %2, %2 : tensor<1024xf32>
++    %4 = arith.addf %arg6, %3 : tensor<1024xf32>
++    scf.yield %4 : tensor<1024xf32>
++  }
++  tt.store %arg5, %1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}

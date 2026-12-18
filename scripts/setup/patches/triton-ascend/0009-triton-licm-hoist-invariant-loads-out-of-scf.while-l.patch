@@ -1,0 +1,252 @@
+From 2c54d617c8b39c89c6334c39600333249a64aca8 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 16:21:53 +0300
+Subject: [PATCH 09/12] triton-licm: hoist invariant loads out of scf.while
+ loops (3.2, TTIR layer)
+
+Loads in scf.while never moved before (explicit TODO bail). Now:
+- before region (do-while body): executes at least once whenever the
+  loop is reached, so the load hoists with no guard and its original
+  mask;
+- after region (while body): may never run, so the load's mask is
+  combined with the first evaluation of the loop condition, rebuilt
+  before the loop from the initial iter-arg values when the condition's
+  backward slice is pure (before-region args map to their inits,
+  outside-defined values are leaves, anything else - impure ops, ops in
+  nested regions or the after region - bails with no hoist).
+
+Per-load noalias legality (A3) applies to while loops unchanged:
+analyzeLoopWrites already walks both regions. 4 lit cases: do-while
+hoist without guard, while hoist with cloned-condition guard (read-only
+and store-containing), and the non-clonable-condition bail.
+---
+ .../Transforms/LoopInvariantCodeMotion.cpp    |  76 +++++++++++-
+ test/Triton/loop-invariant-code-motion.mlir   | 114 ++++++++++++++++++
+ 2 files changed, 188 insertions(+), 2 deletions(-)
+
+diff --git a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+index 0bf6c3599..5256656b6 100644
+--- a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
++++ b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+@@ -1,5 +1,8 @@
++#include "mlir/Dialect/SCF/IR/SCF.h"
++#include "mlir/IR/IRMapping.h"
+ #include "mlir/IR/Matchers.h"
+ #include "mlir/IR/PatternMatch.h"
++#include "mlir/Interfaces/SideEffectInterfaces.h"
+ #include "mlir/Transforms/LoopInvariantCodeMotionUtils.h"
+ #include "triton/Dialect/Triton/IR/Dialect.h"
+ #include "triton/Dialect/Triton/IR/Utility.h"
+@@ -94,6 +97,73 @@ class LoopInvariantCodeMotionPass
+     return true;
+   }
+ 
++  // Loads hoisted from scf.while loops. The before region is a do-while
++  // body: it executes at least once whenever the loop is reached, so no
++  // zero-trip guard is needed. The after region runs only when the loop
++  // condition holds, so the load's mask is combined with the first
++  // evaluation of that condition, rebuilt from the loop's initial iter-arg
++  // values when the condition's backward slice is pure. Otherwise the load
++  // does not move.
++  void hoistWhileLoad(scf::WhileOp whileOp, Region *region, LoadOp loadOp) {
++    if (region == &whileOp.getBefore()) {
++      whileOp.moveOutOfLoop(loadOp);
++      return;
++    }
++
++    Value condition = whileOp.getConditionOp().getCondition();
++    Block *beforeBody = whileOp.getBeforeBody();
++
++    // Backward slice of the condition restricted to the before block:
++    // before-region args map to the loop's init values, values defined
++    // outside the loop are leaves, and everything else must be a pure op
++    // directly in the before block.
++    IRMapping mapping;
++    SmallVector<Operation *> slice;
++    DenseSet<Operation *> seen;
++    SmallVector<Value> worklist{condition};
++    bool clonable = true;
++    while (!worklist.empty()) {
++      Value value = worklist.pop_back_val();
++      if (mapping.contains(value))
++        continue;
++      if (auto blockArg = dyn_cast<BlockArgument>(value)) {
++        if (blockArg.getOwner() == beforeBody)
++          mapping.map(blockArg, whileOp.getInits()[blockArg.getArgNumber()]);
++        // Any other block argument (e.g. a kernel argument or an enclosing
++        // loop's iter-arg) is fixed for the duration of the while: leaf.
++        continue;
++      }
++      Operation *def = value.getDefiningOp();
++      if (def && !whileOp->isAncestor(def))
++        // Defined outside the loop: available as-is.
++        continue;
++      if (!def || !isPure(def) || def->getBlock() != beforeBody) {
++        clonable = false;
++        break;
++      }
++      if (!seen.insert(def).second)
++        // Already in the slice.
++        continue;
++      slice.push_back(def);
++      for (Value operand : def->getOperands())
++        worklist.push_back(operand);
++    }
++    if (!clonable) {
++      LDBG("while condition cannot be rebuilt from the initial state\n");
++      return;
++    }
++
++    IRRewriter rewriter(whileOp);
++    rewriter.setInsertionPoint(whileOp);
++    for (Operation *def : llvm::reverse(slice))
++      rewriter.clone(*def, mapping);
++    Value guard = mapping.lookupOrDefault(condition, condition);
++    Value newMask = getPredMask(rewriter, loadOp.getPtr().getType(),
++                                loadOp.getMask(), guard);
++    loadOp.getMaskMutable().assign(newMask);
++    whileOp.moveOutOfLoop(loadOp);
++  }
++
+   void runOnOperation() override {
+     // Walk through all loops in a function in innermost-loop-first order.
+     // This way, we first LICM from the inner loop, and place the ops in the
+@@ -122,12 +192,14 @@ class LoopInvariantCodeMotionPass
+             return isSpeculatable(op) && isMemoryEffectFree(op);
+           },
+           // moveOutOfRegion
+-          [&](Operation *op, Region *) {
++          [&](Operation *op, Region *region) {
+             // Create the new mask for load op.
+             if (auto loadOp = dyn_cast<LoadOp>(op)) {
+               auto forOp = dyn_cast<scf::ForOp>(loopLike.getOperation());
+               if (!forOp) {
+-                // TODO: Support Load Op hoisting for while loop.
++                if (auto whileOp =
++                        dyn_cast<scf::WhileOp>(loopLike.getOperation()))
++                  hoistWhileLoad(whileOp, region, loadOp);
+                 return;
+               }
+ 
+diff --git a/test/Triton/loop-invariant-code-motion.mlir b/test/Triton/loop-invariant-code-motion.mlir
+index 16fa22681..c102c7753 100644
+--- a/test/Triton/loop-invariant-code-motion.mlir
++++ b/test/Triton/loop-invariant-code-motion.mlir
+@@ -409,3 +409,117 @@ tt.func @no_hoist_store_untraceable_ptr(%in: tensor<1024x!tt.ptr<f32>> {tt.noali
+   }
+   tt.return
+ }
++
++// -----
++
++// Do-while shape: the payload (with the load) lives in the before region,
++// which executes at least once, so the load hoists with no guard and its
++// original (absent) mask.
++tt.func @hoist_load_while_before(%in: tensor<1024x!tt.ptr<f32>>, %n: i32, %out: tensor<1024x!tt.ptr<f32>>) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: hoist_load_while_before
++  // CHECK: %[[LOAD:.*]] = tt.load %in : tensor<1024x!tt.ptr<f32>>
++  // CHECK: scf.while
++  // CHECK: arith.addf %acc, %[[LOAD]] : tensor<1024xf32>
++  // CHECK-NOT: tt.load
++  %res:2 = scf.while (%acc = %cst, %i = %c1_i32) : (tensor<1024xf32>, i32) -> (tensor<1024xf32>, i32) {
++    %2 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %acc, %2 : tensor<1024xf32>
++    %4 = arith.cmpi slt, %i, %n : i32
++    scf.condition(%4) %3, %i : tensor<1024xf32>, i32
++  } do {
++  ^bb0(%acc2: tensor<1024xf32>, %i2: i32):
++    %5 = arith.addi %i2, %c1_i32 : i32
++    scf.yield %acc2, %5 : tensor<1024xf32>, i32
++  }
++  tt.store %out, %res#0 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// While shape: the payload lives in the after region, which may never run.
++// The load hoists with its mask combined with the first evaluation of the
++// condition, rebuilt from the loop's initial iter-args (here: the init of
++// the condition arg, 1, compared against n).
++tt.func @hoist_load_while_after(%in: tensor<1024x!tt.ptr<f32>>, %n: i32, %out: tensor<1024x!tt.ptr<f32>>) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: hoist_load_while_after
++  // CHECK: %[[GUARD:.*]] = arith.cmpi slt, %c1_i32, %n : i32
++  // CHECK: %[[MASK:.*]] = tt.splat %[[GUARD]]
++  // CHECK: %[[LOAD:.*]] = tt.load %in, %[[MASK]] : tensor<1024x!tt.ptr<f32>>
++  // CHECK: scf.while
++  // CHECK-NOT: tt.load
++  %res:2 = scf.while (%acc = %cst, %i = %c1_i32) : (tensor<1024xf32>, i32) -> (tensor<1024xf32>, i32) {
++    %2 = arith.cmpi slt, %i, %n : i32
++    scf.condition(%2) %acc, %i : tensor<1024xf32>, i32
++  } do {
++  ^bb0(%acc2: tensor<1024xf32>, %i2: i32):
++    %3 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %4 = arith.addf %acc2, %3 : tensor<1024xf32>
++    scf.yield %4, %i2 : tensor<1024xf32>, i32
++  }
++  tt.store %out, %res#0 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// Same as above with a store in the after region: per-load noalias legality
++// (load from a different noalias arg than the store) plus the condition
++// guard.
++tt.func @hoist_load_while_after_store(%in: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %out: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %n: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: hoist_load_while_after_store
++  // CHECK: %[[GUARD:.*]] = arith.cmpi slt, %c1_i32, %n : i32
++  // CHECK: %[[MASK:.*]] = tt.splat %[[GUARD]]
++  // CHECK: %[[LOAD:.*]] = tt.load %in, %[[MASK]] : tensor<1024x!tt.ptr<f32>>
++  // CHECK: scf.while
++  // CHECK-NOT: tt.load
++  %res:2 = scf.while (%acc = %cst, %i = %c1_i32) : (tensor<1024xf32>, i32) -> (tensor<1024xf32>, i32) {
++    %2 = arith.cmpi slt, %i, %n : i32
++    scf.condition(%2) %acc, %i : tensor<1024xf32>, i32
++  } do {
++  ^bb0(%acc2: tensor<1024xf32>, %i2: i32):
++    %3 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %4 = arith.addf %acc2, %3 : tensor<1024xf32>
++    tt.store %out, %4 : tensor<1024x!tt.ptr<f32>>
++    %5 = arith.addi %i2, %c1_i32 : i32
++    scf.yield %4, %5 : tensor<1024xf32>, i32
++  }
++  tt.store %out, %res#0 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// The condition depends on a load inside the before region: the guard
++// cannot be rebuilt from the initial state, so the after-region load stays.
++// (The before-region load stays too: its pointer has no tt.noalias.)
++tt.func @no_hoist_while_condition_not_clonable(%in: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %out: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %b: !tt.ptr<i32>, %n: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: no_hoist_while_condition_not_clonable
++  // CHECK-NOT: tt.load
++  // CHECK: scf.while
++  // CHECK: tt.load
++  // CHECK: tt.load
++  // CHECK: tt.store
++  %res:2 = scf.while (%acc = %cst, %i = %c1_i32) : (tensor<1024xf32>, i32) -> (tensor<1024xf32>, i32) {
++    %2 = tt.load %b : !tt.ptr<i32>
++    %3 = arith.cmpi slt, %2, %n : i32
++    scf.condition(%3) %acc, %i : tensor<1024xf32>, i32
++  } do {
++  ^bb0(%acc2: tensor<1024xf32>, %i2: i32):
++    %4 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %5 = arith.addf %acc2, %4 : tensor<1024xf32>
++    tt.store %out, %5 : tensor<1024x!tt.ptr<f32>>
++    %6 = arith.addi %i2, %c1_i32 : i32
++    scf.yield %5, %6 : tensor<1024xf32>, i32
++  }
++  tt.store %out, %res#0 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}

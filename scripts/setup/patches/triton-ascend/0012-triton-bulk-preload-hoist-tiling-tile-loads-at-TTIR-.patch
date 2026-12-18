@@ -1,0 +1,979 @@
+From 86662e834ada6bdc0934e7e1713782936ac46873 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Fri, 11 Sep 2026 16:21:39 +0300
+Subject: [PATCH 12/12] triton-bulk-preload: hoist tiling tile loads at TTIR as
+ one wide load (4.4)
+
+A sequential scf.for whose iterations load consecutive tiles of a
+tt.noalias pointer argument - the frontend form
+`for k in range(0, K, BK): x = tl.load(a_ptr + k + offs)` with K and
+BK constant - is rewritten into one wide tt.load before the loop
+covering the exact union of the per-iteration boxes, with a
+per-iteration tensor.extract_slice carving each tile out of the wide
+tensor.
+
+Legality: constant bounds/step with >= 2 trips; unmasked,
+non-volatile, unpadded load; the pointer is addptr(splat(scalar
+addptr chain rooted at a noalias kernel arg), make_range) - matching
+the frontend's splat-before-tensor-addptr lowering - with the scalar
+offset affine a*iv+b and exact tiling a*step == tile size, so the
+wide tensor is exactly the union and never reads beyond it; no
+in-loop store through the argument or through anything not provably
+disjoint (tt.noalias contract; stores outside the loop are ordered
+identically either way).
+
+TTIR is capacity-blind: the wide tensor is gated by a byte threshold
+(max-wide-bytes, default 64 KiB) with a reason-code remark on
+decline; the budget-aware HIVM-level pass remains the second chance
+for over-threshold families. Every decline is traced under
+-debug-only=triton-bulk-preload. Wired into make_ttir after
+store-dse; eleven lit cases cover transform and decline paths.
+
+Not compiled or run on this machine.
+
+Assisted-by: AI
+---
+ .../Dialect/Triton/Transforms/Passes.td       |  33 ++
+ lib/Dialect/Triton/Transforms/BulkPreload.cpp | 519 ++++++++++++++++++
+ lib/Dialect/Triton/Transforms/CMakeLists.txt  |   1 +
+ python/src/passes.cc                          |   1 +
+ test/Triton/bulk-preload.mlir                 | 317 +++++++++++
+ third_party/ascend/backend/compiler.py        |   7 +
+ 6 files changed, 878 insertions(+)
+ create mode 100644 lib/Dialect/Triton/Transforms/BulkPreload.cpp
+ create mode 100644 test/Triton/bulk-preload.mlir
+
+diff --git a/include/triton/Dialect/Triton/Transforms/Passes.td b/include/triton/Dialect/Triton/Transforms/Passes.td
+index ff4a6f8dc..65bf301f1 100644
+--- a/include/triton/Dialect/Triton/Transforms/Passes.td
++++ b/include/triton/Dialect/Triton/Transforms/Passes.td
+@@ -119,6 +119,39 @@ def TritonStoreDSE : Pass<"triton-store-dse", "mlir::ModuleOp"> {
+   let dependentDialects = ["mlir::triton::TritonDialect"];
+ }
+ 
++def TritonBulkPreload : Pass<"triton-bulk-preload", "mlir::ModuleOp"> {
++  let summary = "Replace per-iteration tile loads with one wide load before the loop.";
++  let description = [{
++    A sequential scf.for whose iterations load consecutive tiles of a
++    tt.noalias pointer argument - the frontend form
++    `for k in range(0, K, BK): x = tl.load(a_ptr + k + offs)` with constant
++    K and BK - is rewritten into one wide tt.load before the loop covering
++    the exact union of the per-iteration boxes, with a per-iteration
++    tensor.extract_slice carving each tile out of the wide tensor. Requires
++    constant loop bounds and step (at least two iterations), an unmasked
++    non-volatile load without boundary check or padding, a single addptr
++    chain rooted at the argument with an affine scalar offset a*iv+b and a
++    contiguous tt.make_range tensor offset, exact tiling (a*step == tile
++    size), and no in-loop store through the argument or through anything
++    not provably disjoint from it (stores to other tt.noalias arguments
++    are fine). TTIR is capacity-blind: the wide tensor must stay under a
++    byte threshold or the family is declined with a reason-code remark.
++    Every decline is traced under -debug-only=triton-bulk-preload.
++  }];
++
++  let dependentDialects = [
++    "mlir::triton::TritonDialect", "mlir::arith::ArithDialect",
++    "mlir::tensor::TensorDialect",
++  ];
++  let options = [
++    Option<"maxWideBytes", "max-wide-bytes", "uint64_t",
++           /*default=*/"65536",
++           "Decline bulk preload when the wide tensor exceeds this many "
++           "bytes (TTIR is capacity-blind; the budget-aware gate lives in "
++           "the HIVM-level pass)">,
++  ];
++}
++
+ def TritonLoopAwareCSE : Pass<"triton-loop-aware-cse", "mlir::ModuleOp"> {
+   let summary = "CSE within loop bodies";
+ 
+diff --git a/lib/Dialect/Triton/Transforms/BulkPreload.cpp b/lib/Dialect/Triton/Transforms/BulkPreload.cpp
+new file mode 100644
+index 000000000..98b16f141
+--- /dev/null
++++ b/lib/Dialect/Triton/Transforms/BulkPreload.cpp
+@@ -0,0 +1,519 @@
++//===- BulkPreload.cpp ----------------------------------------------------===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++//
++// Bulk preload at TTIR (plan 4.4): a sequential loop whose iterations load
++// consecutive tiles of a pointer argument - the frontend form
++// `for k in range(0, K, BK): x = tl.load(a_ptr + k + offs)` with K and BK
++// constant - is rewritten so one wide load before the loop reads the whole
++// span and every iteration carves its tile out of the wide tensor:
++//
++//   before:
++//     %offs = tt.make_range {0, BK}
++//     scf.for %k = lb to ub step st {
++//       %p  = tt.addptr %a, k          ; scalar affine a*%k+b
++//       %pt = tt.addptr %p, %offs
++//       %x  = tt.load %pt
++//       ... compute(%x)
++//     }
++//   after:
++//     %roffs  = tt.make_range {0, trips*BK}
++//     %p0     = tt.addptr %a, c(a*lb+b+rangeStart)
++//     %wpt    = tt.addptr %p0, %roffs
++//     %wide   = tt.load %wpt           ; one load of the exact union
++//     scf.for %k = lb to ub step st {
++//       %i  = (a*%k - a*lb) index-cast
++//       %x  = tensor.extract_slice %wide[%i] [BK] [1]
++//       ... compute(%x)
++//     }
++//
++// A load qualifies when the loop bounds and step are constant with at
++// least two iterations; the load is unmasked, non-volatile and without
++// boundary check or padding; the pointer is a single addptr chain rooted
++// at a tt.noalias kernel argument whose scalar offset is affine a*iv+b
++// with a != 0 and whose tensor offset is a contiguous tt.make_range; the
++// boxes tile exactly (a*step == range span), so the wide tensor is
++// exactly the union of the per-iteration boxes and the wide load never
++// reads beyond what the original program reads. Nothing in the loop may
++// store through the same argument or through anything that cannot be
++// proven disjoint from it (tt.noalias contract); stores to other noalias
++// arguments are fine, as are stores outside the loop (both forms read
++// before/after them equivalently).
++//
++// TTIR is capacity-blind: the wide tensor must stay under a byte
++// threshold (option max-wide-bytes, default 64 KiB) or the family is
++// declined with a reason-code remark; the device-budget-aware variant is
++// the HIVM-level pass. Every decline is traced under
++// -debug-only=triton-bulk-preload.
++//
++//===----------------------------------------------------------------------===//
++
++#include "mlir/Dialect/Arith/IR/Arith.h"
++#include "mlir/Dialect/SCF/IR/SCF.h"
++#include "mlir/Dialect/Tensor/IR/Tensor.h"
++#include "mlir/Dialect/Utils/StaticValueUtils.h"
++#include "mlir/IR/PatternMatch.h"
++#include "mlir/Interfaces/FunctionInterfaces.h"
++#include "mlir/Interfaces/SideEffectInterfaces.h"
++#include "triton/Dialect/Triton/IR/Dialect.h"
++#include "triton/Dialect/Triton/IR/Utility.h"
++#include "triton/Dialect/Triton/Transforms/Passes.h"
++
++#include "llvm/ADT/SmallVector.h"
++#include "llvm/Support/Debug.h"
++
++#include <cstdint>
++#include <limits>
++#include <optional>
++
++#define DEBUG_TYPE "triton-bulk-preload"
++#define DBGS() (llvm::dbgs() << "[" DEBUG_TYPE "]: ")
++
++using namespace mlir;
++
++namespace mlir::triton {
++#define GEN_PASS_DEF_TRITONBULKPRELOAD
++#include "triton/Dialect/Triton/Transforms/Passes.h.inc"
++
++namespace {
++
++// All extent arithmetic is overflow-checked: a wrapped dimension would
++// silently corrupt the bounds checks below.
++static bool mulOverflow(int64_t a, int64_t b, int64_t &result) {
++  return __builtin_mul_overflow(a, b, &result);
++}
++
++static bool addOverflow(int64_t a, int64_t b, int64_t &result) {
++  return __builtin_add_overflow(a, b, &result);
++}
++
++static bool subOverflow(int64_t a, int64_t b, int64_t &result) {
++  return __builtin_sub_overflow(a, b, &result);
++}
++
++struct AffineForm {
++  int64_t coefficient; // a in a*iv + b
++  int64_t constant;    // b in a*iv + b
++};
++
++// Match `value` as a pure affine form a*iv + b over integer arithmetic.
++// Anything else (other induction variables, computed values, casts) fails
++// the match, which the caller treats as a decline.
++static std::optional<AffineForm> matchAffine(Value value, Value iv) {
++  if (value == iv)
++    return AffineForm{1, 0};
++  if (std::optional<int64_t> constant = getConstantIntValue(value))
++    return AffineForm{0, *constant};
++  Operation *def = value.getDefiningOp();
++  if (!def)
++    return std::nullopt;
++  auto combine = [](AffineForm x, AffineForm y, bool subtract,
++                    std::optional<AffineForm> &out) {
++    int64_t a, b;
++    bool bad = subtract ? subOverflow(x.coefficient, y.coefficient, a)
++                        : addOverflow(x.coefficient, y.coefficient, a);
++    bad = bad || (subtract ? subOverflow(x.constant, y.constant, b)
++                           : addOverflow(x.constant, y.constant, b));
++    if (bad)
++      return false;
++    out = AffineForm{a, b};
++    return true;
++  };
++  if (isa<arith::AddIOp, arith::SubIOp>(def)) {
++    std::optional<AffineForm> x = matchAffine(def->getOperand(0), iv);
++    std::optional<AffineForm> y = matchAffine(def->getOperand(1), iv);
++    if (!x || !y)
++      return std::nullopt;
++    std::optional<AffineForm> result;
++    if (!combine(*x, *y, isa<arith::SubIOp>(def), result))
++      return std::nullopt;
++    return result;
++  }
++  if (auto mul = dyn_cast<arith::MulIOp>(def)) {
++    std::optional<AffineForm> x = matchAffine(mul.getLhs(), iv);
++    std::optional<AffineForm> y = matchAffine(mul.getRhs(), iv);
++    if (!x || !y)
++      return std::nullopt;
++    // At least one side must be a pure constant for the result to stay
++    // affine in iv.
++    if (x->coefficient != 0 && y->coefficient != 0)
++      return std::nullopt;
++    int64_t scale = x->coefficient == 0 ? x->constant : y->constant;
++    AffineForm &other = x->coefficient == 0 ? *y : *x;
++    int64_t a, b;
++    if (mulOverflow(scale, other.coefficient, a) ||
++        mulOverflow(scale, other.constant, b))
++      return std::nullopt;
++    return AffineForm{a, b};
++  }
++  return std::nullopt;
++}
++
++struct BulkCandidate {
++  triton::LoadOp load;
++  // The kernel argument the pointer chain roots at.
++  Value baseArg;
++  unsigned argNo = 0;
++  triton::AddPtrOp tilePtr;  // addptr %p, %offs
++  triton::MakeRangeOp range; // %offs
++  // Ops that become dead with the load (scalar addptr chain, tile addptr,
++  // the range).
++  SmallVector<Operation *, 4> chainOps;
++  int64_t coefficient = 0; // a in the scalar offset a*iv + b
++  int64_t firstOffset = 0; // a*lb + b + rangeStart, the union box start
++  int64_t tripCount = 0;
++  int64_t tileSize = 0;   // BK, the make_range span
++  int64_t wideExtent = 0; // trips * BK
++};
++
++static std::optional<BulkCandidate>
++matchCandidate(FunctionOpInterface func, scf::ForOp loop, triton::LoadOp load) {
++  std::optional<int64_t> lb = getConstantIntValue(loop.getLowerBound());
++  std::optional<int64_t> ub = getConstantIntValue(loop.getUpperBound());
++  std::optional<int64_t> step = getConstantIntValue(loop.getStep());
++  if (!lb || !ub || !step || *step == 0) {
++    LLVM_DEBUG(DBGS() << "decline: loop bounds or step not constant ("
++                      << (lb ? "lb" : "lb?") << " " << (ub ? "ub" : "ub?")
++                      << " " << (step ? "step" : "step?") << ")\n");
++    return std::nullopt;
++  }
++
++  // Exact trip count: the tile of iteration i lives at i*BK of the wide
++  // tensor, which is only meaningful when the count is statically known.
++  // Zero- or one-trip loops have nothing to aggregate.
++  int64_t span = 0, trips = 0;
++  if (subOverflow(*ub, *lb, span))
++    return std::nullopt;
++  if (*step > 0) {
++    if (span <= 0)
++      return std::nullopt;
++    int64_t ceil;
++    if (addOverflow(span, *step - 1, ceil))
++      return std::nullopt;
++    trips = ceil / *step;
++  } else {
++    if (span >= 0)
++      return std::nullopt;
++    int64_t ceil;
++    if (addOverflow(span, *step + 1, ceil))
++      return std::nullopt;
++    trips = ceil / *step;
++  }
++  if (trips < 2) {
++    LLVM_DEBUG(DBGS() << "decline: static trip count " << trips
++                      << " < 2 (nothing to aggregate)\n");
++    return std::nullopt;
++  }
++
++  // The load must be the plain full-box form: masks, boundary checks and
++  // padding change what a wide copy would mean, volatile loads must keep
++  // their per-access semantics.
++  if (load.getIsVolatile() || !load.getBoundaryCheck().empty() ||
++      load.getPadding()) {
++    LLVM_DEBUG(DBGS() << "decline: volatile, boundary-checked or padded "
++                         "load\n");
++    return std::nullopt;
++  }
++  if (load.getMask() || load.getOther()) {
++    LLVM_DEBUG(DBGS() << "decline: masked load (or with `other`)\n");
++    return std::nullopt;
++  }
++
++  // Pointer form: addptr(scalar chain rooted at a kernel arg, make_range).
++  auto tilePtr = dyn_cast<triton::AddPtrOp>(load.getPtr().getDefiningOp());
++  if (!tilePtr) {
++    LLVM_DEBUG(DBGS() << "decline: ptr is not a single tt.addptr\n");
++    return std::nullopt;
++  }
++  auto range = tilePtr.getOffset().getDefiningOp<triton::MakeRangeOp>();
++  if (!range) {
++    LLVM_DEBUG(DBGS() << "decline: tensor offset is not tt.make_range\n");
++    return std::nullopt;
++  }
++  int64_t rangeStart = range.getStartAttr().getInt();
++  int64_t tileSize = range.getEndAttr().getInt() - rangeStart;
++  if (tileSize <= 0) {
++    LLVM_DEBUG(DBGS() << "decline: make_range span " << tileSize << " <= 0\n");
++    return std::nullopt;
++  }
++
++  // Scalar chain: the frontend splats (or broadcasts) the scalar base
++  // pointer to the tile shape before the tensor addptr; strip that, then
++  // strip addptrs with scalar offsets down to the kernel argument,
++  // accumulating the affine form of the base pointer.
++  Value basePtr = tilePtr.getPtr();
++  if (auto splat = basePtr.getDefiningOp<triton::SplatOp>()) {
++    chainOps.push_back(splat);
++    basePtr = splat.getSrc();
++  } else if (auto broadcast = basePtr.getDefiningOp<triton::BroadcastOp>()) {
++    chainOps.push_back(broadcast);
++    basePtr = broadcast.getSrc();
++  }
++  if (isa<ShapedType>(basePtr.getType())) {
++    LLVM_DEBUG(DBGS() << "decline: tile base is a tensor of pointers\n");
++    return std::nullopt;
++  }
++  AffineForm total{0, 0};
++  Value root = basePtr;
++  while (auto addPtr = root.getDefiningOp<triton::AddPtrOp>()) {
++    if (isa<ShapedType>(addPtr.getOffset().getType())) {
++      LLVM_DEBUG(DBGS() << "decline: tensor offset in the scalar base "
++                           "chain\n");
++      return std::nullopt;
++    }
++    std::optional<AffineForm> form =
++        matchAffine(addPtr.getOffset(), loop.getInductionVar());
++    if (!form) {
++      LLVM_DEBUG(DBGS() << "decline: scalar base offset not affine "
++                           "a*iv+b\n");
++      return std::nullopt;
++    }
++    if (addOverflow(total.coefficient, form->coefficient, total.coefficient) ||
++        addOverflow(total.constant, form->constant, total.constant))
++      return std::nullopt;
++    chainOps.push_back(addPtr);
++    root = addPtr.getPtr();
++    if (isa<ShapedType>(root.getType())) {
++      LLVM_DEBUG(DBGS() << "decline: tensor pointer inside the scalar "
++                           "base chain\n");
++      return std::nullopt;
++    }
++  }
++  auto arg = dyn_cast<BlockArgument>(root);
++  if (!arg || arg.getOwner() != &func.getFunctionBody().front()) {
++    LLVM_DEBUG(DBGS() << "decline: base chain does not root at a kernel "
++                         "argument\n");
++    return std::nullopt;
++  }
++  if (!func.getArgAttr(arg.getArgNumber(), "tt.noalias")) {
++    LLVM_DEBUG(DBGS() << "decline: base argument lacks the tt.noalias "
++                         "contract\n");
++    return std::nullopt;
++  }
++  if (total.coefficient == 0) {
++    LLVM_DEBUG(DBGS() << "decline: invariant tile offset (hoist pass "
++                         "territory)\n");
++    return std::nullopt;
++  }
++
++  // Tiling: each iteration's box starts exactly where the previous one
++  // ended (a*step == BK), so the wide tensor is exactly the union of the
++  // per-iteration boxes.
++  int64_t advance;
++  if (mulOverflow(total.coefficient, *step, advance) || advance != tileSize) {
++    LLVM_DEBUG(DBGS() << "decline: not exact tiling (a*step " << advance
++                      << " != tile size " << tileSize << ")\n");
++    return std::nullopt;
++  }
++
++  // The union box start and extent.
++  int64_t firstOffset;
++  if (mulOverflow(total.coefficient, *lb, firstOffset) ||
++      addOverflow(firstOffset, total.constant, firstOffset) ||
++      addOverflow(firstOffset, rangeStart, firstOffset))
++    return std::nullopt;
++  if (firstOffset < 0)
++    return std::nullopt;
++  int64_t wideExtent;
++  if (mulOverflow(trips, tileSize, wideExtent))
++    return std::nullopt;
++  // tt.make_range end is a signed i32 attribute.
++  if (wideExtent > std::numeric_limits<int32_t>::max()) {
++    LLVM_DEBUG(DBGS() << "decline: wide extent " << wideExtent
++                      << " exceeds the i32 range\n");
++    return std::nullopt;
++  }
++
++  // Nothing in the loop may write memory that could alias the argument.
++  // Stores through the argument itself or through anything untraceable
++  // block the transform; stores through other tt.noalias arguments are
++  // disjoint by the kernel-argument contract. Stores outside the loop are
++  // fine either way: both the per-iteration loads and the single wide
++  // load are ordered before/after them identically.
++  WalkResult writes = loop->walk([&](Operation *op) {
++    if (op == load)
++      return WalkResult::advance();
++    if (isa<scf::SCFDialect>(op->getDialect()))
++      return WalkResult::advance();
++    if (auto store = dyn_cast<triton::StoreOp>(op)) {
++      std::optional<unsigned> root = getNoaliasArgNo(store.getPtr());
++      if (!root || *root == arg.getArgNumber())
++        return WalkResult::interrupt();
++      return WalkResult::advance();
++    }
++    if (auto iface = dyn_cast<MemoryEffectOpInterface>(op)) {
++      SmallVector<MemoryEffects::EffectInstance> effects;
++      iface.getEffects(effects);
++      for (const MemoryEffects::EffectInstance &effect : effects)
++        if (isa<MemoryEffects::Write>(effect.getEffect()))
++          return WalkResult::interrupt();
++      return WalkResult::advance();
++    }
++    if (op->hasTrait<OpTrait::Pure>())
++      return WalkResult::advance();
++    return WalkResult::interrupt();
++  });
++  if (writes.wasInterrupted()) {
++    LLVM_DEBUG(DBGS() << "decline: the loop writes the source argument or "
++                         "untraceable memory\n");
++    return std::nullopt;
++  }
++
++  BulkCandidate candidate;
++  candidate.load = load;
++  candidate.baseArg = arg;
++  candidate.argNo = arg.getArgNumber();
++  candidate.tilePtr = tilePtr;
++  candidate.range = range;
++  candidate.chainOps = std::move(chainOps);
++  candidate.chainOps.push_back(tilePtr);
++  candidate.coefficient = total.coefficient;
++  candidate.firstOffset = firstOffset;
++  candidate.tripCount = trips;
++  candidate.tileSize = tileSize;
++  candidate.wideExtent = wideExtent;
++  return candidate;
++}
++
++// The wide tensor: `tensor<trips*BK x T>` with the loaded element type.
++static std::optional<uint64_t> wideBytes(const BulkCandidate &candidate) {
++  auto tileTy =
++      dyn_cast<RankedTensorType>(candidate.load.getResult().getType());
++  if (!tileTy)
++    return std::nullopt;
++  unsigned bits = tileTy.getElementType().getIntOrFloatBitWidth();
++  if (bits < 8 || bits % 8 != 0)
++    return std::nullopt;
++  uint64_t bytes = candidate.wideExtent * (bits / 8);
++  return bytes;
++}
++
++static void applyBulkPreload(scf::ForOp loop, BulkCandidate &candidate,
++                             IRRewriter &rewriter) {
++  triton::LoadOp load = candidate.load;
++  Location loc = load.getLoc();
++  auto tileTy = cast<RankedTensorType>(load.getResult().getType());
++  Type elemTy = tileTy.getElementType();
++  auto ptrTy = cast<RankedTensorType>(candidate.tilePtr.getResult().getType());
++  Type pointeePtrTy = ptrTy.getElementType();
++  int64_t wide = candidate.wideExtent;
++  int64_t tileSize = candidate.tileSize;
++
++  // One wide load before the loop: base = arg + firstOffset, then a
++  // contiguous range over the whole union box.
++  rewriter.setInsertionPoint(loop);
++  Location loopLoc = loop.getLoc();
++  auto rangeTy = RankedTensorType::get({wide}, rewriter.getI32Type());
++  OperationState rangeState(loopLoc, triton::MakeRangeOp::getOperationName());
++  rangeState.types.push_back(rangeTy);
++  rangeState.addAttribute(rewriter.getStringAttr("start"),
++                          rewriter.getI32IntegerAttr(0));
++  rangeState.addAttribute(
++      rewriter.getStringAttr("end"),
++      rewriter.getI32IntegerAttr(static_cast<int32_t>(wide)));
++  auto wideRange = cast<triton::MakeRangeOp>(rewriter.create(rangeState));
++
++  auto base = rewriter.create<arith::ConstantOp>(
++      loopLoc,
++      rewriter.getI32IntegerAttr(static_cast<int32_t>(candidate.firstOffset)));
++  auto basePtr = rewriter.create<triton::AddPtrOp>(
++      loopLoc, candidate.baseArg.getType(), candidate.baseArg, base);
++  // Mirror the frontend form: the scalar base pointer is splatted to the
++  // tile shape before the tensor addptr, so downstream conversions only
++  // ever see the shapes the frontend produces.
++  auto widePtrTy = RankedTensorType::get({wide}, pointeePtrTy);
++  auto baseSplat =
++      rewriter.create<triton::SplatOp>(loopLoc, widePtrTy, basePtr);
++  auto widePtr = rewriter.create<triton::AddPtrOp>(loopLoc, widePtrTy,
++                                                   baseSplat, wideRange);
++  auto wideLoad = rewriter.create<triton::LoadOp>(
++      loopLoc, widePtr, load.getCache(), load.getEvict(),
++      /*isVolatile=*/false);
++
++  // Inside the loop: the tile is slice [a*(iv - lb), +BK) of the wide
++  // tensor, extracted where the load was so it dominates every use.
++  rewriter.setInsertionPoint(load);
++  Value slot = loop.getInductionVar();
++  std::optional<int64_t> lb = getConstantIntValue(loop.getLowerBound());
++  if (*lb != 0) {
++    auto lbConst = rewriter.create<arith::ConstantOp>(
++        slot.getLoc(), rewriter.getI32IntegerAttr(static_cast<int32_t>(*lb)));
++    slot = rewriter.create<arith::SubIOp>(slot.getLoc(), slot, lbConst);
++  }
++  if (candidate.coefficient != 1) {
++    auto scale = rewriter.create<arith::ConstantOp>(
++        slot.getLoc(), rewriter.getI32IntegerAttr(
++                           static_cast<int32_t>(candidate.coefficient)));
++    slot = rewriter.create<arith::MulIOp>(slot.getLoc(), slot, scale);
++  }
++  auto slotIndex = rewriter.create<arith::IndexCastOp>(
++      slot.getLoc(), rewriter.getIndexType(), slot);
++  auto tileResultTy = RankedTensorType::get({tileSize}, elemTy);
++  auto extract = rewriter.create<tensor::ExtractSliceOp>(
++      load.getLoc(), tileResultTy, wideLoad.getResult(),
++      SmallVector<OpFoldResult>{slotIndex.getResult()},
++      SmallVector<OpFoldResult>{
++          rewriter.getIndexAttr(static_cast<int64_t>(tileSize))},
++      SmallVector<OpFoldResult>{rewriter.getIndexAttr(1)});
++
++  load.getResult().replaceAllUsesWith(extract.getResult());
++  rewriter.eraseOp(load);
++
++  // Erase the now-dead pointer chain (kept alive only when shared with
++  // another access).
++  for (Operation *op : candidate.chainOps)
++    if (op->use_empty())
++      rewriter.eraseOp(op);
++  if (candidate.range->use_empty())
++    rewriter.eraseOp(candidate.range);
++}
++
++class BulkPreloadPass : public impl::TritonBulkPreloadBase<BulkPreloadPass> {
++public:
++  void runOnOperation() override {
++    getOperation()->walk([&](FunctionOpInterface func) {
++      SmallVector<scf::ForOp> loops;
++      func->walk<WalkOrder::PostOrder>(
++          [&](scf::ForOp loop) { loops.push_back(loop); });
++
++      IRRewriter rewriter(func.getContext());
++      for (scf::ForOp loop : loops) {
++        SmallVector<triton::LoadOp> loads(
++            loop.getBody()->getOps<triton::LoadOp>());
++        for (triton::LoadOp load : loads) {
++          std::optional<BulkCandidate> candidate =
++              matchCandidate(func, loop, load);
++          if (!candidate)
++            continue;
++
++          // TTIR is capacity-blind: gate on a byte threshold instead of a
++          // device budget; the budget-aware HIVM-level pass stays the
++          // second chance for over-threshold families.
++          std::optional<uint64_t> bytes = wideBytes(*candidate);
++          if (!bytes || *bytes > maxWideBytes) {
++            load.emitRemark() << "tile load not bulk-preloaded: wide tensor of "
++                              << candidate->wideExtent
++                              << " elements exceeds the pass "
++                                 "threshold "
++                              << maxWideBytes << " bytes";
++            continue;
++          }
++
++          LLVM_DEBUG(DBGS()
++                     << "transforming: wide extent " << candidate->wideExtent
++                     << " over " << candidate->tripCount << " iterations ("
++                     << *bytes << " bytes)\n");
++          applyBulkPreload(loop, *candidate, rewriter);
++        }
++      }
++    });
++  }
++};
++
++} // namespace
++
++} // namespace mlir::triton
+diff --git a/lib/Dialect/Triton/Transforms/CMakeLists.txt b/lib/Dialect/Triton/Transforms/CMakeLists.txt
+index a325b477f..414dd4de3 100644
+--- a/lib/Dialect/Triton/Transforms/CMakeLists.txt
++++ b/lib/Dialect/Triton/Transforms/CMakeLists.txt
+@@ -5,6 +5,7 @@ add_public_tablegen_target(TritonCombineIncGen)
+ add_triton_library(TritonTransforms
+   Combine.cpp
+   LoopAwareCSE.cpp
++  BulkPreload.cpp
+   LoadStoreCSE.cpp
+   LoopInvariantCodeMotion.cpp
+   LoopPeeling.cpp
+diff --git a/python/src/passes.cc b/python/src/passes.cc
+index caf7dde20..7be2f06f4 100644
+--- a/python/src/passes.cc
++++ b/python/src/passes.cc
+@@ -48,6 +48,7 @@ void init_triton_passes_ttir(py::module &&m) {
+   ADD_PASS_WRAPPER_0("add_triton_licm", createTritonLoopInvariantCodeMotion);
+   ADD_PASS_WRAPPER_0("add_triton_load_store_cse", createTritonLoadStoreCSE);
+   ADD_PASS_WRAPPER_0("add_triton_store_dse", createTritonStoreDSE);
++  ADD_PASS_WRAPPER_0("add_triton_bulk_preload", createTritonBulkPreload);
+   ADD_PASS_WRAPPER_0("add_loop_aware_cse", createTritonLoopAwareCSE);
+   ADD_PASS_OPTION_WRAPPER_4("add_convert_to_ttgpuir",
+                             createConvertTritonToTritonGPU, const std::string &,
+diff --git a/test/Triton/bulk-preload.mlir b/test/Triton/bulk-preload.mlir
+new file mode 100644
+index 000000000..67d6d9d54
+--- /dev/null
++++ b/test/Triton/bulk-preload.mlir
+@@ -0,0 +1,317 @@
++// RUN: triton-opt --split-input-file %s -triton-bulk-preload -verify-diagnostics | FileCheck %s
++
++// The canonical tiling family: a sequential loop loading consecutive
++// 64-element tiles of a noalias pointer argument (the frontend form of
++// `for k in range(0, 256, 64): x = tl.load(a_ptr + k + offs)`). Four
++// per-iteration loads become one 256-element load before the loop plus
++// per-iteration tensor.extract_slice addressing.
++// CHECK-LABEL: tt.func @bulk_basic
++// CHECK: %[[WR:.*]] = tt.make_range {end = 256 : i32
++// CHECK: %[[BP:.*]] = tt.addptr %{{.*}}, %{{.*}} : !tt.ptr<f32>, i32
++// CHECK: %[[BS:.*]] = tt.splat %[[BP]] : tensor<256x!tt.ptr<f32>>
++// CHECK: %[[WP:.*]] = tt.addptr %[[BS]], %[[WR]] : tensor<256x!tt.ptr<f32>>, tensor<256xi32>
++// CHECK: %[[WIDE:.*]] = tt.load %[[WP]] : tensor<256x!tt.ptr<f32>>
++// CHECK: scf.for
++// CHECK-NOT: tt.load
++// CHECK: %[[IDX:.*]] = arith.index_cast %{{.*}} : i32 to index
++// CHECK: %[[X:.*]] = tensor.extract_slice %[[WIDE]][%[[IDX]]] [64] [1] : tensor<256xf32> to tensor<64xf32>
++// CHECK: arith.addf
++// CHECK: scf.yield
++tt.func @bulk_basic(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// An affine offset with coefficient 2: the slot index is (iv - lb) * 2,
++// built with an explicit muli.
++// CHECK-LABEL: tt.func @bulk_coefficient
++// CHECK: %[[WIDE:.*]] = tt.load %{{.*}} : tensor<256x!tt.ptr<f32>>
++// CHECK: scf.for
++// CHECK: arith.muli
++// CHECK: %[[IDX:.*]] = arith.index_cast %{{.*}} : i32 to index
++// CHECK: tensor.extract_slice %[[WIDE]][%[[IDX]]] [64] [1]
++tt.func @bulk_coefficient(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c2 = arith.constant 2 : i32
++  %c32 = arith.constant 32 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c32 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %k2 = arith.muli %k, %c2 : i32
++    %p = tt.addptr %a, %k2 : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A constant base offset in the scalar chain plus a make_range start: both
++// fold into the wide base pointer constant.
++// CHECK-LABEL: tt.func @bulk_base_offset
++// CHECK: %[[WIDE:.*]] = tt.load %{{.*}} : tensor<256x!tt.ptr<f32>>
++// CHECK: scf.for
++// CHECK: tensor.extract_slice %[[WIDE]][%{{.*}}] [64] [1]
++tt.func @bulk_base_offset(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c8 = arith.constant 8 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 72 : i32, start = 8 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %pb = tt.addptr %a, %c8 : !tt.ptr<f32>, i32
++    %p = tt.addptr %pb, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// Two independent families in one loop both transform.
++// CHECK-LABEL: tt.func @bulk_two_loads
++// CHECK: tt.load %{{.*}} : tensor<256x!tt.ptr<f32>>
++// CHECK: tt.load %{{.*}} : tensor<256x!tt.ptr<f32>>
++// CHECK: scf.for
++// CHECK-NOT: tt.load
++// CHECK: tensor.extract_slice
++// CHECK: tensor.extract_slice
++tt.func @bulk_two_loads(%a: !tt.ptr<f32> {tt.noalias}, %b: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %pa = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %pas = tt.splat %pa : tensor<64x!tt.ptr<f32>>
++    %pta = tt.addptr %pas, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %xa = tt.load %pta : tensor<64x!tt.ptr<f32>>
++    %pb = tt.addptr %b, %k : !tt.ptr<f32>, i32
++    %pbs = tt.splat %pb : tensor<64x!tt.ptr<f32>>
++    %ptb = tt.addptr %pbs, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %xb = tt.load %ptb : tensor<64x!tt.ptr<f32>>
++    %xa1 = arith.addf %acc, %xa : tensor<64xf32>
++    %s = arith.addf %xa1, %xb : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A runtime upper bound leaves the trip count unknown: declined by design.
++// CHECK-LABEL: tt.func @decline_dynamic_bound
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_dynamic_bound(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}, %n : i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %n step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A masked load may read less than the full box (masked lanes can be
++// out of bounds): a wide unmasked load cannot replace it.
++// CHECK-LABEL: tt.func @decline_masked
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_masked(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %mask = arith.constant dense<true> : tensor<64xi1>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt, %mask : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store through the same argument inside the loop: the per-iteration
++// loads would observe it, one wide load would not.
++// CHECK-LABEL: tt.func @decline_store_to_arg
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_store_to_arg(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    tt.store %pt, %s : tensor<64x!tt.ptr<f32>>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store through an argument without the tt.noalias contract may alias
++// the loaded argument: declined.
++// CHECK-LABEL: tt.func @decline_store_non_noalias
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_store_non_noalias(%a: !tt.ptr<f32> {tt.noalias}, %w: !tt.ptr<f32>) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    %wp = tt.addptr %w, %k : !tt.ptr<f32>, i32
++    %wps = tt.splat %wp : tensor<64x!tt.ptr<f32>>
++    %wpt = tt.addptr %wps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    tt.store %wpt, %s : tensor<64x!tt.ptr<f32>>
++    scf.yield %s : tensor<64xf32>
++  }
++  tt.return
++}
++
++// -----
++
++// The boxes overlap instead of tiling (step 32 with tile size 64): the
++// union is not a contiguous box one load can read.
++// CHECK-LABEL: tt.func @decline_not_tiling
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_not_tiling(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c32 = arith.constant 32 : i32
++  %c256 = arith.constant 256 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c256 step %c32 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// An invariant tile offset: the same box every iteration - hoisting, not
++// bulk preload, owns it.
++// CHECK-LABEL: tt.func @decline_invariant
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_invariant(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c1 = arith.constant 1 : i32
++  %c8 = arith.constant 8 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c8 step %c1 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %c0 : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// TTIR is capacity-blind: a wide tensor past the byte threshold (65536
++// f32 elements = 256 KiB > 64 KiB default) is declined with a
++// reason-code remark.
++// CHECK-LABEL: tt.func @decline_over_threshold
++// CHECK: scf.for
++// CHECK: tt.load
++tt.func @decline_over_threshold(%a: !tt.ptr<f32> {tt.noalias}, %o: !tt.ptr<f32> {tt.noalias}) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<64xf32>
++  %c0 = arith.constant 0 : i32
++  %c64 = arith.constant 64 : i32
++  %c65536 = arith.constant 65536 : i32
++  %offs = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
++  %res = scf.for %k = %c0 to %c65536 step %c64 iter_args(%acc = %cst) -> (tensor<64xf32>) : i32 {
++    %p = tt.addptr %a, %k : !tt.ptr<f32>, i32
++    %ps = tt.splat %p : tensor<64x!tt.ptr<f32>>
++    %pt = tt.addptr %ps, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++    // expected-remark@+1 {{tile load not bulk-preloaded: wide tensor of 65536 elements exceeds the pass threshold 65536 bytes}}
++    %x = tt.load %pt : tensor<64x!tt.ptr<f32>>
++    %s = arith.addf %acc, %x : tensor<64xf32>
++    scf.yield %s : tensor<64xf32>
++  }
++  %op = tt.addptr %o, %offs : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
++  tt.store %op, %res : tensor<64x!tt.ptr<f32>>
++  tt.return
++}
+diff --git a/third_party/ascend/backend/compiler.py b/third_party/ascend/backend/compiler.py
+index ed6fddabe..3679590c9 100644
+--- a/third_party/ascend/backend/compiler.py
++++ b/third_party/ascend/backend/compiler.py
+@@ -185,6 +185,13 @@ def make_ttir(mod, metadata, opt):
+     # Remove tt.stores overwritten by a later identical store in the same
+     # block (no may-aliasing read in between).
+     passes.ttir.add_triton_store_dse(pm)
++    # Bulk preload: collapse a loop's per-iteration tile loads
++    # (a_ptr + k + offs over constant-bounds scf.for) into one wide load
++    # before the loop plus in-loop tensor.extract_slice addressing.
++    # Runs after CSE/DSE so duplicate loads and dead stores are already
++    # gone; TTIR is capacity-blind, so a byte threshold gates the width
++    # (the budget-aware HIVM-level pass is the second chance).
++    passes.ttir.add_triton_bulk_preload(pm)
+     # Clean up guard chains (cmpi+splat) duplicated by the two identical
+     # invariant loads that triton-licm may hoist.
+     passes.common.add_cse(pm)

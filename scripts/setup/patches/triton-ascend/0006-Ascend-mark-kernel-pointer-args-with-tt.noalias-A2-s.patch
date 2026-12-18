@@ -1,0 +1,244 @@
+From ee4eb848c81a7829c7bd77af54d3be77232773ef Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 13:45:10 +0300
+Subject: [PATCH 06/12] Ascend: mark kernel pointer args with tt.noalias (A2
+ step 1)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+New mark-noalias pass attaches the tt.noalias unit attribute to every
+pointer-typed argument of kernel-entry (public) Triton functions, run
+in triton-to-linalg next to mark-tensor-kind. Distinct kernel
+arguments are non-aliasing by the Triton launch contract — a contract
+the downstream sync solver and invariant-load hoisting already assume
+implicitly; the attribute materializes it so consumers can check it
+instead of assuming it. Device (non-kernel) functions are not marked
+(they can be called with two views of one argument). Arg attrs are
+copied wholesale into the func.func created by the conversion, so the
+attribute survives to bishengir.
+---
+ .../include/TritonToLinalg/MarkNoaliasPass.h  | 50 +++++++++++++++++++
+ .../ascend/include/TritonToLinalg/Passes.td   | 16 ++++++
+ .../ascend/lib/TritonToLinalg/CMakeLists.txt  |  1 +
+ .../lib/TritonToLinalg/MarkNoaliasPass.cpp    | 47 +++++++++++++++++
+ .../lib/TritonToLinalg/TritonToLinalgPass.cpp |  5 +-
+ .../General/TritonToLinalg/mark_noalias.mlir  | 33 ++++++++++++
+ 6 files changed, 151 insertions(+), 1 deletion(-)
+ create mode 100644 third_party/ascend/include/TritonToLinalg/MarkNoaliasPass.h
+ create mode 100644 third_party/ascend/lib/TritonToLinalg/MarkNoaliasPass.cpp
+ create mode 100644 third_party/ascend/unittest/Conversion/General/TritonToLinalg/mark_noalias.mlir
+
+diff --git a/third_party/ascend/include/TritonToLinalg/MarkNoaliasPass.h b/third_party/ascend/include/TritonToLinalg/MarkNoaliasPass.h
+new file mode 100644
+index 000000000..d5c6a6925
+--- /dev/null
++++ b/third_party/ascend/include/TritonToLinalg/MarkNoaliasPass.h
+@@ -0,0 +1,50 @@
++/*
++ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in
++ * all copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++
++#ifndef TRITON_ADAPTER_CONVERSION_MARKNOALIASPASS_H
++#define TRITON_ADAPTER_CONVERSION_MARKNOALIASPASS_H
++
++#include "mlir/Pass/Pass.h"
++#include "triton/Dialect/Triton/IR/Dialect.h"
++
++#define GEN_PASS_DEF_MARKNOALIAS
++#include "ascend/include/TritonToLinalg/Passes.h.inc"
++
++namespace mlir {
++namespace triton {
++
++std::unique_ptr<OperationPass<ModuleOp>> createMarkNoaliasPass();
++
++} // namespace triton
++} // namespace mlir
++
++using namespace mlir;
++using namespace triton;
++
++class MarkNoaliasPass : public ::impl::MarkNoaliasBase<MarkNoaliasPass> {
++public:
++  MarkNoaliasPass() = default;
++
++  void runOnOperation() override;
++};
++
++#endif // TRITON_ADAPTER_CONVERSION_MARKNOALIASPASS_H
+diff --git a/third_party/ascend/include/TritonToLinalg/Passes.td b/third_party/ascend/include/TritonToLinalg/Passes.td
+index 9107b4a1f..6467f91a8 100644
+--- a/third_party/ascend/include/TritonToLinalg/Passes.td
++++ b/third_party/ascend/include/TritonToLinalg/Passes.td
+@@ -33,6 +33,22 @@ def MarkTensorKind : Pass<"mark-tensor-kind", "mlir::ModuleOp"> {
+     let constructor = "triton::createMarkTensorKindPass()";
+ }
+ 
++def MarkNoalias : Pass<"mark-noalias", "mlir::ModuleOp"> {
++    let summary = "Mark pointer arguments of kernel functions as tt.noalias";
++    let description = [{
++        Attaches the `tt.noalias` unit attribute to every pointer-typed
++        argument of kernel-entry (public) Triton functions. Distinct kernel
++        arguments are non-aliasing by the Triton launch contract (the
++        runtime passes distinct tensors) — a contract the downstream sync
++        solver and invariant-DMA-load hoisting already assume implicitly.
++        The attribute materializes that contract so passes can consume it
++        explicitly instead of assuming it. Non-kernel (device) functions
++        are not marked: they can legitimately be called with two views of
++        one argument.
++    }];
++    let constructor = "triton::createMarkNoaliasPass()";
++}
++
+ def DeduplicateDebugNops : Pass<"deduplicate-debug-nops", "mlir::ModuleOp"> {
+     let summary = "Deduplicate llvm.inline_asm 'nop' debug-anchor ops by source line.";
+     let description = [{
+diff --git a/third_party/ascend/lib/TritonToLinalg/CMakeLists.txt b/third_party/ascend/lib/TritonToLinalg/CMakeLists.txt
+index b5ca9e402..eb705a50b 100644
+--- a/third_party/ascend/lib/TritonToLinalg/CMakeLists.txt
++++ b/third_party/ascend/lib/TritonToLinalg/CMakeLists.txt
+@@ -10,6 +10,7 @@ add_triton_library(TritonToLinalg
+         ImplicitPermute.cpp
+         DescriptorConverter.cpp
+         MarkTensorKindPass.cpp
++        MarkNoaliasPass.cpp
+         DevicePrintOffsetRewrite.cpp
+         DeduplicateDebugNopsPass.cpp
+         CanonicalizeDebugLocationsPass.cpp
+diff --git a/third_party/ascend/lib/TritonToLinalg/MarkNoaliasPass.cpp b/third_party/ascend/lib/TritonToLinalg/MarkNoaliasPass.cpp
+new file mode 100644
+index 000000000..04f604a3f
+--- /dev/null
++++ b/third_party/ascend/lib/TritonToLinalg/MarkNoaliasPass.cpp
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in
++ * all copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++
++#include "ascend/include/TritonToLinalg/MarkNoaliasPass.h"
++
++#include "triton/Dialect/Triton/IR/Utility.h"
++
++using namespace mlir;
++using namespace triton;
++
++void MarkNoaliasPass::runOnOperation() {
++  getOperation()->walk([](triton::FuncOp func) {
++    if (func.isDeclaration() || !isKernel(func))
++      return;
++    for (BlockArgument arg : func.getBody().front().getArguments()) {
++      if (!isa<triton::PointerType>(arg.getType()))
++        continue;
++      unsigned argNo = arg.getArgNumber();
++      if (func.getArgAttr(argNo, "tt.noalias"))
++        continue;
++      func.setArgAttr(argNo, "tt.noalias", UnitAttr::get(func.getContext()));
++    }
++  });
++}
++
++std::unique_ptr<OperationPass<ModuleOp>> triton::createMarkNoaliasPass() {
++  return std::make_unique<MarkNoaliasPass>();
++}
+diff --git a/third_party/ascend/lib/TritonToLinalg/TritonToLinalgPass.cpp b/third_party/ascend/lib/TritonToLinalg/TritonToLinalgPass.cpp
+index 76221882c..30360bfa3 100644
+--- a/third_party/ascend/lib/TritonToLinalg/TritonToLinalgPass.cpp
++++ b/third_party/ascend/lib/TritonToLinalg/TritonToLinalgPass.cpp
+@@ -37,6 +37,7 @@
+ #include "ascend/include/TritonToLinalg/ImplicitPermute.h"
+ #include "ascend/include/TritonToLinalg/LoadStoreConverter.h"
+ #include "ascend/include/TritonToLinalg/MarkTensorKindPass.h"
++#include "ascend/include/TritonToLinalg/MarkNoaliasPass.h"
+ #include "ascend/include/TritonToLinalg/TritonOpConverter.h"
+ #include "ascend/include/TritonToLinalg/TritonToLinalgPass.h"
+ #include "ascend/include/TritonToLinalg/UseAnalysis.h"
+@@ -1768,10 +1769,12 @@ void TritonToLinalgPass::runOnOperation() {
+   });
+ 
+   // 0. Annotate Memory-Related Triton FuncOps with tensor_kind (used by
+-  // profiling).
++  // profiling) and pointer args with the noalias contract (used by the
++  // backend's sync solver and invariant-load hoisting).
+   {
+     PassManager pm(&getContext(), moduleOp.getOperationName());
+     pm.addPass(triton::createMarkTensorKindPass());
++    pm.addPass(triton::createMarkNoaliasPass());
+     if (failed(runPipeline(pm, moduleOp))) {
+       moduleOp->emitError("failed to run LoopCanonicalizerPass");
+       signalPassFailure();
+diff --git a/third_party/ascend/unittest/Conversion/General/TritonToLinalg/mark_noalias.mlir b/third_party/ascend/unittest/Conversion/General/TritonToLinalg/mark_noalias.mlir
+new file mode 100644
+index 000000000..89078f38b
+--- /dev/null
++++ b/third_party/ascend/unittest/Conversion/General/TritonToLinalg/mark_noalias.mlir
+@@ -0,0 +1,33 @@
++// RUN: triton-opt --mark-noalias --split-input-file %s | FileCheck %s
++
++// Kernel entry (public): every pointer arg gets tt.noalias, scalars don't.
++// CHECK: tt.func public @kernel_ptrs_and_scalars(%a: !tt.ptr<f32> {tt.noalias}, %n: i32) {
++tt.func public @kernel_ptrs_and_scalars(%a: !tt.ptr<f32>, %n: i32) {
++  tt.return
++}
++
++// -----
++
++// Existing arg attrs are preserved; tt.noalias is appended.
++// CHECK: tt.func public @kernel_with_existing_attrs(%a: !tt.ptr<f32> {tt.divisibility = 16 : i32, tt.noalias}) {
++tt.func public @kernel_with_existing_attrs(%a: !tt.ptr<f32> {tt.divisibility = 16 : i32}) {
++  tt.return
++}
++
++// -----
++
++// Non-kernel (private device) functions are not marked: they can be called
++// with two views of one argument.
++// CHECK-LABEL: tt.func private @device_fn
++// CHECK-NOT: tt.noalias
++tt.func private @device_fn(%a: !tt.ptr<f32>, %b: !tt.ptr<f32>) {
++  tt.return
++}
++
++// -----
++
++// The pass is idempotent: an already-marked arg keeps a single attr.
++// CHECK: tt.func public @kernel_already_marked(%a: !tt.ptr<f32> {tt.noalias}) {
++tt.func public @kernel_already_marked(%a: !tt.ptr<f32> {tt.noalias}) {
++  tt.return
++}

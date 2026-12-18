@@ -1,0 +1,87 @@
+From bb9cc97dedab98ed7bc10619fa141cd6dc039281 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 13:24:33 +0300
+Subject: [PATCH 05/12] test: pin zero-trip guard preservation through the load
+ expansion
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The post-triton-licm form of a hoisted previously-unmasked load with
+dynamic loop bounds carries a splat of the runtime zero-trip guard
+(cmpi slt lb, ub) as its mask. The active mask analysis
+(TritonMemoryAccess) preserves it as dims = shape * zext(guard), so
+the expansion emits a memref.copy over a dynamically-sized subview —
+a zero-length DMA when the loop is zero-trip, never an unconditional
+full-tile access. Covers both the direct splat-guard mask and the
+andi(lane_mask, guard) form produced when an already-masked load is
+hoisted.
+---
+ .../test_hoisted_guard_load.mlir              | 58 +++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+ create mode 100644 third_party/ascend/unittest/Conversion/General/TritonToLinalg/test_hoisted_guard_load.mlir
+
+diff --git a/third_party/ascend/unittest/Conversion/General/TritonToLinalg/test_hoisted_guard_load.mlir b/third_party/ascend/unittest/Conversion/General/TritonToLinalg/test_hoisted_guard_load.mlir
+new file mode 100644
+index 000000000..1056b1b13
+--- /dev/null
++++ b/third_party/ascend/unittest/Conversion/General/TritonToLinalg/test_hoisted_guard_load.mlir
+@@ -0,0 +1,58 @@
++// RUN: triton-opt --discrete-mask-access-conversion "--triton-to-linalg=global-kernel=false named-ops=True" --split-input-file %s | FileCheck %s
++
++// The post-triton-licm form of a hoisted previously-unmasked load with
++// dynamic loop bounds: the mask is a splat of the runtime zero-trip guard
++// (cmpi slt lb, ub). The expansion must preserve it as a dynamic copy size
++// (shape * guard), so a zero-trip loop produces a zero-length DMA instead of
++// an unconditional full-tile access on a possibly-invalid pointer.
++
++// CHECK-LABEL: func.func @hoisted_guard_load
++// CHECK: %[[COND:.*]] = arith.cmpi slt
++// CHECK: %[[EXT:.*]] = arith.ext{{ui|si}} %[[COND]] : i1 to index
++// CHECK: %[[DIM:.*]] = arith.muli %{{.*}}, %[[EXT]] : index
++// CHECK: memref.subview %{{.*}}[0] [%[[DIM]]] [1]
++// CHECK: memref.copy
++
++module attributes {hacc.target = #hacc.target<"Ascend910B4">} {
++  tt.func public @hoisted_guard_load(%arg0: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %lb: i32, %ub: i32) {
++    %cond = arith.cmpi slt, %lb, %ub : i32
++    %guard = tt.splat %cond : i1 -> tensor<128xi1>
++    %range = tt.make_range {end = 128 : i32, start = 0 : i32} : tensor<128xi32>
++    %ptrs = tt.splat %arg0 : !tt.ptr<f32> -> tensor<128x!tt.ptr<f32>>
++    %adv = tt.addptr %ptrs, %range : tensor<128x!tt.ptr<f32>>, tensor<128xi32>
++    %loaded = tt.load %adv, %guard : tensor<128x!tt.ptr<f32>>
++    %ptrs2 = tt.splat %arg1 : !tt.ptr<f32> -> tensor<128x!tt.ptr<f32>>
++    tt.store %ptrs2, %loaded, %guard : tensor<128x!tt.ptr<f32>>
++    tt.return
++  }
++}
++
++// -----
++
++// A load that already had a lane mask, hoisted by triton-licm, carries the
++// zero-trip guard ANDed in: andi(lane_mask, splat(guard)). The expansion must
++// intersect the two (min), keeping the guard as a dynamic bound.
++
++// CHECK-LABEL: func.func @hoisted_guard_and_lane_mask_load
++// CHECK: %[[COND:.*]] = arith.cmpi slt
++// CHECK: %[[EXT:.*]] = arith.ext{{ui|si}} %[[COND]] : i1 to index
++// CHECK: %[[DIM:.*]] = arith.muli %{{.*}}, %[[EXT]] : index
++// CHECK: memref.copy
++
++module attributes {hacc.target = #hacc.target<"Ascend910B4">} {
++  tt.func public @hoisted_guard_and_lane_mask_load(%arg0: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %lb: i32, %ub: i32) {
++    %c128_i32 = arith.constant 128 : i32
++    %cond = arith.cmpi slt, %lb, %ub : i32
++    %guard = tt.splat %cond : i1 -> tensor<128xi1>
++    %range = tt.make_range {end = 128 : i32, start = 0 : i32} : tensor<128xi32>
++    %bound = tt.splat %ub : i32 -> tensor<128xi32>
++    %laneMask = arith.cmpi slt, %range, %bound : tensor<128xi32>
++    %mask = arith.andi %guard, %laneMask : tensor<128xi1>
++    %ptrs = tt.splat %arg0 : !tt.ptr<f32> -> tensor<128x!tt.ptr<f32>>
++    %adv = tt.addptr %ptrs, %range : tensor<128x!tt.ptr<f32>>, tensor<128xi32>
++    %loaded = tt.load %adv, %mask : tensor<128x!tt.ptr<f32>>
++    %ptrs2 = tt.splat %arg1 : !tt.ptr<f32> -> tensor<128x!tt.ptr<f32>>
++    tt.store %ptrs2, %loaded, %mask : tensor<128x!tt.ptr<f32>>
++    tt.return
++  }
++}

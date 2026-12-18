@@ -1,0 +1,31 @@
+From 8bbf1c3f4abff147c4b01e8401d3ea0418667b57 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Wed, 9 Sep 2026 17:32:14 +0300
+Subject: [PATCH 11/12] triton-licm: single-argument lookupOrDefault in
+ while-hoist guard
+
+This tree's IRMapping only provides the single-argument
+lookupOrDefault(T); the two-argument fallback form used when
+rebuilding a while loop's first condition evaluation does not exist
+here, so the file does not compile. Drop the redundant second
+argument - the cloned guard value is exactly
+mapping.lookupOrDefault(condition).
+
+Assisted-by: AI
+---
+ lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+index 5256656b6..3f6bdc007 100644
+--- a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
++++ b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+@@ -157,7 +157,7 @@ class LoopInvariantCodeMotionPass
+     rewriter.setInsertionPoint(whileOp);
+     for (Operation *def : llvm::reverse(slice))
+       rewriter.clone(*def, mapping);
+-    Value guard = mapping.lookupOrDefault(condition, condition);
++    Value guard = mapping.lookupOrDefault(condition);
+     Value newMask = getPredMask(rewriter, loadOp.getPtr().getType(),
+                                 loadOp.getMask(), guard);
+     loadOp.getMaskMutable().assign(newMask);

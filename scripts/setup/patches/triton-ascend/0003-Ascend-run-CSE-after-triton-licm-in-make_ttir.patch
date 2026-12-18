@@ -1,0 +1,27 @@
+From bd6539ddb83546e3c6c250625fd0e973271394ff Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 12:23:23 +0300
+Subject: [PATCH 03/12] Ascend: run CSE after triton-licm in make_ttir
+
+Two identical invariant loads hoisted by triton-licm duplicate their
+cmpi+splat guard chains; nothing else in make_ttir cleans them up.
+Matches the canonicalizer/CSE-after-licm ordering used by the NVIDIA
+and AMD make_ttgir pipelines.
+---
+ third_party/ascend/backend/compiler.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/third_party/ascend/backend/compiler.py b/third_party/ascend/backend/compiler.py
+index c7fc4a0f7..668891424 100644
+--- a/third_party/ascend/backend/compiler.py
++++ b/third_party/ascend/backend/compiler.py
+@@ -175,6 +175,9 @@ def make_ttir(mod, metadata, opt):
+     passes.common.add_cse(pm)
+     passes.common.add_licm(pm)
+     passes.ttir.add_triton_licm(pm)
++    # Clean up guard chains (cmpi+splat) duplicated by the two identical
++    # invariant loads that triton-licm may hoist.
++    passes.common.add_cse(pm)
+     passes.common.add_symbol_dce(pm)
+     passes.ttir.add_loop_unroll(pm)
+     if opt.enable_graph_optimize:

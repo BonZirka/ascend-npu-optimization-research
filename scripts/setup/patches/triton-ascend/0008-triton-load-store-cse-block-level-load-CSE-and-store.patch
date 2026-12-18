@@ -1,0 +1,615 @@
+From ab38e8734d4db5db494aadff348f6a54f4611462 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 15:26:46 +0300
+Subject: [PATCH 08/12] triton-load-store-cse: block-level load CSE and
+ store-to-load forwarding (A4)
+
+Add a -triton-load-store-cse transform pass at TTIR:
+- replace a tt.load with an earlier identical tt.load (same ptr, mask,
+  other; non-volatile, no boundary check)
+- forward an earlier unmasked or same-mask tt.store to a tt.load of the
+  same pointer, materializing select(mask, stored, other) when the load
+  carries both; boundary-checked stores never forward
+- may-alias decided by the tt.noalias kernel-argument contract via the
+  shared tt::getNoaliasArgNo helper (extracted from triton-licm); stores
+  and atomics rooted at a different noalias argument do not invalidate,
+  anything untraceable clears availability, ops with unknown or writing
+  effects (recursively) clear availability, read-only region ops keep it
+- runs in make_ttir right after triton-licm, before the generic CSE
+
+Volatile and boundary-checked loads never participate. 7 lit cases in
+test/Triton/load-store-cse.mlir.
+---
+ include/triton/Dialect/Triton/IR/Utility.h    |  10 ++
+ .../Dialect/Triton/Transforms/Passes.td       |  18 ++
+ lib/Dialect/Triton/IR/Utility.cpp             |  52 ++++++
+ lib/Dialect/Triton/Transforms/CMakeLists.txt  |   1 +
+ .../Triton/Transforms/LoadStoreCSE.cpp        | 163 ++++++++++++++++++
+ .../Transforms/LoopInvariantCodeMotion.cpp    |  73 +-------
+ python/src/passes.cc                          |   1 +
+ test/Triton/load-store-cse.mlir               | 127 ++++++++++++++
+ third_party/ascend/backend/compiler.py        |   3 +
+ 9 files changed, 379 insertions(+), 69 deletions(-)
+ create mode 100644 lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
+ create mode 100644 test/Triton/load-store-cse.mlir
+
+diff --git a/include/triton/Dialect/Triton/IR/Utility.h b/include/triton/Dialect/Triton/IR/Utility.h
+index ade85f867..9d9afbae5 100644
+--- a/include/triton/Dialect/Triton/IR/Utility.h
++++ b/include/triton/Dialect/Triton/IR/Utility.h
+@@ -6,6 +6,7 @@
+ #include "triton/Dialect/Triton/IR/Dialect.h"
+ #include <algorithm>
+ #include <numeric>
++#include <optional>
+ 
+ namespace mlir {
+ 
+@@ -199,6 +200,15 @@ bool isHostSideDescriptor(Value v);
+ 
+ bool isKernel(FunctionOpInterface funcOp);
+ 
++/// Trace a pointer (scalar or tensor-of-pointers) back through
++/// pointer-producing ops (addptr/splat/broadcast/expand_dims/make_tensor_ptr
++/// chains and loop iter-args) to the tt.noalias function argument it derives
++/// from, returning its argument number. Returns nullopt for anything else
++/// (unknown producers, arguments without the attribute, non-entry-block
++/// arguments). The tt.noalias attribute is the producer-side assertion that
++/// distinct kernel arguments do not overlap.
++std::optional<unsigned> getNoaliasArgNo(Value ptr);
++
+ unsigned getBitwidth(RankedTensorType ty);
+ 
+ // If the value "anchor" is compared against a statically-computed bound, return
+diff --git a/include/triton/Dialect/Triton/Transforms/Passes.td b/include/triton/Dialect/Triton/Transforms/Passes.td
+index c99ef6f76..30468a1f3 100644
+--- a/include/triton/Dialect/Triton/Transforms/Passes.td
++++ b/include/triton/Dialect/Triton/Transforms/Passes.td
+@@ -85,6 +85,24 @@ def TritonLoopInvariantCodeMotion : Pass</*cli-arg*/"triton-licm", /*Op*/"mlir::
+   let dependentDialects = ["mlir::triton::TritonDialect"];
+ }
+ 
++def TritonLoadStoreCSE : Pass<"triton-load-store-cse", "mlir::ModuleOp"> {
++  let summary = "CSE redundant tt.load and forward tt.store results to tt.load.";
++  let description = [{
++    Within each block, replaces a load with the result of an earlier
++    identical load (same pointer, mask and other operand, non-volatile,
++    no boundary check) or with the value stored by an earlier store to
++    the same pointer (same or covering mask), when no memory write that
++    may alias intervenes. May-alias is decided by the tt.noalias
++    kernel-argument contract: two accesses rooted at different tt.noalias
++    arguments cannot alias; anything untraceable conservatively aliases
++    and clears availability. Loads with an `other` operand that are
++    forwarded through a masked store are rewritten as
++    select(mask, stored, other).
++  }];
++
++  let dependentDialects = ["mlir::triton::TritonDialect"];
++}
++
+ def TritonLoopAwareCSE : Pass<"triton-loop-aware-cse", "mlir::ModuleOp"> {
+   let summary = "CSE within loop bodies";
+ 
+diff --git a/lib/Dialect/Triton/IR/Utility.cpp b/lib/Dialect/Triton/IR/Utility.cpp
+index 5e07d5fb8..468a9d54e 100644
+--- a/lib/Dialect/Triton/IR/Utility.cpp
++++ b/lib/Dialect/Triton/IR/Utility.cpp
+@@ -1,7 +1,9 @@
+ #include "triton/Dialect/Triton/IR/Utility.h"
+ #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
+ #include "mlir/Dialect/SCF/IR/SCF.h"
++#include "mlir/Interfaces/FunctionInterfaces.h"
+ #include "triton/Dialect/Triton/IR/Dialect.h"
++#include "llvm/ADT/SmallPtrSet.h"
+ 
+ using namespace mlir;
+ namespace tt = mlir::triton;
+@@ -110,6 +112,56 @@ bool tt::isKernel(FunctionOpInterface funcOp) {
+   return funcOp.getVisibility() == SymbolTable::Visibility::Public;
+ }
+ 
++std::optional<unsigned> tt::getNoaliasArgNo(Value ptr) {
++  llvm::SmallPtrSet<Value, 8> visited;
++  while (true) {
++    if (!visited.insert(ptr).second)
++      return std::nullopt;
++    if (auto blockArg = dyn_cast<BlockArgument>(ptr)) {
++      // Loop-carried pointer: trace to its init value.
++      if (auto loopOp = dyn_cast<LoopLikeOpInterface>(
++              blockArg.getOwner()->getParentOp())) {
++        if (OpOperand *init = loopOp.getTiedLoopInit(blockArg)) {
++          ptr = init->get();
++          continue;
++        }
++      }
++      auto func = dyn_cast<FunctionOpInterface>(
++          blockArg.getOwner()->getParentOp());
++      if (func && &func.getFunctionBody().front() == blockArg.getOwner()) {
++        DictionaryAttr argAttrs = func.getArgAttrDict(blockArg.getArgNumber());
++        if (argAttrs && argAttrs.get("tt.noalias"))
++          return blockArg.getArgNumber();
++      }
++      return std::nullopt;
++    }
++    Operation *def = ptr.getDefiningOp();
++    if (!def)
++      return std::nullopt;
++    if (auto addptr = dyn_cast<tt::AddPtrOp>(def)) {
++      ptr = addptr.getPtr();
++      continue;
++    }
++    if (auto splat = dyn_cast<tt::SplatOp>(def)) {
++      ptr = splat.getSrc();
++      continue;
++    }
++    if (auto broadcast = dyn_cast<tt::BroadcastOp>(def)) {
++      ptr = broadcast.getSrc();
++      continue;
++    }
++    if (auto expand = dyn_cast<tt::ExpandDimsOp>(def)) {
++      ptr = expand.getSrc();
++      continue;
++    }
++    if (auto makePtr = dyn_cast<tt::MakeTensorPtrOp>(def)) {
++      ptr = makePtr.getBase();
++      continue;
++    }
++    return std::nullopt;
++  }
++}
++
+ bool tt::isHostSideDescriptor(Value v) {
+   auto arg = dyn_cast<BlockArgument>(v);
+   if (!arg)
+diff --git a/lib/Dialect/Triton/Transforms/CMakeLists.txt b/lib/Dialect/Triton/Transforms/CMakeLists.txt
+index 8be846f58..a325b477f 100644
+--- a/lib/Dialect/Triton/Transforms/CMakeLists.txt
++++ b/lib/Dialect/Triton/Transforms/CMakeLists.txt
+@@ -5,6 +5,7 @@ add_public_tablegen_target(TritonCombineIncGen)
+ add_triton_library(TritonTransforms
+   Combine.cpp
+   LoopAwareCSE.cpp
++  LoadStoreCSE.cpp
+   LoopInvariantCodeMotion.cpp
+   LoopPeeling.cpp
+   LoopUnroll.cpp
+diff --git a/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp b/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
+new file mode 100644
+index 000000000..2b0f6242f
+--- /dev/null
++++ b/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
+@@ -0,0 +1,163 @@
++#include "mlir/IR/PatternMatch.h"
++#include "mlir/Interfaces/FunctionInterfaces.h"
++#include "mlir/Interfaces/SideEffectInterfaces.h"
++#include "triton/Dialect/Triton/IR/Dialect.h"
++#include "triton/Dialect/Triton/IR/Utility.h"
++#include "triton/Dialect/Triton/Transforms/Passes.h"
++#include "llvm/ADT/DenseSet.h"
++#include "llvm/ADT/STLExtras.h"
++#include "llvm/ADT/SmallVector.h"
++
++namespace mlir::triton {
++
++#define GEN_PASS_DEF_TRITONLOADSTORECSE
++#include "triton/Dialect/Triton/Transforms/Passes.h.inc"
++
++namespace {
++
++struct LoadRecord {
++  LoadOp op;
++  std::optional<unsigned> root;
++};
++
++struct StoreRecord {
++  StoreOp op;
++  std::optional<unsigned> root;
++};
++
++// May-alias by noalias-argument root: two accesses rooted at different
++// tt.noalias kernel arguments cannot overlap; anything untraceable
++// conservatively aliases everything.
++bool mayAliasRoot(const std::optional<unsigned> &a,
++                  const std::optional<unsigned> &b) {
++  return !(a && b && *a != *b);
++}
++
++class LoadStoreCSEPass
++    : public impl::TritonLoadStoreCSEBase<LoadStoreCSEPass> {
++public:
++  void runOnOperation() override {
++    getOperation()->walk([&](FunctionOpInterface func) {
++      llvm::DenseSet<Block *> blocks;
++      func.walk([&](Operation *op) { blocks.insert(op->getBlock()); });
++      for (Block *block : blocks)
++        processBlock(block);
++    });
++  }
++
++private:
++  // A load with a boundary check may read less than the full pointer range
++  // and must neither be replaced nor serve as a replacement source.
++  static bool isEligible(LoadOp load) {
++    return !load.getIsVolatile() && load.getBoundaryCheck().empty();
++  }
++
++  static void invalidateMayAlias(llvm::SmallVectorImpl<LoadRecord> &availLoads,
++                                 llvm::SmallVectorImpl<StoreRecord> &availStores,
++                                 const std::optional<unsigned> &root) {
++    llvm::erase_if(availLoads, [&](const LoadRecord &r) {
++      return mayAliasRoot(r.root, root);
++    });
++    llvm::erase_if(availStores, [&](const StoreRecord &r) {
++      return mayAliasRoot(r.root, root);
++    });
++  }
++
++  void recordStore(StoreOp store, llvm::SmallVectorImpl<LoadRecord> &availLoads,
++                   llvm::SmallVectorImpl<StoreRecord> &availStores) {
++    std::optional<unsigned> root = getNoaliasArgNo(store.getPtr());
++    invalidateMayAlias(availLoads, availStores, root);
++    // A store with a boundary check may leave out-of-bounds lanes
++    // unwritten and must not serve as a forwarding source.
++    if (store.getBoundaryCheck().empty())
++      availStores.push_back({store, root});
++  }
++
++  void processLoad(LoadOp load, llvm::SmallVectorImpl<LoadRecord> &availLoads,
++                   llvm::SmallVectorImpl<StoreRecord> &availStores,
++                   IRRewriter &rewriter) {
++    if (!isEligible(load))
++      return;
++    std::optional<unsigned> root = getNoaliasArgNo(load.getPtr());
++    Value loadMask = load.getMask();
++    Value loadOther = load.getOther();
++
++    // Store-to-load forwarding: the most recent definition wins. Forwarding
++    // requires the store to have written every lane the load reads: either
++    // it is unmasked, or its mask is the very value the load uses.
++    for (StoreRecord &rec : llvm::reverse(availStores)) {
++      if (rec.op.getPtr() != load.getPtr())
++        continue;
++      Value storeMask = rec.op.getMask();
++      if (!storeMask || storeMask == loadMask) {
++        rewriter.setInsertionPoint(load);
++        Value forwarded = rec.op.getValue();
++        if (loadMask && loadOther)
++          forwarded =
++              arith::SelectOp::create(rewriter, load.getLoc(), loadMask,
++                                      forwarded, loadOther);
++        rewriter.replaceOp(load, forwarded);
++        return;
++      }
++      // The most recent store to the same pointer shadows older ones.
++      break;
++    }
++
++    // Common-subexpression elimination against an earlier identical load.
++    for (LoadRecord &rec : llvm::reverse(availLoads)) {
++      if (rec.op.getPtr() == load.getPtr() &&
++          rec.op.getMask() == loadMask && rec.op.getOther() == loadOther) {
++        rewriter.replaceOp(load, rec.op.getResult());
++        return;
++      }
++    }
++
++    availLoads.push_back({load, root});
++  }
++
++  void processBlock(Block *block) {
++    IRRewriter rewriter(block->getParentOp()->getContext());
++    llvm::SmallVector<Operation *> ops;
++    for (Operation &op : block->getOperations())
++      ops.push_back(&op);
++
++    llvm::SmallVector<LoadRecord> availLoads;
++    llvm::SmallVector<StoreRecord> availStores;
++    for (Operation *op : ops) {
++      if (auto load = dyn_cast<LoadOp>(op)) {
++        processLoad(load, availLoads, availStores, rewriter);
++        continue;
++      }
++      if (auto store = dyn_cast<StoreOp>(op)) {
++        recordStore(store, availLoads, availStores);
++        continue;
++      }
++      if (auto atomic = dyn_cast<AtomicRMWOp>(op)) {
++        invalidateMayAlias(availLoads, availStores,
++                           getNoaliasArgNo(atomic.getPtr()));
++        continue;
++      }
++      if (auto atomic = dyn_cast<AtomicCASOp>(op)) {
++        invalidateMayAlias(availLoads, availStores,
++                           getNoaliasArgNo(atomic.getPtr()));
++        continue;
++      }
++      // Unknown or writing effects clear all availability; ops that only
++      // read (including pure region ops) preserve it.
++      std::optional<llvm::SmallVector<MemoryEffects::EffectInstance>> effects =
++          getEffectsRecursively(op);
++      if (!effects || llvm::any_of(*effects,
++                                   [](const MemoryEffects::EffectInstance &e) {
++                                     return !isa<MemoryEffects::Read>(
++                                         e.getEffect());
++                                   })) {
++        availLoads.clear();
++        availStores.clear();
++      }
++    }
++  }
++};
++
++} // namespace
++
++} // namespace mlir::triton
+diff --git a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+index 20e06812a..0bf6c3599 100644
+--- a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
++++ b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+@@ -5,7 +5,6 @@
+ #include "triton/Dialect/Triton/IR/Utility.h"
+ #include "triton/Dialect/Triton/Transforms/Passes.h"
+ #include "llvm/ADT/DenseSet.h"
+-#include "llvm/ADT/SmallPtrSet.h"
+ #include "llvm/Support/Debug.h"
+ 
+ namespace mlir::triton {
+@@ -17,70 +16,6 @@ namespace mlir::triton {
+ #define DBGS() (llvm::dbgs() << "[" DEBUG_TYPE "]: ")
+ #define LDBG(X) LLVM_DEBUG(DBGS() << X << "\n")
+ 
+-namespace {
+-
+-// A pointer value traced back to the kernel argument it derives from. Only
+-// arguments carrying the tt.noalias attribute (the producer-side assertion
+-// that distinct kernel arguments do not overlap) qualify.
+-struct NoaliasArgRoot {
+-  FunctionOpInterface func;
+-  unsigned argNo = 0;
+-};
+-
+-// Trace a pointer (scalar or tensor-of-pointers) back through
+-// pointer-producing ops and loop iter-args to the tt.noalias function
+-// argument it derives from. Returns nullopt for anything else (unknown
+-// producers, plain args without the attribute, non-entry-block arguments).
+-std::optional<NoaliasArgRoot> getNoaliasArgRoot(Value ptr) {
+-  SmallPtrSet<Value, 8> visited;
+-  while (true) {
+-    if (!visited.insert(ptr).second)
+-      return std::nullopt;
+-    if (auto blockArg = dyn_cast<BlockArgument>(ptr)) {
+-      // Loop-carried pointer: trace to its init value.
+-      if (auto loopOp = dyn_cast<LoopLikeOpInterface>(
+-              blockArg.getOwner()->getParentOp())) {
+-        if (OpOperand *init = loopOp.getTiedLoopInit(blockArg)) {
+-          ptr = init->get();
+-          continue;
+-        }
+-      }
+-      auto func = dyn_cast<FunctionOpInterface>(
+-          blockArg.getOwner()->getParentOp());
+-      if (func && &func.getFunctionBody().front() == blockArg.getOwner() &&
+-          func.getArgAttrDict(blockArg.getArgNumber()).get("tt.noalias"))
+-        return NoaliasArgRoot{func, blockArg.getArgNumber()};
+-      return std::nullopt;
+-    }
+-    Operation *def = ptr.getDefiningOp();
+-    if (!def)
+-      return std::nullopt;
+-    if (auto addptr = dyn_cast<AddPtrOp>(def)) {
+-      ptr = addptr.getPtr();
+-      continue;
+-    }
+-    if (auto splat = dyn_cast<SplatOp>(def)) {
+-      ptr = splat.getSrc();
+-      continue;
+-    }
+-    if (auto broadcast = dyn_cast<BroadcastOp>(def)) {
+-      ptr = broadcast.getSrc();
+-      continue;
+-    }
+-    if (auto expand = dyn_cast<ExpandDimsOp>(def)) {
+-      ptr = expand.getSrc();
+-      continue;
+-    }
+-    if (auto makePtr = dyn_cast<MakeTensorPtrOp>(def)) {
+-      ptr = makePtr.getBase();
+-      continue;
+-    }
+-    return std::nullopt;
+-  }
+-}
+-
+-} // namespace
+-
+ class LoopInvariantCodeMotionPass
+     : public impl::TritonLoopInvariantCodeMotionBase<
+           LoopInvariantCodeMotionPass> {
+@@ -123,8 +58,8 @@ class LoopInvariantCodeMotionPass
+       else if (auto atomic = dyn_cast<AtomicCASOp>(op))
+         ptr = atomic.getPtr();
+       if (ptr) {
+-        if (auto root = getNoaliasArgRoot(ptr))
+-          roots.writtenArgNos.insert(root->argNo);
++        if (auto root = getNoaliasArgNo(ptr))
++          roots.writtenArgNos.insert(*root);
+         else
+           roots.allWritesNoaliasArgRooted = false;
+         return;
+@@ -142,7 +77,7 @@ class LoopInvariantCodeMotionPass
+   // loop writes to. Distinct noalias arguments cannot overlap, so such a
+   // load is loop-invariant not only in address but also in value.
+   bool canHoistInvariantLoad(LoadOp load, LoopLikeOpInterface loopLike) {
+-    auto loadRoot = getNoaliasArgRoot(load.getPtr());
++    auto loadRoot = getNoaliasArgNo(load.getPtr());
+     if (!loadRoot) {
+       LDBG("load pointer does not root at a noalias kernel argument\n");
+       return false;
+@@ -152,7 +87,7 @@ class LoopInvariantCodeMotionPass
+       LDBG("loop contains writes not rooted at noalias arguments\n");
+       return false;
+     }
+-    if (writes.writtenArgNos.contains(loadRoot->argNo)) {
++    if (writes.writtenArgNos.contains(*loadRoot)) {
+       LDBG("loop writes through the load's source argument\n");
+       return false;
+     }
+diff --git a/python/src/passes.cc b/python/src/passes.cc
+index f2d93fab9..d718168f1 100644
+--- a/python/src/passes.cc
++++ b/python/src/passes.cc
+@@ -46,6 +46,7 @@ void init_triton_passes_ttir(py::module &&m) {
+                      createTritonRewriteTensorDescriptorToPointer);
+   ADD_PASS_WRAPPER_0("add_loop_unroll", createTritonLoopUnroll);
+   ADD_PASS_WRAPPER_0("add_triton_licm", createTritonLoopInvariantCodeMotion);
++  ADD_PASS_WRAPPER_0("add_triton_load_store_cse", createTritonLoadStoreCSE);
+   ADD_PASS_WRAPPER_0("add_loop_aware_cse", createTritonLoopAwareCSE);
+   ADD_PASS_OPTION_WRAPPER_4("add_convert_to_ttgpuir",
+                             createConvertTritonToTritonGPU, const std::string &,
+diff --git a/test/Triton/load-store-cse.mlir b/test/Triton/load-store-cse.mlir
+new file mode 100644
+index 000000000..98df36532
+--- /dev/null
++++ b/test/Triton/load-store-cse.mlir
+@@ -0,0 +1,127 @@
++// RUN: triton-opt --split-input-file %s -triton-load-store-cse | FileCheck %s
++
++// Two identical loads in one block: the second is replaced by the first.
++// CHECK-LABEL: cse_two_identical_loads
++// CHECK: %[[V:.*]] = tt.load %a
++// CHECK-NOT: tt.load
++// CHECK: arith.addf %[[V]], %[[V]] : tensor<1024xf32>
++tt.func public @cse_two_identical_loads(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v0, %v1 : tensor<1024xf32>
++  tt.store %o, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store to a different tt.noalias argument cannot interfere with loads
++// rooted at another argument: CSE still applies.
++// CHECK-LABEL: cse_across_disjoint_store
++// CHECK: %[[V:.*]] = tt.load %a
++// CHECK: tt.store %o
++// CHECK-NOT: tt.load
++// CHECK: arith.addf %[[V]], %[[V]] : tensor<1024xf32>
++tt.func public @cse_across_disjoint_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %v: tensor<1024xf32>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v0, %v1 : tensor<1024xf32>
++  tt.store %o, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store through a pointer derived from the same argument may alias the
++// loads: neither CSE nor forwarding may cross it.
++// CHECK-LABEL: no_cse_across_aliasing_store
++// CHECK: %[[P:.*]] = tt.addptr %a
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: tt.store %[[P]], %[[V0]]
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: arith.addf %[[V0]], %[[V1]]
++tt.func public @no_cse_across_aliasing_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %idx: tensor<1024xi32>) {
++  %p = tt.addptr %a, %idx : tensor<1024x!tt.ptr<f32>>, tensor<1024xi32>
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %p, %v0 : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v0, %v1 : tensor<1024xf32>
++  tt.store %o, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store through a pointer that cannot be traced to an argument
++// conservatively aliases everything: no CSE across it.
++// CHECK-LABEL: no_cse_across_untraceable_store
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: %[[P:.*]] = arith.select %c, %a, %o
++// CHECK: tt.store %[[P]], %v
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: arith.addf %[[V0]], %[[V1]]
++tt.func public @no_cse_across_untraceable_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %v: tensor<1024xf32>, %c: tensor<1024xi1>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %p = arith.select %c, %a, %o : tensor<1024x!tt.ptr<f32>>, tensor<1024x!tt.ptr<f32>>
++  tt.store %p, %v : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v0, %v1 : tensor<1024xf32>
++  tt.store %o, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// An unmasked store fully defines the memory the load reads: forward the
++// stored value to the load.
++// CHECK-LABEL: forward_store_to_load
++// CHECK: %[[V:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V]] : tensor<1024x!tt.ptr<f32>>
++// CHECK-NOT: tt.load
++// CHECK: arith.addf %[[V]], %[[V]] : tensor<1024xf32>
++tt.func public @forward_store_to_load(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}) {
++  %v = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %o : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v, %r : tensor<1024xf32>
++  tt.store %a, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A masked store with the very mask the load uses defines exactly the lanes
++// the load reads: forward select(mask, stored, other).
++// CHECK-LABEL: forward_masked_same_mask
++// CHECK: %[[V:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V]], %m : tensor<1024x!tt.ptr<f32>>
++// CHECK-NOT: tt.load
++// CHECK: %[[SEL:.*]] = arith.select %m, %[[V]], %other
++// CHECK: arith.addf %[[V]], %[[SEL]] : tensor<1024xf32>
++tt.func public @forward_masked_same_mask(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %m: tensor<1024xi1>, %other: tensor<1024xf32>) {
++  %v = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v, %m : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %o, %m, %other : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v, %r : tensor<1024xf32>
++  tt.store %a, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A masked store leaves the masked-off lanes of an unmasked load undefined:
++// no forwarding.
++// CHECK-LABEL: no_forward_after_masked_store
++// CHECK: %[[V:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V]], %m : tensor<1024x!tt.ptr<f32>>
++// CHECK: %[[R:.*]] = tt.load %o
++// CHECK: arith.addf %[[V]], %[[R]] : tensor<1024xf32>
++tt.func public @no_forward_after_masked_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %m: tensor<1024xi1>) {
++  %v = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v, %m : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %o : tensor<1024x!tt.ptr<f32>>
++  %s = arith.addf %v, %r : tensor<1024xf32>
++  tt.store %a, %s : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
+diff --git a/third_party/ascend/backend/compiler.py b/third_party/ascend/backend/compiler.py
+index 7345e8190..7658873f5 100644
+--- a/third_party/ascend/backend/compiler.py
++++ b/third_party/ascend/backend/compiler.py
+@@ -179,6 +179,9 @@ def make_ttir(mod, metadata, opt):
+     ascend.passes.ttir.add_mark_noalias(pm)
+     passes.common.add_licm(pm)
+     passes.ttir.add_triton_licm(pm)
++    # CSE identical tt.loads and forward tt.store results to tt.loads within
++    # a block, using the tt.noalias kernel-argument contract for aliasing.
++    passes.ttir.add_triton_load_store_cse(pm)
+     # Clean up guard chains (cmpi+splat) duplicated by the two identical
+     # invariant loads that triton-licm may hoist.
+     passes.common.add_cse(pm)

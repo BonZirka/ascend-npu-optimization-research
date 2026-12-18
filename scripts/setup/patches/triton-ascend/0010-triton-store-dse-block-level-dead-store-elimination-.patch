@@ -1,0 +1,320 @@
+From 53641622763511dfc229fe9302723d79b468ac80 Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 17:13:39 +0300
+Subject: [PATCH 10/12] triton-store-dse: block-level dead store elimination
+ (A5)
+
+Add a -triton-store-dse transform pass, sharing the tt.noalias-root
+machinery with -triton-load-store-cse. Walking a block backwards, a
+store dies when a later store covers exactly the same lanes (same
+pointer value and same mask value, or both unmasked) with no
+may-aliasing read in between:
+
+- reads (tt.load, atomics - they read before writing) keep pending
+  stores alive when their pointer roots at the same tt.noalias argument
+  or is untraceable; reads rooted at a different noalias argument
+  cannot observe the store
+- unknown or read effects (recursively) block everything, pure ops
+  block nothing
+- boundary-checked stores never participate (their coverage excludes
+  out-of-bounds lanes)
+- overwriting chains (store;store;store) collapse to the last store in
+  one sweep; masked stores pair only on the same mask value
+
+Runs in make_ttir right after -triton-load-store-cse. 7 lit cases in
+test/Triton/store-dse.mlir.
+---
+ .../Dialect/Triton/Transforms/Passes.td       |  16 +++
+ .../Triton/Transforms/LoadStoreCSE.cpp        |  88 +++++++++++++
+ python/src/passes.cc                          |   1 +
+ test/Triton/store-dse.mlir                    | 121 ++++++++++++++++++
+ third_party/ascend/backend/compiler.py        |   3 +
+ 5 files changed, 229 insertions(+)
+ create mode 100644 test/Triton/store-dse.mlir
+
+diff --git a/include/triton/Dialect/Triton/Transforms/Passes.td b/include/triton/Dialect/Triton/Transforms/Passes.td
+index 30468a1f3..ff4a6f8dc 100644
+--- a/include/triton/Dialect/Triton/Transforms/Passes.td
++++ b/include/triton/Dialect/Triton/Transforms/Passes.td
+@@ -103,6 +103,22 @@ def TritonLoadStoreCSE : Pass<"triton-load-store-cse", "mlir::ModuleOp"> {
+   let dependentDialects = ["mlir::triton::TritonDialect"];
+ }
+ 
++def TritonStoreDSE : Pass<"triton-store-dse", "mlir::ModuleOp"> {
++  let summary = "Remove tt.stores overwritten by a later identical tt.store.";
++  let description = [{
++    Within each block, walking backwards, a store is removed when a later
++    store covers exactly the same lanes (same pointer value and same mask
++    value, or both unmasked) and no read of that memory happens in between.
++    Reads observe the tt.noalias kernel-argument contract: a read rooted at
++    a different tt.noalias argument does not keep an earlier store alive,
++    while anything untraceable (unknown pointers, ops with unknown or read
++    effects) conservatively blocks the removal. Boundary-checked stores
++    never participate: they may leave out-of-bounds lanes unwritten.
++  }];
++
++  let dependentDialects = ["mlir::triton::TritonDialect"];
++}
++
+ def TritonLoopAwareCSE : Pass<"triton-loop-aware-cse", "mlir::ModuleOp"> {
+   let summary = "CSE within loop bodies";
+ 
+diff --git a/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp b/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
+index 2b0f6242f..27bad8d23 100644
+--- a/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
++++ b/lib/Dialect/Triton/Transforms/LoadStoreCSE.cpp
+@@ -11,6 +11,7 @@
+ namespace mlir::triton {
+ 
+ #define GEN_PASS_DEF_TRITONLOADSTORECSE
++#define GEN_PASS_DEF_TRITONSTOREDSE
+ #include "triton/Dialect/Triton/Transforms/Passes.h.inc"
+ 
+ namespace {
+@@ -158,6 +159,93 @@ private:
+   }
+ };
+ 
++// Dead-store elimination over the same tt.noalias-root reasoning. Walking a
++// block backwards, a store dies when a later store of identical coverage
++// (same pointer and same mask, or both unmasked) follows it with no
++// may-aliasing read in between: every lane the earlier store wrote is
++// rewritten before it can be observed.
++class StoreDSEPass : public impl::TritonStoreDSEBase<StoreDSEPass> {
++public:
++  void runOnOperation() override {
++    getOperation()->walk([&](FunctionOpInterface func) {
++      llvm::DenseSet<Block *> blocks;
++      func.walk([&](Operation *op) { blocks.insert(op->getBlock()); });
++      for (Block *block : blocks)
++        processBlock(block);
++    });
++  }
++
++private:
++  // Stores sharing a key write exactly the same lanes: the later one makes
++  // the earlier ones unobservable unless a read intervenes.
++  struct ClassInfo {
++    std::optional<unsigned> root;
++    bool readSeen;
++  };
++  using ClassKey = std::pair<Value, Value>; // (ptr, mask)
++
++  static void markRead(const std::optional<unsigned> &root,
++                       llvm::DenseMap<ClassKey, ClassInfo> &classes) {
++    for (auto &entry : classes)
++      if (mayAliasRoot(entry.second.root, root))
++        entry.second.readSeen = true;
++  }
++
++  void processBlock(Block *block) {
++    IRRewriter rewriter(block->getParentOp()->getContext());
++    llvm::SmallVector<Operation *> ops;
++    for (Operation &op : block->getOperations())
++      ops.push_back(&op);
++
++    llvm::DenseMap<ClassKey, ClassInfo> classes;
++    for (Operation *op : llvm::reverse(ops)) {
++      if (auto store = dyn_cast<StoreOp>(op)) {
++        // A boundary-checked store may leave out-of-bounds lanes
++        // unwritten: its coverage is not the full mask extent.
++        if (!store.getBoundaryCheck().empty())
++          continue;
++        ClassKey key{store.getPtr(), store.getMask()};
++        auto it = classes.find(key);
++        if (it != classes.end() && !it->second.readSeen)
++          rewriter.eraseOp(store);
++        else
++          classes[key] = {getNoaliasArgNo(store.getPtr()), false};
++        // Either way this store is now the nearest same-coverage store for
++        // the remainder of the backward walk: on the erase path the
++        // covering store above is unchanged and its readSeen flag was
++        // empty, on the keep path reads between it and the previous head
++        // no longer matter for earlier stores.
++        continue;
++      }
++      if (auto load = dyn_cast<LoadOp>(op)) {
++        markRead(getNoaliasArgNo(load.getPtr()), classes);
++        continue;
++      }
++      if (auto atomic = dyn_cast<AtomicRMWOp>(op)) {
++        // Atomics read before writing: they observe what a preceding
++        // store wrote.
++        markRead(getNoaliasArgNo(atomic.getPtr()), classes);
++        continue;
++      }
++      if (auto atomic = dyn_cast<AtomicCASOp>(op)) {
++        markRead(getNoaliasArgNo(atomic.getPtr()), classes);
++        continue;
++      }
++      // Any op that may read memory (known read effects, unknown effects,
++      // effects inside regions) conservatively keeps every pending store.
++      std::optional<llvm::SmallVector<MemoryEffects::EffectInstance>> effects =
++          getEffectsRecursively(op);
++      if (!effects || llvm::any_of(*effects,
++                                   [](const MemoryEffects::EffectInstance &e) {
++                                     return isa<MemoryEffects::Read>(
++                                         e.getEffect());
++                                   })) {
++        markRead(std::nullopt, classes);
++      }
++    }
++  }
++};
++
+ } // namespace
+ 
+ } // namespace mlir::triton
+diff --git a/python/src/passes.cc b/python/src/passes.cc
+index d718168f1..caf7dde20 100644
+--- a/python/src/passes.cc
++++ b/python/src/passes.cc
+@@ -47,6 +47,7 @@ void init_triton_passes_ttir(py::module &&m) {
+   ADD_PASS_WRAPPER_0("add_loop_unroll", createTritonLoopUnroll);
+   ADD_PASS_WRAPPER_0("add_triton_licm", createTritonLoopInvariantCodeMotion);
+   ADD_PASS_WRAPPER_0("add_triton_load_store_cse", createTritonLoadStoreCSE);
++  ADD_PASS_WRAPPER_0("add_triton_store_dse", createTritonStoreDSE);
+   ADD_PASS_WRAPPER_0("add_loop_aware_cse", createTritonLoopAwareCSE);
+   ADD_PASS_OPTION_WRAPPER_4("add_convert_to_ttgpuir",
+                             createConvertTritonToTritonGPU, const std::string &,
+diff --git a/test/Triton/store-dse.mlir b/test/Triton/store-dse.mlir
+new file mode 100644
+index 000000000..4f79c168a
+--- /dev/null
++++ b/test/Triton/store-dse.mlir
+@@ -0,0 +1,121 @@
++// RUN: triton-opt --split-input-file %s -triton-store-dse | FileCheck %s
++
++// The first store is overwritten by the second before it can be read.
++// CHECK-LABEL: dse_overwritten_store
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK-NOT: tt.store
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]] : tensor<1024x!tt.ptr<f32>>
++// CHECK-NOT: tt.store
++tt.func public @dse_overwritten_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0 : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A read of the stored memory between the two stores keeps the first one.
++// CHECK-LABEL: no_dse_read_between
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V0]] : tensor<1024x!tt.ptr<f32>>
++// CHECK: %[[R:.*]] = tt.load %o
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]] : tensor<1024x!tt.ptr<f32>>
++tt.func public @no_dse_read_between(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0 : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %o : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A read rooted at a different tt.noalias argument cannot observe the
++// stores: the first store still dies.
++// CHECK-LABEL: dse_disjoint_read_between
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK-NOT: tt.store
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]] : tensor<1024x!tt.ptr<f32>>
++tt.func public @dse_disjoint_read_between(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %b: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0 : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %b : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A read through an untraceable pointer conservatively keeps the store.
++// CHECK-LABEL: no_dse_untraceable_read_between
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V0]] : tensor<1024x!tt.ptr<f32>>
++// CHECK: %[[R:.*]] = tt.load %p
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]] : tensor<1024x!tt.ptr<f32>>
++tt.func public @no_dse_untraceable_read_between(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %p: tensor<1024x!tt.ptr<f32>>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0 : tensor<1024x!tt.ptr<f32>>
++  %r = tt.load %p : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// Masked stores pair only on the same mask value: same mask dies, different
++// masks both stay.
++// CHECK-LABEL: dse_masked_same_mask
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK-NOT: tt.store
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]], %m : tensor<1024x!tt.ptr<f32>>
++tt.func public @dse_masked_same_mask(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %m: tensor<1024xi1>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0, %m : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1, %m : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// CHECK-LABEL: no_dse_masked_different_masks
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V0]], %m0 : tensor<1024x!tt.ptr<f32>>
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %o, %[[V1]], %m1 : tensor<1024x!tt.ptr<f32>>
++tt.func public @no_dse_masked_different_masks(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %o: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %m0: tensor<1024xi1>, %m1: tensor<1024xi1>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v0, %m0 : tensor<1024x!tt.ptr<f32>>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %o, %v1, %m1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// A store through a pointer derived from the same argument may alias the
++// earlier store without covering it: both stay.
++// CHECK-LABEL: no_dse_aliasing_ptr_store
++// CHECK: %[[V0:.*]] = tt.load %a
++// CHECK: tt.store %a, %[[V0]] : tensor<1024x!tt.ptr<f32>>
++// CHECK: %[[P:.*]] = tt.addptr %a
++// CHECK: %[[V1:.*]] = tt.load %a
++// CHECK: tt.store %[[P]], %[[V1]] : tensor<1024x!tt.ptr<f32>>
++tt.func public @no_dse_aliasing_ptr_store(%a: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %idx: tensor<1024xi32>) {
++  %v0 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %a, %v0 : tensor<1024x!tt.ptr<f32>>
++  %p = tt.addptr %a, %idx : tensor<1024x!tt.ptr<f32>>, tensor<1024xi32>
++  %v1 = tt.load %a : tensor<1024x!tt.ptr<f32>>
++  tt.store %p, %v1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
+diff --git a/third_party/ascend/backend/compiler.py b/third_party/ascend/backend/compiler.py
+index 7658873f5..ed6fddabe 100644
+--- a/third_party/ascend/backend/compiler.py
++++ b/third_party/ascend/backend/compiler.py
+@@ -182,6 +182,9 @@ def make_ttir(mod, metadata, opt):
+     # CSE identical tt.loads and forward tt.store results to tt.loads within
+     # a block, using the tt.noalias kernel-argument contract for aliasing.
+     passes.ttir.add_triton_load_store_cse(pm)
++    # Remove tt.stores overwritten by a later identical store in the same
++    # block (no may-aliasing read in between).
++    passes.ttir.add_triton_store_dse(pm)
+     # Clean up guard chains (cmpi+splat) duplicated by the two identical
+     # invariant loads that triton-licm may hoist.
+     passes.common.add_cse(pm)

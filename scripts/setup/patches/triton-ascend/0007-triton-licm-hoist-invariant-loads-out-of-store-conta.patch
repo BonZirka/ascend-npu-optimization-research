@@ -1,0 +1,384 @@
+From 88527862e69ecfc50bd62821c8c4dff4a540b5ae Mon Sep 17 00:00:00 2001
+From: BonZer0 <sergeykovaltsov@gmail.com>
+Date: Mon, 7 Sep 2026 14:00:22 +0300
+Subject: [PATCH 07/12] triton-licm: hoist invariant loads out of
+ store-containing loops (A3)
+
+Replace the all-or-nothing whole-loop-read-only gate for loads with
+per-load legality: a load may leave a store-containing loop when its
+pointer traces back to a tt.noalias kernel argument and every
+store/atomic in the loop traces back to a different one (root tracing
+follows addptr/splat/broadcast/expand_dims/make_tensor_ptr chains and
+loop iter-args). Distinct noalias arguments cannot overlap, so such a
+load is invariant in value as well as in address. Anything untraceable
+(selects, non-arg roots), same-argument writes, atomics on the source
+argument, and other side-effecting ops (prints, asserts, calls) still
+block the hoist; read-only loops keep the existing fast path, so
+behavior for IR without tt.noalias is unchanged.
+
+mark-noalias now also runs in make_ttir before licm (exposed as
+ascend.passes.ttir.add_mark_noalias) so the attribute is present when
+the pass consults it; the triton-to-linalg invocation stays as an
+idempotent backstop.
+---
+ .../Dialect/Triton/Transforms/Passes.td       |   6 +
+ .../Transforms/LoopInvariantCodeMotion.cpp    | 147 +++++++++++++++++-
+ test/Triton/loop-invariant-code-motion.mlir   | 101 ++++++++++++
+ third_party/ascend/backend/compiler.py        |   4 +
+ .../ascend/include/TritonToLinalg/Passes.h    |   1 +
+ third_party/ascend/triton_ascend.cc           |   4 +
+ 6 files changed, 256 insertions(+), 7 deletions(-)
+
+diff --git a/include/triton/Dialect/Triton/Transforms/Passes.td b/include/triton/Dialect/Triton/Transforms/Passes.td
+index 3744f8ad0..c99ef6f76 100644
+--- a/include/triton/Dialect/Triton/Transforms/Passes.td
++++ b/include/triton/Dialect/Triton/Transforms/Passes.td
+@@ -74,6 +74,12 @@ def TritonLoopInvariantCodeMotion : Pass</*cli-arg*/"triton-licm", /*Op*/"mlir::
+     out of loops that consists of pure/read-only ops. For scf.for loops, it
+     generates a trip-count check. For scf.while loops, it clones the condition
+     from the before body.
++
++    It also hoists loads out of store-containing loops when the load's
++    pointer derives from a function argument marked tt.noalias and every
++    store/atomic in the loop derives from a different tt.noalias argument:
++    distinct noalias arguments cannot overlap, so the load is invariant in
++    value as well as in address.
+   }];
+ 
+   let dependentDialects = ["mlir::triton::TritonDialect"];
+diff --git a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+index fd6ee72f6..20e06812a 100644
+--- a/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
++++ b/lib/Dialect/Triton/Transforms/LoopInvariantCodeMotion.cpp
+@@ -4,6 +4,8 @@
+ #include "triton/Dialect/Triton/IR/Dialect.h"
+ #include "triton/Dialect/Triton/IR/Utility.h"
+ #include "triton/Dialect/Triton/Transforms/Passes.h"
++#include "llvm/ADT/DenseSet.h"
++#include "llvm/ADT/SmallPtrSet.h"
+ #include "llvm/Support/Debug.h"
+ 
+ namespace mlir::triton {
+@@ -15,12 +17,87 @@ namespace mlir::triton {
+ #define DBGS() (llvm::dbgs() << "[" DEBUG_TYPE "]: ")
+ #define LDBG(X) LLVM_DEBUG(DBGS() << X << "\n")
+ 
++namespace {
++
++// A pointer value traced back to the kernel argument it derives from. Only
++// arguments carrying the tt.noalias attribute (the producer-side assertion
++// that distinct kernel arguments do not overlap) qualify.
++struct NoaliasArgRoot {
++  FunctionOpInterface func;
++  unsigned argNo = 0;
++};
++
++// Trace a pointer (scalar or tensor-of-pointers) back through
++// pointer-producing ops and loop iter-args to the tt.noalias function
++// argument it derives from. Returns nullopt for anything else (unknown
++// producers, plain args without the attribute, non-entry-block arguments).
++std::optional<NoaliasArgRoot> getNoaliasArgRoot(Value ptr) {
++  SmallPtrSet<Value, 8> visited;
++  while (true) {
++    if (!visited.insert(ptr).second)
++      return std::nullopt;
++    if (auto blockArg = dyn_cast<BlockArgument>(ptr)) {
++      // Loop-carried pointer: trace to its init value.
++      if (auto loopOp = dyn_cast<LoopLikeOpInterface>(
++              blockArg.getOwner()->getParentOp())) {
++        if (OpOperand *init = loopOp.getTiedLoopInit(blockArg)) {
++          ptr = init->get();
++          continue;
++        }
++      }
++      auto func = dyn_cast<FunctionOpInterface>(
++          blockArg.getOwner()->getParentOp());
++      if (func && &func.getFunctionBody().front() == blockArg.getOwner() &&
++          func.getArgAttrDict(blockArg.getArgNumber()).get("tt.noalias"))
++        return NoaliasArgRoot{func, blockArg.getArgNumber()};
++      return std::nullopt;
++    }
++    Operation *def = ptr.getDefiningOp();
++    if (!def)
++      return std::nullopt;
++    if (auto addptr = dyn_cast<AddPtrOp>(def)) {
++      ptr = addptr.getPtr();
++      continue;
++    }
++    if (auto splat = dyn_cast<SplatOp>(def)) {
++      ptr = splat.getSrc();
++      continue;
++    }
++    if (auto broadcast = dyn_cast<BroadcastOp>(def)) {
++      ptr = broadcast.getSrc();
++      continue;
++    }
++    if (auto expand = dyn_cast<ExpandDimsOp>(def)) {
++      ptr = expand.getSrc();
++      continue;
++    }
++    if (auto makePtr = dyn_cast<MakeTensorPtrOp>(def)) {
++      ptr = makePtr.getBase();
++      continue;
++    }
++    return std::nullopt;
++  }
++}
++
++} // namespace
++
+ class LoopInvariantCodeMotionPass
+     : public impl::TritonLoopInvariantCodeMotionBase<
+           LoopInvariantCodeMotionPass> {
+ 
+   DenseMap<LoopLikeOpInterface, bool> isLoopMemoryEffectFreeOrOnlyRead;
+ 
++  // Per-loop summary of the memory writes that a load must be proven
++  // disjoint from before it can be hoisted out of a store-containing loop.
++  struct LoopWriteRoots {
++    // False as soon as any write in the loop does not trace back to a
++    // tt.noalias kernel argument, or any other side-effecting op is found.
++    bool allWritesNoaliasArgRooted = true;
++    // Argument numbers written by the loop's stores/atomics.
++    DenseSet<unsigned> writtenArgNos;
++  };
++  DenseMap<LoopLikeOpInterface, LoopWriteRoots> loopWriteRoots;
++
+   bool isMemoryEffectFreeOrOnlyRead(Operation *op) {
+     std::optional<SmallVector<MemoryEffects::EffectInstance>> effects =
+         getEffectsRecursively(op);
+@@ -32,6 +109,56 @@ class LoopInvariantCodeMotionPass
+                         });
+   }
+ 
++  const LoopWriteRoots &analyzeLoopWrites(LoopLikeOpInterface loopLike) {
++    auto [it, inserted] = loopWriteRoots.try_emplace(loopLike);
++    if (!inserted)
++      return it->second;
++    LoopWriteRoots &roots = it->second;
++    loopLike->walk([&](Operation *op) {
++      Value ptr;
++      if (auto store = dyn_cast<StoreOp>(op))
++        ptr = store.getPtr();
++      else if (auto atomic = dyn_cast<AtomicRMWOp>(op))
++        ptr = atomic.getPtr();
++      else if (auto atomic = dyn_cast<AtomicCASOp>(op))
++        ptr = atomic.getPtr();
++      if (ptr) {
++        if (auto root = getNoaliasArgRoot(ptr))
++          roots.writtenArgNos.insert(root->argNo);
++        else
++          roots.allWritesNoaliasArgRooted = false;
++        return;
++      }
++      // Any other side-effecting op (print, assert, calls, ops without
++      // effect information) keeps the loop unsafe for per-load hoisting.
++      if (!isMemoryEffectFreeOrOnlyRead(op))
++        roots.allWritesNoaliasArgRooted = false;
++    });
++    return roots;
++  }
++
++  // Per-load legality for store-containing loops: the load may hoist iff it
++  // derives from a tt.noalias kernel argument that no store/atomic in the
++  // loop writes to. Distinct noalias arguments cannot overlap, so such a
++  // load is loop-invariant not only in address but also in value.
++  bool canHoistInvariantLoad(LoadOp load, LoopLikeOpInterface loopLike) {
++    auto loadRoot = getNoaliasArgRoot(load.getPtr());
++    if (!loadRoot) {
++      LDBG("load pointer does not root at a noalias kernel argument\n");
++      return false;
++    }
++    const LoopWriteRoots &writes = analyzeLoopWrites(loopLike);
++    if (!writes.allWritesNoaliasArgRooted) {
++      LDBG("loop contains writes not rooted at noalias arguments\n");
++      return false;
++    }
++    if (writes.writtenArgNos.contains(loadRoot->argNo)) {
++      LDBG("loop writes through the load's source argument\n");
++      return false;
++    }
++    return true;
++  }
++
+   void runOnOperation() override {
+     // Walk through all loops in a function in innermost-loop-first order.
+     // This way, we first LICM from the inner loop, and place the ops in the
+@@ -45,13 +172,19 @@ class LoopInvariantCodeMotionPass
+           },
+           // shouldMoveOutOfRegion
+           [&](Operation *op, Region *region) {
+-            if (!isa<LoadOp>(op))
+-              return isSpeculatable(op) && isMemoryEffectFree(op);
+-            if (!isLoopMemoryEffectFreeOrOnlyRead.contains(loopLike))
+-              isLoopMemoryEffectFreeOrOnlyRead[loopLike] =
+-                  isMemoryEffectFreeOrOnlyRead(loopLike);
+-            return isMemoryEffectFreeOrOnlyRead(op) &&
+-                   isLoopMemoryEffectFreeOrOnlyRead[loopLike];
++            if (auto loadOp = dyn_cast<LoadOp>(op)) {
++              if (!isMemoryEffectFreeOrOnlyRead(op))
++                return false;
++              if (!isLoopMemoryEffectFreeOrOnlyRead.contains(loopLike))
++                isLoopMemoryEffectFreeOrOnlyRead[loopLike] =
++                    isMemoryEffectFreeOrOnlyRead(loopLike);
++              // Read-only loops: unchanged fast path. Store-containing
++              // loops: per-load legality via the noalias argument contract.
++              if (isLoopMemoryEffectFreeOrOnlyRead[loopLike])
++                return true;
++              return canHoistInvariantLoad(loadOp, loopLike);
++            }
++            return isSpeculatable(op) && isMemoryEffectFree(op);
+           },
+           // moveOutOfRegion
+           [&](Operation *op, Region *) {
+diff --git a/test/Triton/loop-invariant-code-motion.mlir b/test/Triton/loop-invariant-code-motion.mlir
+index 288f34bc6..16fa22681 100644
+--- a/test/Triton/loop-invariant-code-motion.mlir
++++ b/test/Triton/loop-invariant-code-motion.mlir
+@@ -308,3 +308,104 @@ tt.func @no_hoist_dynamic_step(%arg0: tensor<1024x!tt.ptr<f32>>, %arg3: i32, %ar
+   tt.store %arg5, %1 : tensor<1024x!tt.ptr<f32>>
+   tt.return
+ }
++
++// -----
++
++// An invariant load may leave a store-containing loop when the store targets
++// a different tt.noalias kernel argument: distinct noalias arguments cannot
++// overlap, so the load is invariant in value as well as in address.
++tt.func @hoist_load_with_store_to_other_arg(%in: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %out: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %lb: i32, %ub: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: hoist_load_with_store_to_other_arg
++  // CHECK: %[[TRIP_COUNT_CMP:.*]] = arith.cmpi slt, %[[LB:.*]], %[[UB:.*]]
++  // CHECK: %[[SPLAT:.*]] = tt.splat %[[TRIP_COUNT_CMP]]
++  // CHECK: %[[LOAD:.*]] = tt.load %[[_:.*]], %[[SPLAT]]
++  // CHECK: scf.for
++  // CHECK-NOT: tt.load
++  // CHECK: tt.store
++  %1 = scf.for %arg7 = %lb to %ub step %c1_i32 iter_args(%arg6 = %cst) -> (tensor<1024xf32>) : i32 {
++    %2 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %2, %2 : tensor<1024xf32>
++    %4 = arith.addf %arg6, %3 : tensor<1024xf32>
++    tt.store %out, %4 : tensor<1024x!tt.ptr<f32>>
++    scf.yield %4 : tensor<1024xf32>
++  }
++  tt.store %out, %1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// Same shape with scalar-pointer arguments reached through splat + addptr
++// (the realistic kernel form): root tracing must see through both.
++tt.func @hoist_addptr_derived_load_with_store(%in: !tt.ptr<f32> {tt.noalias}, %out: !tt.ptr<f32> {tt.noalias}, %lb: i32, %ub: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  %range = tt.make_range {end = 1024 : i32, start = 0 : i32} : tensor<1024xi32>
++  %in_ptrs = tt.splat %in : !tt.ptr<f32> -> tensor<1024x!tt.ptr<f32>>
++  %in_adv = tt.addptr %in_ptrs, %range : tensor<1024x!tt.ptr<f32>>, tensor<1024xi32>
++  %out_ptrs = tt.splat %out : !tt.ptr<f32> -> tensor<1024x!tt.ptr<f32>>
++  %out_adv = tt.addptr %out_ptrs, %range : tensor<1024x!tt.ptr<f32>>, tensor<1024xi32>
++  // CHECK-LABEL: hoist_addptr_derived_load_with_store
++  // CHECK: %[[TRIP_COUNT_CMP:.*]] = arith.cmpi slt
++  // CHECK: %[[SPLAT:.*]] = tt.splat %[[TRIP_COUNT_CMP]]
++  // CHECK: %[[LOAD:.*]] = tt.load %[[_:.*]], %[[SPLAT]]
++  // CHECK: scf.for
++  // CHECK-NOT: tt.load
++  // CHECK: tt.store
++  %1 = scf.for %arg7 = %lb to %ub step %c1_i32 iter_args(%arg6 = %cst) -> (tensor<1024xf32>) : i32 {
++    %2 = tt.load %in_adv : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %2, %2 : tensor<1024xf32>
++    %4 = arith.addf %arg6, %3 : tensor<1024xf32>
++    tt.store %out_adv, %4 : tensor<1024x!tt.ptr<f32>>
++    scf.yield %4 : tensor<1024xf32>
++  }
++  tt.store %out_adv, %1 : tensor<1024x!tt.ptr<f32>>
++  tt.return
++}
++
++// -----
++
++// Storing through the load's own source argument blocks the hoist even
++// though both carry tt.noalias: noalias only separates DISTINCT arguments.
++tt.func @no_hoist_store_to_same_arg(%in: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %lb: i32, %ub: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  // CHECK-LABEL: no_hoist_store_to_same_arg
++  // CHECK-NOT: tt.load
++  // CHECK: scf.for
++  // CHECK: tt.load
++  // CHECK: tt.store
++  %1 = scf.for %arg7 = %lb to %ub step %c1_i32 iter_args(%arg6 = %cst) -> (tensor<1024xf32>) : i32 {
++    %2 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %2, %2 : tensor<1024xf32>
++    %4 = arith.addf %arg6, %3 : tensor<1024xf32>
++    tt.store %in, %4 : tensor<1024x!tt.ptr<f32>>
++    scf.yield %4 : tensor<1024xf32>
++  }
++  tt.return
++}
++
++// -----
++
++// A store through a pointer that cannot be traced back to an argument
++// (select of two args) blocks the hoist conservatively.
++tt.func @no_hoist_store_untraceable_ptr(%in: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %out: tensor<1024x!tt.ptr<f32>> {tt.noalias}, %sel: i1, %lb: i32, %ub: i32) {
++  %cst = arith.constant dense<0.000000e+00> : tensor<1024xf32>
++  %c1_i32 = arith.constant 1 : i32
++  %dst = arith.select %sel, %in, %out : tensor<1024x!tt.ptr<f32>>
++  // CHECK-LABEL: no_hoist_store_untraceable_ptr
++  // CHECK-NOT: tt.load
++  // CHECK: scf.for
++  // CHECK: tt.load
++  // CHECK: tt.store
++  %1 = scf.for %arg7 = %lb to %ub step %c1_i32 iter_args(%arg6 = %cst) -> (tensor<1024xf32>) : i32 {
++    %2 = tt.load %in : tensor<1024x!tt.ptr<f32>>
++    %3 = arith.addf %2, %2 : tensor<1024xf32>
++    %4 = arith.addf %arg6, %3 : tensor<1024xf32>
++    tt.store %dst, %4 : tensor<1024x!tt.ptr<f32>>
++    scf.yield %4 : tensor<1024xf32>
++  }
++  tt.return
++}
+diff --git a/third_party/ascend/backend/compiler.py b/third_party/ascend/backend/compiler.py
+index 668891424..7345e8190 100644
+--- a/third_party/ascend/backend/compiler.py
++++ b/third_party/ascend/backend/compiler.py
+@@ -173,6 +173,10 @@ def make_ttir(mod, metadata, opt):
+     passes.common.add_canonicalizer(pm)
+     passes.ttir.add_reorder_broadcast(pm)
+     passes.common.add_cse(pm)
++    # Attach the noalias kernel-argument contract before licm: triton-licm
++    # consults tt.noalias to hoist invariant loads out of store-containing
++    # loops when the store provably targets a different kernel argument.
++    ascend.passes.ttir.add_mark_noalias(pm)
+     passes.common.add_licm(pm)
+     passes.ttir.add_triton_licm(pm)
+     # Clean up guard chains (cmpi+splat) duplicated by the two identical
+diff --git a/third_party/ascend/include/TritonToLinalg/Passes.h b/third_party/ascend/include/TritonToLinalg/Passes.h
+index 6fcc73a0a..bcaafd28f 100644
+--- a/third_party/ascend/include/TritonToLinalg/Passes.h
++++ b/third_party/ascend/include/TritonToLinalg/Passes.h
+@@ -24,6 +24,7 @@
+ #define TRITON_ADAPTER_TRITON_TO_LINALG_CONVERSION_PASSES_H
+ 
+ #include "DeduplicateDebugNopsPass.h"
++#include "MarkNoaliasPass.h"
+ #include "MarkTensorKindPass.h"
+ #include "TritonToLinalgPass.h"
+ 
+diff --git a/third_party/ascend/triton_ascend.cc b/third_party/ascend/triton_ascend.cc
+index 9f4f28eb0..49901da30 100644
+--- a/third_party/ascend/triton_ascend.cc
++++ b/third_party/ascend/triton_ascend.cc
+@@ -77,6 +77,10 @@ void init_triton_ascend_passes_ttir(py::module &&m) {
+     pm.addPass(mlir::triton::createTritonControlFlowOptPass());
+   });
+ 
++  m.def("add_mark_noalias", [](mlir::PassManager &pm) {
++    pm.addPass(mlir::triton::createMarkNoaliasPass());
++  });
++
+   m.def("add_triton_to_annotation", [](mlir::PassManager &pm) {
+     pm.addPass(mlir::triton::createTritonToAnnotationPass());
+   });

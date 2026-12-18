@@ -730,3 +730,97 @@ class GroupWindowTest(unittest.TestCase):
                 [str(tools / "hivmc"), "in", "-o", "out.o"],
                 stock_sha, work / "fin-w")
             self.assertIn(verdict["verdict"], ("identity", "divergent"))
+
+
+# A bishengir-opt whose failure mode depends on the nesting: the func.func
+# form assembles and fails ON THE IR; the module form cannot assemble at all.
+RUN_OPT_IR_ERROR = "error: function result type ('memref<4x8x8xf32>') rejected"
+RUN_OPT_NEST_ERROR = ("error: Can't add pass 'FakePass' restricted to "
+                      "'func.func' on a PassManager intended to run on "
+                      "'builtin.module', did you intend to nest?")
+OPT_SCRIPT_NESTING = '''#!/usr/bin/env python3
+import pathlib, sys
+args = sys.argv[1:]
+inp = pathlib.Path(args[0])
+out = pathlib.Path(args[args.index('-o') + 1])
+pipe = next(a for a in args if a.startswith('-pass-pipeline='))
+if 'func.func(' not in pipe:
+    sys.stderr.write(''' + repr(RUN_OPT_NEST_ERROR) + ''')
+    raise SystemExit(1)
+if 'poison.op' in inp.read_text():
+    sys.stderr.write(''' + repr(RUN_OPT_IR_ERROR) + ''')
+    raise SystemExit(1)
+out.write_text(inp.read_text())
+'''
+
+
+class RunOptErrorReportingTest(unittest.TestCase):
+    """run_opt must surface the informative IR error, never the futile
+    alternate nesting's construction noise."""
+
+    def _opt(self, root: Path, script: str) -> Path:
+        opt = make_toolchain(root) / "bishengir-opt"
+        opt.write_text(script)
+        opt.chmod(0o755)
+        return opt
+
+    def _run(self, opt: Path, level: int, text: str = "no poison here"):
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "in.mlir"
+            inp.write_text(text)
+            return optchain.run_opt(
+                opt, inp, "fake-pass", "", level, Path(tmp) / "out.mlir", None)
+
+    def test_ir_error_reported_not_nesting_noise(self):
+        # level=2: the func.func form runs and rejects the IR; the module
+        # alternate cannot assemble.  The IR error must win.
+        opt = self._opt(Path(self.enterContext(tempfile.TemporaryDirectory()))
+                        .resolve(), OPT_SCRIPT_NESTING)
+        ok, error = self._run(opt, 2, "poison.op here")
+        self.assertFalse(ok)
+        self.assertEqual(error, RUN_OPT_IR_ERROR)
+
+    def test_module_ir_error_reported_when_func_form_cannot_assemble(self):
+        # Mirror case: level=1 (module form) fails on the IR; the func.func
+        # alternate cannot assemble for a module-restricted pass.
+        script = OPT_SCRIPT_NESTING.replace(
+            "if 'func.func(' not in pipe:", "if 'func.func(' in pipe:")
+        opt = self._opt(Path(self.enterContext(tempfile.TemporaryDirectory()))
+                        .resolve(), script)
+        ok, error = self._run(opt, 1, "poison.op here")
+        self.assertFalse(ok)
+        self.assertEqual(error, RUN_OPT_IR_ERROR)
+
+    def test_alternate_nesting_still_used_on_success(self):
+        # Wrong recorded level: the primary cannot assemble, the alternate
+        # succeeds — run_opt must still find the working form.
+        opt = self._opt(Path(self.enterContext(tempfile.TemporaryDirectory()))
+                        .resolve(), OPT_SCRIPT_NESTING)
+        ok, _ = self._run(opt, 1)
+        self.assertTrue(ok)
+
+    def test_both_nestings_fail_construction_reports_both(self):
+        # A pass that cannot be added at EITHER nesting (the standalone-
+        # unreplayable signature) names both attempts honestly.
+        script = '''#!/usr/bin/env python3
+import sys
+sys.stderr.write(''' + repr(RUN_OPT_NEST_ERROR) + ''')
+raise SystemExit(1)
+'''
+        opt = self._opt(Path(self.enterContext(tempfile.TemporaryDirectory()))
+                        .resolve(), script)
+        ok, error = self._run(opt, 2)
+        self.assertFalse(ok)
+        self.assertIn(RUN_OPT_NEST_ERROR, error)
+        self.assertEqual(error.count("could not be assembled"), 2)
+
+    def test_silent_crash_reported_as_crash(self):
+        script = '''#!/usr/bin/env python3
+import sys
+raise SystemExit(1)
+'''
+        opt = self._opt(Path(self.enterContext(tempfile.TemporaryDirectory()))
+                        .resolve(), script)
+        ok, error = self._run(opt, 2)
+        self.assertFalse(ok)
+        self.assertIn("no diagnostic output (likely a crash)", error)

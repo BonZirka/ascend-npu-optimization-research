@@ -327,22 +327,54 @@ def _run_pipeline(opt_bin: Path, state_path: Path, pipeline: str, out_path: Path
     return False, ((proc.stderr or "") + (proc.stdout or "")).strip()[-500:]
 
 
+_CONSTRUCTION_MARKERS = (
+    "can't add pass",
+    "did you intend to nest",
+    "failed to add",
+    "unknown pass name",
+)
+
+
+def _pipeline_construction_error(error: str) -> bool:
+    """True when the failure happened while ASSEMBLING the -pass-pipeline
+    (pass registration/nesting) rather than while processing the IR."""
+    lowered = error.lower()
+    return any(marker in lowered for marker in _CONSTRUCTION_MARKERS)
+
+
 def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
             out_path: Path, target: str | None = None) -> tuple[bool, str]:
     """Run one bishengir-opt invocation; retry at the other nesting level when
-    the pass is restricted to func.func (or module)."""
+    the pass is restricted to func.func (or module).
+
+    Error reporting: an IR-phase failure (the pass ran and rejected the input)
+    is always reported in preference to a pipeline-assembly failure ("Can't
+    add pass ... did you intend to nest?"), which carries no information about
+    the IR.  The recorded level's error wins over the alternate's.
+    """
     body = arg + (f"{{{opts}}}" if opts else "")
     primary = (f"builtin.module({body})" if level == 1
                else f"builtin.module(func.func({body}))")
     alternate = (f"builtin.module(func.func({body}))" if level == 1
                  else f"builtin.module({body})")
-    last_error = ""
+    failures: list[tuple[str, str]] = []
     for pipeline in (primary, alternate):
         ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
         if ok:
             return True, ""
-        last_error = error
-    return False, last_error
+        failures.append((pipeline, error))
+    ir_failures = [err for _, err in failures
+                   if err and not _pipeline_construction_error(err)]
+    if ir_failures:
+        return False, ir_failures[0]
+    if any(err for _, err in failures):
+        parts = [
+            f"pass pipeline could not be assembled [{pipe}]: {err or 'no diagnostic'}"
+            for pipe, err in failures
+        ]
+        return False, " | ".join(parts)
+    return False, ("bishengir-opt failed at both nestings with no diagnostic "
+                   "output (likely a crash)")
 
 
 def run_opt_window(opt_bin: Path, state_path: Path, metas: list[dict], level: int,

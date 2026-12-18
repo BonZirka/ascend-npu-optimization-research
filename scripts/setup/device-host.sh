@@ -27,8 +27,8 @@
 set -euo pipefail
 
 SETUP_DIR="$(cd "$(dirname "$0")" && pwd)"
-VAULT="$(setup_root_of "$0")"
 source "$SETUP_DIR/common.sh"
+VAULT="$(setup_root_of "$0")"
 load_pins "$SETUP_DIR/pins.env"
 
 CANN_ROOT="${AOF_CANN_ROOT:-}"

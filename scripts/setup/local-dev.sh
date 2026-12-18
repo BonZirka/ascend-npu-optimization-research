@@ -18,8 +18,8 @@
 set -euo pipefail
 
 SETUP_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(setup_root_of "$0")"
 source "$SETUP_DIR/common.sh"
+ROOT="$(setup_root_of "$0")"
 load_pins "$SETUP_DIR/pins.env"
 
 WORK_ROOT="$ROOT/.aof-local"

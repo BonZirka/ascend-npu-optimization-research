@@ -798,6 +798,22 @@ def _expand_invocations(invocations: list[dict],
                 invocation = dict(invocation)
                 prior = invocation.get("opts") or ""
                 invocation["opts"] = (prior + " mm-map-mode=macro_instr").strip()
+        if invocation["arg"] == "hivm-mark-multi-buffer":
+            hint_parts = []
+            auto = _command_flag(command, "--enable-auto-multi-buffer")
+            if auto is not None:
+                hint_parts.append("enable-auto=" + auto.lower())
+            limit = _command_flag(command, "--limit-auto-multi-buffer-of-local-buffer")
+            if limit is not None:
+                hint_parts.append(
+                    f"limit-auto-multi-buffer-of-local-buffer={limit}")
+            mix = _command_flag(command, "--limit-auto-multi-buffer-buffer")
+            if mix is not None:
+                hint_parts.append(f"limit-mix-auto-multi-buffer-buffer={mix}")
+            if hint_parts:
+                invocation = dict(invocation)
+                prior = invocation.get("opts") or ""
+                invocation["opts"] = (prior + " " + " ".join(hint_parts)).strip()
         expanded.append(invocation)
     return expanded
 

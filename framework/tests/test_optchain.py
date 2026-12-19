@@ -268,6 +268,17 @@ class OptchainTest(unittest.TestCase):
         self.assertEqual([i["arg"] for i in expanded], ["convert-hfusion-to-hivm"])
         self.assertNotIn("opts", expanded[0])
 
+    def test_expansion_hints_mark_multi_buffer_from_command(self):
+        invs = [{"arg": "hivm-mark-multi-buffer", "level": 2, "dumps": []}]
+        command = ["bishengir-compile", "in.mlir", "--enable-auto-multi-buffer=True",
+                   "--limit-auto-multi-buffer-of-local-buffer=no-limit"]
+        expanded = optchain._expand_invocations(invs, command)
+        self.assertEqual(expanded[0]["opts"],
+                         "enable-auto=true limit-auto-multi-buffer-of-local-buffer=no-limit")
+        # no relevant flags in the command -> no hint, opts untouched
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertNotIn("opts", expanded[0])
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             work = self._prepare(root)

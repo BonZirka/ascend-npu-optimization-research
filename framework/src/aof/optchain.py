@@ -288,8 +288,18 @@ def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, s
         else:
             sym = func_symbol(strip_ir(dump["text"]))
             ours_part = (extract_func(our_text, sym) or "") if sym else our_text
-        a = canon_lines(_normalize_target(ours_part), extra_aliases)
-        b = canon_lines(_normalize_target(dump["text"]), alias_defs(dump["text"]))
+        # Both sides share the alias universe: the extracted function
+        # fragments reference module-level aliases their text never defines,
+        # so the input state's definitions must fill the gaps on BOTH sides —
+        # otherwise our side inlines them and the dump side keeps raw
+        # "#name" tokens, and every alias reference counts as a diff line.
+        state_aliases = dict(extra_aliases or {})
+        our_aliases = dict(state_aliases)
+        our_aliases.update(alias_defs(our_text))
+        dump_aliases = dict(state_aliases)
+        dump_aliases.update(alias_defs(dump["text"]))
+        a = canon_lines(_normalize_target(ours_part), our_aliases)
+        b = canon_lines(_normalize_target(dump["text"]), dump_aliases)
         if a == b:
             continue
         import difflib
@@ -492,14 +502,15 @@ class Replayer:
 
 
 def candidates_for(arg: str, options_table: dict[str, list[str]] | None = None,
-                   occurrence: int = 0) -> list[str]:
+                   occurrence: int = 0, hint: str | None = None) -> list[str]:
     """Option candidates for the occurrence-th invocation of the pass: the
-    reproducer string's variant for this occurrence first, then bare, then the
-    semantic repairs."""
+    expansion hint (the driver's actual form) first, then the reproducer
+    string's variant for this occurrence, then bare, then the semantic
+    repairs."""
     variants = (options_table or {}).get(arg, [])
     primary = variants[min(occurrence, len(variants) - 1)] if variants else ""
     candidates = []
-    for opts in (primary, "", *REPAIR_CANDIDATES.get(arg, ())):
+    for opts in (hint or "", primary, "", *REPAIR_CANDIDATES.get(arg, ())):
         if opts not in candidates:
             candidates.append(opts)
     return candidates
@@ -675,7 +686,9 @@ def _replay_standalone(opt_bin, state_path, invocation, options_table, occurrenc
     best=(score, opts, our_text) or None."""
     best = None
     error = None
-    for opts in candidates_for(invocation["arg"], options_table, occurrence):
+    hint = invocation.get("opts") or None
+    for opts in candidates_for(invocation["arg"], options_table, occurrence,
+                               hint):
         ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
                             invocation["level"], out_path, target)
         if not ok:
@@ -739,6 +752,56 @@ def _replay_group_search(opt_bin, steps, steps_dir, n, invocation, options_table
     return None, None, error
 
 
+def _command_flag(command: list[str], name: str) -> str | None:
+    """Value of --name=VALUE in the captured compiler command, else None."""
+    prefix = name + "="
+    for arg in command:
+        if arg.startswith(prefix):
+            return arg[len(prefix):]
+    return None
+
+
+def _expand_invocations(invocations: list[dict],
+                        command: list[str]) -> list[dict]:
+    """Expand with the driver's invisible passes (no dumps of their own).
+
+    Beyond the static INSERT_BEFORE rules, the HFusionToHIVM stage re-appends
+    the device spec with the command's core counts and runs the conversion in
+    macro-instr mode when the driver compiled triton kernels — a bare
+    standalone replay of the conversion keeps the raw hacc.target and lowers
+    matmul to hir.matmul instead of hir.mmadL1.
+    """
+    expanded = []
+    device_spec_opts = None
+    target = _command_flag(command, "--target")
+    if target:
+        parts = [f"target={target}"]
+        aic = _command_flag(command, "--custom-aic-number")
+        aiv = _command_flag(command, "--custom-aiv-number")
+        if aic:
+            parts.append(f"custom-aic-number={aic}")
+        if aiv:
+            parts.append(f"custom-aiv-number={aiv}")
+        device_spec_opts = " ".join(parts)
+    macro_mode = (_command_flag(command, "--enable-triton-kernel-compile")
+                  in ("true", "True", "1"))
+    for invocation in invocations:
+        rule = INSERT_BEFORE.get(invocation["arg"])
+        if rule:
+            expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
+                             "dumps": [], "inserted": True})
+        if device_spec_opts and invocation["arg"] == "convert-hfusion-to-hivm":
+            expanded.append({"arg": "hacc-append-device-spec",
+                             "opts": device_spec_opts, "level": 1,
+                             "dumps": [], "inserted": True})
+            if macro_mode:
+                invocation = dict(invocation)
+                prior = invocation.get("opts") or ""
+                invocation["opts"] = (prior + " mm-map-mode=macro_instr").strip()
+        expanded.append(invocation)
+    return expanded
+
+
 def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
                   opt_bin: Path, target: str | None = None) -> dict:
     """Build the checkpoint chain: replay every invocation, keep the genuine
@@ -751,14 +814,7 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
     if not invocations:
         raise RuntimeError("no pass invocations found in the capture output")
     # expand with the driver's invisible passes (no dumps of their own)
-    expanded = []
-    for invocation in invocations:
-        rule = INSERT_BEFORE.get(invocation["arg"])
-        if rule:
-            expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
-                             "dumps": [], "inserted": True})
-        expanded.append(invocation)
-    invocations = expanded
+    invocations = _expand_invocations(invocations, command)
 
     steps_dir = artifacts / "steps"
     steps_dir.mkdir(parents=True, exist_ok=True)

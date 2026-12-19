@@ -242,6 +242,32 @@ class OptchainTest(unittest.TestCase):
         self.assertEqual([i["arg"] for i in invocations], ["pass-a", "pass-b", "pass-c"])
         self.assertEqual([i["level"] for i in invocations], [1, 2, 1])
 
+    def test_expansion_inserts_device_spec_stage(self):
+        invs = [{"arg": "convert-hfusion-to-hivm", "level": 1, "dumps": []},
+                {"arg": "cse", "level": 1, "dumps": []}]
+        command = ["bishengir-compile", "in.mlir", "--target=Ascend950",
+                   "--custom-aic-number=28", "--custom-aiv-number=56",
+                   "--enable-triton-kernel-compile=true"]
+        expanded = optchain._expand_invocations(invs, command)
+        self.assertEqual([i["arg"] for i in expanded],
+                         ["hacc-append-device-spec", "convert-hfusion-to-hivm", "cse"])
+        spec = expanded[0]
+        self.assertTrue(spec["inserted"])
+        self.assertEqual(spec["opts"],
+                         "target=Ascend950 custom-aic-number=28 custom-aiv-number=56")
+        # the conversion carries the driver's macro-instr map mode as a hint
+        self.assertEqual(expanded[1]["opts"], "mm-map-mode=macro_instr")
+        # and the hint participates in candidate probing, first
+        cands = optchain.candidates_for("convert-hfusion-to-hivm",
+                                        hint=expanded[1]["opts"])
+        self.assertEqual(cands[0], "mm-map-mode=macro_instr")
+
+    def test_expansion_noop_without_target_flag(self):
+        invs = [{"arg": "convert-hfusion-to-hivm", "level": 1, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertEqual([i["arg"] for i in expanded], ["convert-hfusion-to-hivm"])
+        self.assertNotIn("opts", expanded[0])
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             work = self._prepare(root)

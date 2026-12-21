@@ -274,10 +274,15 @@ class OptchainTest(unittest.TestCase):
                    "--limit-auto-multi-buffer-of-local-buffer=no-limit"]
         expanded = optchain._expand_invocations(invs, command)
         self.assertEqual(expanded[0]["opts"],
-                         "enable-auto=true limit-auto-multi-buffer-of-local-buffer=no-limit")
-        # no relevant flags in the command -> no hint, opts untouched
+                         "enable-auto=true limit-auto-multi-buffer-of-local-buffer=no-limit "
+                         "limit-mix-auto-multi-buffer-buffer=no-limit set-workspace-multibuffer=2 "
+                         "enable-preload=true")
+        self.assertIn("enable-auto=true", expanded[0]["opts"])
+        # no relevant flags in the command -> regbase defaults still hinted
         expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
-        self.assertNotIn("opts", expanded[0])
+        self.assertIn("set-workspace-multibuffer=2", expanded[0]["opts"])
+        self.assertIn("enable-preload=true", expanded[0]["opts"])
+        self.assertNotIn("enable-auto=", expanded[0]["opts"])
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

@@ -785,7 +785,7 @@ def _expand_invocations(invocations: list[dict],
         device_spec_opts = " ".join(parts)
     macro_mode = (_command_flag(command, "--enable-triton-kernel-compile")
                   in ("true", "True", "1"))
-    for invocation in invocations:
+    for idx, invocation in enumerate(invocations):
         rule = INSERT_BEFORE.get(invocation["arg"])
         if rule:
             expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
@@ -798,6 +798,19 @@ def _expand_invocations(invocations: list[dict],
                 invocation = dict(invocation)
                 prior = invocation.get("opts") or ""
                 invocation["opts"] = (prior + " mm-map-mode=macro_instr").strip()
+        if (invocation["arg"] == "hivm-cross-core-gss"
+                and idx + 1 < len(invocations)
+                and invocations[idx + 1]["arg"] == "hivm-insert-anchors-and-backup"):
+            # The delayed cross-core flow's STEP 1 runs the solver with the
+            # CV patterns off (HIVMRegbasePipelines:
+            # crossCoreGSSOptions.enableCVPatterns = false); a bare replay
+            # leaves the default on and generates multi-buffer counter math
+            # the driver's dump never contains.
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            hint = "enable-cv-patterns=false"
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
         if invocation["arg"] == "hivm-mark-multi-buffer":
             hint_parts = []
             auto = _command_flag(command, "--enable-auto-multi-buffer")
@@ -807,13 +820,25 @@ def _expand_invocations(invocations: list[dict],
             if limit is not None:
                 hint_parts.append(
                     f"limit-auto-multi-buffer-of-local-buffer={limit}")
+            # The regbase driver constructs the pass with pipeline-option
+            # values whose defaults differ from the pass's own defaults:
+            # limit-mix-auto-multi-buffer-buffer=no-limit,
+            # set-workspace-multibuffer=2 (A5 double-buffer), and
+            # enable-preload=true (the A5 preload mode) — the pass defaults
+            # are only-cube / 4 / false, which skips the preload buffer marks
+            # and derails the sync-solver stages that read them.
             mix = _command_flag(command, "--limit-auto-multi-buffer-buffer")
-            if mix is not None:
-                hint_parts.append(f"limit-mix-auto-multi-buffer-buffer={mix}")
-            if hint_parts:
-                invocation = dict(invocation)
-                prior = invocation.get("opts") or ""
-                invocation["opts"] = (prior + " " + " ".join(hint_parts)).strip()
+            hint_parts.append(f"limit-mix-auto-multi-buffer-buffer={mix or 'no-limit'}")
+            ws = _command_flag(command, "--set-workspace-multibuffer")
+            hint_parts.append(f"set-workspace-multibuffer={ws or '2'}")
+            preload = _command_flag(command, "--enable-preload") or "true"
+            hint_parts.append(f"enable-preload={preload.lower()}")
+            mode = _command_flag(command, "--multibuffer-mode")
+            if mode:
+                hint_parts.append(f"multibuffer-mode={mode}")
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            invocation["opts"] = (prior + " " + " ".join(hint_parts)).strip()
         expanded.append(invocation)
     return expanded
 

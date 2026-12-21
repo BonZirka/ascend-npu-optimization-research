@@ -288,12 +288,14 @@ def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, s
         else:
             sym = func_symbol(strip_ir(dump["text"]))
             ours_part = (extract_func(our_text, sym) or "") if sym else our_text
-        # Both sides share the alias universe: the extracted function
-        # fragments reference module-level aliases their text never defines,
-        # so the input state's definitions must fill the gaps on BOTH sides —
-        # otherwise our side inlines them and the dump side keeps raw
-        # "#name" tokens, and every alias reference counts as a diff line.
-        state_aliases = dict(extra_aliases or {})
+        # Both sides share the alias universe — but only for FRAGMENT dumps:
+        # an extracted function references module-level aliases its text
+        # never defines, so the input state's definitions must fill the gaps.
+        # A module-scope dump carries its own leading alias block; feeding it
+        # the state's stale definitions re-expands references with outdated
+        # values and manufactures diffs.
+        is_fragment = dump_scope(strip_ir(dump["text"])) == 2
+        state_aliases = dict(extra_aliases or {}) if is_fragment else {}
         our_aliases = dict(state_aliases)
         our_aliases.update(alias_defs(our_text))
         dump_aliases = dict(state_aliases)
@@ -785,11 +787,25 @@ def _expand_invocations(invocations: list[dict],
         device_spec_opts = " ".join(parts)
     macro_mode = (_command_flag(command, "--enable-triton-kernel-compile")
                   in ("true", "True", "1"))
+    mark_core_type_occurrence = 0
     for idx, invocation in enumerate(invocations):
         rule = INSERT_BEFORE.get(invocation["arg"])
         if rule:
             expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
                              "dumps": [], "inserted": True})
+        if invocation["arg"] == "hivm-mark-real-core-type":
+            # The regbase pipeline always calls this pass in marking/cleanup
+            # PAIRS (markCoreTypeOpts then markCoreTypeOpts(remove=true) —
+            # four pairs in HIVMRegbasePipelines).  Odd occurrences are the
+            # cleanups: replaying them bare runs the marking form instead and
+            # leaves every stamp the driver's dump has stripped.
+            if mark_core_type_occurrence % 2 == 1:
+                invocation = dict(invocation)
+                prior = invocation.get("opts") or ""
+                hint = "remove-core-type-attrs=true"
+                if hint not in prior:
+                    invocation["opts"] = (prior + " " + hint).strip()
+            mark_core_type_occurrence += 1
         if device_spec_opts and invocation["arg"] == "convert-hfusion-to-hivm":
             expanded.append({"arg": "hacc-append-device-spec",
                              "opts": device_spec_opts, "level": 1,

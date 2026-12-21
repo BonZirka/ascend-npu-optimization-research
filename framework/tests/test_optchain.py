@@ -866,3 +866,88 @@ raise SystemExit(1)
         ok, error = self._run(opt, 2)
         self.assertFalse(ok)
         self.assertIn("no diagnostic output (likely a crash)", error)
+
+
+class FilterPassesStubTest(unittest.TestCase):
+    """Replay must model the driver's annotation.filter_passes skip: backup
+    functions are frozen with bare memrefs and only the listed passes may
+    rewrite them — bishengir-opt has no filtering handler and crashes on
+    them otherwise."""
+
+    BACKUP = (
+        'func.func @kernel_backup(%arg0: memref<?xi8>) attributes {\n'
+        '    hivm.backup_function,\n'
+        '    annotation.filter_passes = #annotation.filter_passes<'
+        '"hivm-insert-anchors-and-backup,hivm-delayed-cross-core-gss">} {\n'
+        '  hivm.hir.load ins(%arg0 : memref<?xi8>) : () -> ()\n'
+        '  return\n'
+        '}\n'
+    )
+    NORMAL = (
+        'func.func @kernel_main(%arg0: memref<?xf32>) {\n'
+        '  return\n'
+        '}\n'
+    )
+
+    def test_backup_stubbed_for_unlisted_pass(self):
+        text = self.NORMAL + self.BACKUP
+        stubbed, blocks = optchain.stubbed_view(text, ["hivm-mark-stride-align"])
+        self.assertIn("func.func @kernel_main", stubbed)
+        self.assertIn("func.func @kernel_backup", stubbed)
+        self.assertNotIn("hir.load", stubbed)
+        self.assertEqual(len(blocks), 1)
+        body = list(blocks.values())[0]
+        self.assertIn("hir.load", body)
+
+    def test_backup_untouched_for_listed_pass(self):
+        text = self.BACKUP
+        stubbed, blocks = optchain.stubbed_view(
+            text, ["hivm-delayed-cross-core-gss"])
+        self.assertIn("hir.load", stubbed)
+        self.assertEqual(blocks, {})
+
+    def test_void_detection_without_explicit_arrow(self):
+        # The backup's signature has no `-> ()` (MLIR omits void returns).
+        stubbed, blocks = optchain.stubbed_view(self.BACKUP, ["some-pass"])
+        self.assertEqual(len(blocks), 1)
+
+    def test_nonvoid_filtered_function_left_alone(self):
+        text = self.BACKUP.replace("memref<?xi8>) attributes",
+                                   "memref<?xi8>) -> i32 attributes")
+        stubbed, blocks = optchain.stubbed_view(text, ["some-pass"])
+        self.assertIn("hir.load", stubbed)
+        self.assertEqual(blocks, {})
+
+    def test_restore_puts_original_body_back(self):
+        text = self.NORMAL + self.BACKUP
+        stubbed, blocks = optchain.stubbed_view(text, ["hivm-mark-stride-align"])
+        self.assertNotIn("hir.load", stubbed)
+        out = optchain.restore_functions(stubbed, blocks)
+        self.assertIn("hir.load", out)
+        self.assertEqual(out.strip(), text.strip())
+
+    def test_run_opt_stubs_and_restores(self):
+        """run_opt replays over the stub and restores original bodies in the
+        output, so the chained lineage keeps the frozen backup intact."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = make_toolchain(root) / "bishengir-opt"
+            # fake pass: echo the input through (records what it saw)
+            script = ('#!/bin/sh\n'
+                      'while [ $# -gt 0 ]; do\n'
+                      '  if [ "$1" = "-o" ]; then cp "$IN" "$2"; fi\n'
+                      '  case "$1" in *in.mlir) IN="$1";; esac\n'
+                      '  shift\ndone\n'
+                      'exit 0\n')
+            opt.write_text(script)
+            opt.chmod(0o755)
+            inp = root / "in.mlir"
+            inp.write_text(self.NORMAL + self.BACKUP)
+            out = root / "out.mlir"
+            ok, error = optchain.run_opt(
+                opt, inp, "hivm-mark-stride-align", "", 1, out, None)
+            self.assertTrue(ok, error)
+            self.assertIn("hir.load", out.read_text())
+            # the tool never saw the backup's body
+            seen = (root / "out.mlir.stubbed-in.mlir").read_text()
+            self.assertNotIn("hir.load", seen)

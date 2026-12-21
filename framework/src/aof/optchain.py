@@ -183,6 +183,72 @@ def extract_func(text: str, sym: str) -> str | None:
     return "\n".join(lines[starts[0]:end + 1])
 
 
+FILTER_PASSES_RE = re.compile(
+    r'annotation\.filter_passes = #annotation\.filter_passes<"([^"]*)">')
+FUNC_SIGNATURE_RE = re.compile(r"\bfunc\.func\b[^\n]*\{")
+
+
+def stubbed_view(text: str, pass_args: list[str]) -> tuple[str, dict[str, str]]:
+    """Replace the bodies of functions the driver would skip for pass_args
+    with empty `return` bodies, keeping signatures and attrs.
+
+    Backup functions created by hivm-insert-anchors-and-backup carry
+    `annotation.filter_passes` naming the only passes allowed to rewrite
+    them; the driver's BiShengIRPassManager skips every other pass for them
+    via its filtering action handler, so the frozen IR — bare memref types
+    without address spaces — is never touched.  bishengir-opt has no such
+    handler and passes crash on the backup (noNeedAlign dyn_casts a null
+    address space).  The stub keeps the signature and attrs and empties the
+    body; the caller restores the original bodies in the output via
+    restore_functions, because the driver leaves these functions untouched.
+    Void functions only — a non-void filtered function is left as-is.
+    """
+    if not pass_args:
+        return text, {}
+    lines = text.splitlines()
+    out = []
+    restored: dict[str, str] = {}
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        if re.search(r"\b(?:func|llvm)\.func\b", line) and "@" in line:
+            end = func_block(lines, i)
+            block_lines = lines[i:end + 1]
+            block = "\n".join(block_lines)
+            match = FILTER_PASSES_RE.search(block)
+            sig = block_lines[0]
+            # MLIR omits the return type for void functions entirely; only
+            # stub void functions (a `return` body must type-check).
+            void = ("-> ()" in sig) or ("->" not in sig)
+            if (match and void
+                    and not set(pass_args) <= set(match.group(1).split(","))):
+                sym = func_symbol(block)
+                if sym:
+                    restored[sym] = block
+                    out.append(sig)
+                    out.append("  return")
+                    out.append("}")
+                    i = end + 1
+                    continue
+            out.extend(block_lines)
+            i = end + 1
+            continue
+        out.append(line)
+        i += 1
+    stubbed = "\n".join(out)
+    if text.endswith("\n") and not stubbed.endswith("\n"):
+        stubbed += "\n"
+    return stubbed, restored
+
+
+def restore_functions(text: str, blocks: dict[str, str]) -> str:
+    """Splice original function bodies back into a replayed stubbed output."""
+    for sym, block in blocks.items():
+        text = apply_fragment(text, block)
+    return text
+
+
 def apply_fragment(state: str, frag_text: str) -> str:
     """Replace (or append) the fragment's function inside the module state."""
     frag = strip_ir(frag_text)
@@ -386,10 +452,18 @@ def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
                else f"builtin.module(func.func({body}))")
     alternate = (f"builtin.module(func.func({body}))" if level == 1
                  else f"builtin.module({body})")
+    original_text = state_path.read_text()
+    stubbed, blocks = stubbed_view(original_text, [arg])
+    if blocks:
+        stub_path = out_path.parent / (out_path.name + ".stubbed-in.mlir")
+        stub_path.write_text(stubbed)
+        state_path = stub_path
     failures: list[tuple[str, str]] = []
     for pipeline in (primary, alternate):
         ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
         if ok:
+            if blocks:
+                out_path.write_text(restore_functions(out_path.read_text(), blocks))
             return True, ""
         failures.append((pipeline, error))
     ir_failures = [err for _, err in failures
@@ -419,7 +493,17 @@ def run_opt_window(opt_bin: Path, state_path: Path, metas: list[dict], level: in
     inner = ",".join(bodies)
     pipeline = (f"builtin.module({inner})" if level == 1
                 else f"builtin.module(func.func({inner}))")
-    return _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
+    original_text = state_path.read_text()
+    stubbed, blocks = stubbed_view(
+        original_text, [m["arg"] for m in metas])
+    if blocks:
+        stub_path = out_path.parent / (out_path.name + ".stubbed-in.mlir")
+        stub_path.write_text(stubbed)
+        state_path = stub_path
+    ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
+    if ok and blocks:
+        out_path.write_text(restore_functions(out_path.read_text(), blocks))
+    return ok, error
 
 
 def run_opt_group(opt_bin: Path, state_path: Path, prev_arg: str, prev_opts: str,

@@ -279,6 +279,23 @@ def _normalize_target(text: str) -> str:
                   'hacc.target = #hacc.target<TARGET>', text)
 
 
+def normalize_target_attr(text: str, target: str | None) -> str:
+    """Rewrite the state's hacc.target back to the command's raw aggregate.
+
+    The replay binary resolves the aggregate target to a concrete device
+    before running the pipeline (its verifiers need the concrete name), so
+    every replayed state carries e.g. Ascend950PR_950z where the driver's
+    lineage keeps the raw Ascend950.  Chaining the resolved value changes
+    what target-sensitive passes do — the canonicalizer's folds branch on
+    it — so the chained lineage must carry the driver's own spelling.
+    """
+    if not target:
+        return text
+    import re
+    return re.sub(r'(hacc\.target = #hacc\.target<")[^"]*(">)',
+                  rf'\g<1>{target}\g<2>', text, count=1)
+
+
 def invocation_score(our_text: str, invocation: dict, extra_aliases: dict[str, str]) -> int:
     """Canonically renumbered diff size of our output vs the oracle dumps."""
     total = 0
@@ -499,7 +516,7 @@ class Replayer:
             if not self.edited and meta.get("oracle_state"):
                 state = meta["oracle_state"]
             else:
-                state = out.read_text()
+                state = normalize_target_attr(out.read_text(), self.target)
         return state, None
 
 
@@ -702,6 +719,13 @@ def _replay_standalone(opt_bin, state_path, invocation, options_table, occurrenc
             best = (score, opts, our_text)
         if score == 0:
             break
+        if score is None:
+            # An inserted pass has no dumps to score against: its FIRST
+            # working form (the expansion hint = the driver's actual options)
+            # is the one the pipeline ran — letting later candidates
+            # overwrite it replays the bare form and silently diverges the
+            # lineage (wrong target/core-count resolution downstream).
+            break
     return best, error
 
 
@@ -806,6 +830,16 @@ def _expand_invocations(invocations: list[dict],
                 if hint not in prior:
                     invocation["opts"] = (prior + " " + hint).strip()
             mark_core_type_occurrence += 1
+        if invocation["arg"] == "hacc-append-device-spec" and device_spec_opts:
+            # The driver's own spec passes run with the command's resolved
+            # target and core counts; a bare replay keeps the pipeline input's
+            # raw hacc.target (e.g. Ascend950PR_9579) where the driver wrote
+            # the resolved value — a canon-invisible drift that derails
+            # target-sensitive passes downstream.
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            if "target=" not in prior:
+                invocation["opts"] = (prior + " " + device_spec_opts).strip()
         if device_spec_opts and invocation["arg"] == "convert-hfusion-to-hivm":
             expanded.append({"arg": "hacc-append-device-spec",
                              "opts": device_spec_opts, "level": 1,
@@ -894,7 +928,7 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
                 input_bytes.decode(errors="replace"))
         if best is not None:
             score, opts, _ = best
-            state = best[2]
+            state = normalize_target_attr(best[2], target)
             steps.append(ChainStep(
                 index=n, arg=invocation["arg"], opts=opts,
                 level=invocation["level"], score=score,

@@ -188,23 +188,32 @@ FILTER_PASSES_RE = re.compile(
 FUNC_SIGNATURE_RE = re.compile(r"\bfunc\.func\b[^\n]*\{")
 
 
-def stubbed_view(text: str, pass_args: list[str]) -> tuple[str, dict[str, str]]:
-    """Replace the bodies of functions the driver would skip for pass_args
-    with empty `return` bodies, keeping signatures and attrs.
+def stubbed_view(text: str, pass_args: list[str],
+                 keep: set[str] | None = None) -> tuple[str, dict[str, str]]:
+    """Replace function bodies with empty `return` bodies, keeping
+    signatures and attrs, for functions a replayed pass must not touch.
 
-    Backup functions created by hivm-insert-anchors-and-backup carry
-    `annotation.filter_passes` naming the only passes allowed to rewrite
-    them; the driver's BiShengIRPassManager skips every other pass for them
-    via its filtering action handler, so the frozen IR — bare memref types
-    without address spaces — is never touched.  bishengir-opt has no such
-    handler and passes crash on the backup (noNeedAlign dyn_casts a null
-    address space).  The stub keeps the signature and attrs and empties the
-    body; the caller restores the original bodies in the output via
-    restore_functions, because the driver leaves these functions untouched.
-    Void functions only — a non-void filtered function is left as-is.
+    Two reasons to stub, either of which applies:
+    - filter_passes (driver skip): backup functions created by
+      hivm-insert-anchors-and-backup carry `annotation.filter_passes`
+      naming the only passes allowed to rewrite them; the driver's
+      BiShengIRPassManager skips every other pass for them via its
+      filtering action handler, so the frozen IR — bare memref types
+      without address spaces — is never touched.  bishengir-opt has no
+      such handler and passes crash on the backup (noNeedAlign dyn_casts
+      a null address space).
+    - op-major occurrence scope (`keep`): the driver runs func-level
+      passes ONE function per occurrence and --mlir-print-ir-after-change
+      dumps exactly the changed ones; a module-wide replay must not feed
+      the pass functions the driver had not reached yet (their IR can
+      fail or crash the pass — the analyze-vector-layout class fails on
+      functions whose operands a later occurrence's passes fix up).
+
+    The stub keeps the signature and attrs and empties the body; the
+    caller restores the original bodies in the output via
+    restore_functions, because the driver leaves these functions
+    untouched.  Void functions only — a non-void function is left as-is.
     """
-    if not pass_args:
-        return text, {}
     lines = text.splitlines()
     out = []
     restored: dict[str, str] = {}
@@ -221,16 +230,19 @@ def stubbed_view(text: str, pass_args: list[str]) -> tuple[str, dict[str, str]]:
             # MLIR omits the return type for void functions entirely; only
             # stub void functions (a `return` body must type-check).
             void = ("-> ()" in sig) or ("->" not in sig)
-            if (match and void
-                    and not set(pass_args) <= set(match.group(1).split(","))):
-                sym = func_symbol(block)
-                if sym:
-                    restored[sym] = block
-                    out.append(sig)
-                    out.append("  return")
-                    out.append("}")
-                    i = end + 1
-                    continue
+            sym = func_symbol(block) if void else None
+            filter_skip = (match and void and pass_args
+                           and not set(pass_args) <= set(match.group(1).split(",")))
+            out_of_scope = (keep is not None and sym is not None
+                            and sym not in keep)
+            if void and sym and (filter_skip or out_of_scope):
+                restored[sym] = block
+                indent = " " * (len(sig) - len(sig.lstrip()))
+                out.append(sig)
+                out.append(indent + "  return")
+                out.append(indent + "}")
+                i = end + 1
+                continue
             out.extend(block_lines)
             i = end + 1
             continue
@@ -845,33 +857,107 @@ def run_capture(command: list[str], input_bytes: bytes, artifacts_dir: Path,
 GROUP_WINDOW_MAX = 2  # extra predecessors tried: pair [n-1, n], then triple [n-2, n-1, n]
 
 
+FUNC_DEF_RE = re.compile(r"(?:func|llvm)\.func(?:\s+\w+)*\s+(@[A-Za-z0-9_]+)")
+
+
+def _revert_untouched_funcs(our_text: str, input_text: str,
+                            invocation: dict) -> str:
+    """Revert the bodies of functions this invocation's occurrences did not
+    process (see _occurrence_keep_set): functions a replayed func-level
+    pass may still have rewritten although the driver's occurrences never
+    reached them — where a pass's effect is not confluent with the passes
+    between occurrences, those rewrites are IR the driver never had at
+    that point (observed: normalize-to-tensor's alloc_tensor copies landing
+    on mix_aiv two occurrences early and derailing the whole bufferization
+    chain).  Non-void functions cannot be stubbed for the run, so this
+    output-side revert is their only guard; stubbed functions are restored
+    by the caller either way."""
+    keep = _occurrence_keep_set(invocation)
+    if keep is None:
+        return our_text
+    blocks = {}
+    for match in FUNC_DEF_RE.finditer(input_text):
+        sym = match.group(1)
+        if sym in keep:
+            continue
+        body = extract_func(input_text, sym)
+        if body is not None:
+            blocks[sym] = body
+    if not blocks:
+        return our_text
+    return restore_functions(our_text, input_text, blocks)
+
+
+def _occurrence_keep_set(invocation: dict) -> set[str] | None:
+    """The functions the driver's occurrences for this invocation processed:
+    the func-level (level 2) dump set.  None when the scope cannot be
+    determined (module-level, inserted, or a dump without a symbol)."""
+    if invocation.get("level") != 2 or invocation.get("inserted"):
+        return None
+    dumps = invocation.get("dumps") or []
+    if not dumps:
+        return None
+    keep = set()
+    for d in dumps:
+        sym = func_symbol(strip_ir(d["text"]))
+        if sym is None:
+            return None
+        keep.add(sym)
+    return keep
+
+
 def _replay_standalone(opt_bin, state_path, invocation, options_table, occurrence,
                        out_path, target):
     """Strategy 1 — isolated replay at both nestings, trying the reproducer
     variant, bare and the semantic repairs.  Returns (best, error) with
-    best=(score, opts, our_text) or None."""
+    best=(score, opts, our_text) or None.
+
+    For func-level (level 2) invocations each candidate runs in TWO
+    contexts, best score wins: the full module (some passes read sibling
+    functions — e.g. mark-stride-align marks an alloc whose evidence sits
+    behind a call), and the op-major scope (every non-dumped function
+    stubbed for the run — the driver's occurrence never touches them, and
+    their not-yet-ready IR can fail or crash passes the driver only feeds
+    them at a later occurrence, the analyze-vector-layout class)."""
     best = None
     error = None
     hint = invocation.get("opts") or None
+    state_text = state_path.read_text()
+    keep = _occurrence_keep_set(invocation)
+    contexts = [(state_path, {})]
+    if keep is not None:
+        stubbed, pre_blocks = stubbed_view(state_text, [invocation["arg"]],
+                                           keep=keep)
+        if pre_blocks:
+            pre_path = out_path.parent / (out_path.name + ".occ-in.mlir")
+            pre_path.write_text(stubbed)
+            contexts.append((pre_path, pre_blocks))
     for opts in candidates_for(invocation["arg"], options_table, occurrence,
                                hint):
-        ok, error = run_opt(opt_bin, state_path, invocation["arg"], opts,
-                            invocation["level"], out_path, target)
-        if not ok:
-            continue
-        our_text = out_path.read_text()
-        score = (None if invocation.get("inserted")
-                 else invocation_score(our_text, invocation, alias_defs(state_path.read_text())))
-        if best is None or score is None or (best[0] is not None and score < best[0]):
-            best = (score, opts, our_text)
-        if score == 0:
-            break
-        if score is None:
-            # An inserted pass has no dumps to score against: its FIRST
-            # working form (the expansion hint = the driver's actual options)
-            # is the one the pipeline ran — letting later candidates
-            # overwrite it replays the bare form and silently diverges the
-            # lineage (wrong target/core-count resolution downstream).
+        done = False
+        for run_state_path, pre_blocks in contexts:
+            ok, error = run_opt(opt_bin, run_state_path, invocation["arg"],
+                                opts, invocation["level"], out_path, target)
+            if not ok:
+                continue
+            our_text = out_path.read_text()
+            if pre_blocks:
+                our_text = restore_functions(our_text, state_text, pre_blocks)
+            our_text = _revert_untouched_funcs(our_text, state_text, invocation)
+            score = (None if invocation.get("inserted")
+                     else invocation_score(our_text, invocation,
+                                           alias_defs(state_text)))
+            if best is None or score is None or (best[0] is not None and score < best[0]):
+                best = (score, opts, our_text)
+            if score == 0 or score is None:
+                # An inserted pass has no dumps to score against: its FIRST
+                # working form (the expansion hint = the driver's actual
+                # options) is the one the pipeline ran — letting later
+                # candidates overwrite it replays the bare form and silently
+                # diverges the lineage (wrong target/core-count downstream).
+                done = True
+                break
+        if done:
             break
     return best, error
 

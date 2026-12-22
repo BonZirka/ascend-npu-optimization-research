@@ -269,6 +269,139 @@ class OptchainTest(unittest.TestCase):
         self.assertEqual([i["arg"] for i in expanded], ["convert-hfusion-to-hivm"])
         self.assertNotIn("opts", expanded[0])
 
+    MODULE_TWO_FUNCS = (
+        'module {\n'
+        '  func.func @f_a() {\n'
+        '    return\n'
+        '  }\n'
+        '  func.func @f_b() {\n'
+        '    return\n'
+        '  }\n'
+        '}\n'
+    )
+
+    # fake pass: appends a marker op after EVERY `return` — models a
+    # module-wide replay of a func-level pass
+    MARKER_OPT = (
+        '#!/usr/bin/env python3\n'
+        'import sys\n'
+        'inp = out = None\n'
+        'args = sys.argv[1:]\n'
+        'for i, a in enumerate(args):\n'
+        '    if a == "-o":\n'
+        '        out = args[i + 1]\n'
+        '    elif not a.startswith("-") and a.endswith(".mlir"):\n'
+        '        inp = inp or a\n'
+        'res = []\n'
+        'for line in open(inp).read().splitlines():\n'
+        '    res.append(line)\n'
+        '    if line.strip() == "return":\n'
+        '        res.append(\'  "marker.op"() : () -> ()\')\n'
+        'open(out, "w").write("\\n".join(res) + "\\n")\n'
+    )
+
+    def test_standalone_reverts_untouched_funcs(self):
+        """The driver runs func-level passes op-major: one function per
+        occurrence, and print-ir-after-change dumps exactly the functions
+        the occurrence changed.  A module-wide replay rewrites every
+        function, so the replay must revert the bodies of functions the
+        occurrence did not process — order-sensitive downstream passes
+        (normalize-to-tensor copies feeding bufferization) otherwise see
+        IR the driver never had at that point."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = make_toolchain(root) / "bishengir-opt"
+            opt.write_text(self.MARKER_OPT)
+            opt.chmod(0o755)
+            inp = root / "in.mlir"
+            inp.write_text(self.MODULE_TWO_FUNCS)
+            out = root / "out.mlir"
+            dump_a = (
+                'func.func @f_a() {\n'
+                '  return\n'
+                '  "marker.op"() : () -> ()\n'
+                '}\n'
+            )
+            inv = {"arg": "some-pass", "level": 2,
+                   "dumps": [{"text": dump_a}]}
+            best, error = optchain._replay_standalone(
+                opt, inp, inv, None, 0, out, None)
+            self.assertIsNotNone(best, error)
+            our_text = best[2]
+            self.assertIn("marker.op", optchain.extract_func(our_text, "f_a"))
+            self.assertNotIn(
+                "marker.op", optchain.extract_func(our_text, "f_b"),
+                "the replay rewrote a function the occurrence never processed")
+
+    MODULE_READY_UNREADY = (
+        'module {\n'
+        '  func.func @f_ready() {\n'
+        '    return\n'
+        '  }\n'
+        '  func.func @f_unready() {\n'
+        '    "poison.op"() : () -> ()\n'
+        '    return\n'
+        '  }\n'
+        '}\n'
+    )
+
+    # fake pass: aborts when it sees the not-yet-ready function's op, else
+    # appends a marker after every return — models a func-level pass whose
+    # module-wide run fails on IR the driver only feeds it at a LATER
+    # occurrence (op-major pipelines)
+    POISON_OPT = (
+        '#!/usr/bin/env python3\n'
+        'import sys\n'
+        'inp = out = None\n'
+        'args = sys.argv[1:]\n'
+        'for i, a in enumerate(args):\n'
+        '    if a == "-o":\n'
+        '        out = args[i + 1]\n'
+        '    elif not a.startswith("-") and a.endswith(".mlir"):\n'
+        '        inp = inp or a\n'
+        'text = open(inp).read()\n'
+        'if "poison.op" in text:\n'
+        '    sys.stderr.write("unhandled poison op\\n")\n'
+        '    sys.exit(1)\n'
+        'res = []\n'
+        'for line in text.splitlines():\n'
+        '    res.append(line)\n'
+        '    if line.strip() == "return":\n'
+        '        res.append(\'  "marker.op"() : () -> ()\')\n'
+        'open(out, "w").write("\\n".join(res) + "\\n")\n'
+    )
+
+    def test_standalone_stubs_unprocessed_crashy_funcs(self):
+        """The op-major occurrence only ever sees the functions its dumps
+        name: the replay must stub every other function's body for the run
+        (restoring it afterwards), or a func-level pass fails on IR the
+        driver only feeds it at a later occurrence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = make_toolchain(root) / "bishengir-opt"
+            opt.write_text(self.POISON_OPT)
+            opt.chmod(0o755)
+            inp = root / "in.mlir"
+            inp.write_text(self.MODULE_READY_UNREADY)
+            out = root / "out.mlir"
+            dump_ready = (
+                'func.func @f_ready() {\n'
+                '  return\n'
+                '  "marker.op"() : () -> ()\n'
+                '}\n'
+            )
+            inv = {"arg": "some-pass", "level": 2,
+                   "dumps": [{"text": dump_ready}]}
+            best, error = optchain._replay_standalone(
+                opt, inp, inv, None, 0, out, None)
+            self.assertIsNotNone(best, error)
+            our_text = best[2]
+            self.assertIn("marker.op", optchain.extract_func(our_text, "f_ready"))
+            # the unprocessed function is back, untouched
+            self.assertIn("poison.op", optchain.extract_func(our_text, "f_unready"))
+            self.assertNotIn(
+                "marker.op", optchain.extract_func(our_text, "f_unready"))
+
     def test_expansion_hints_mark_multi_buffer_from_command(self):
         invs = [{"arg": "hivm-mark-multi-buffer", "level": 2, "dumps": []}]
         command = ["bishengir-compile", "in.mlir", "--enable-auto-multi-buffer=True",

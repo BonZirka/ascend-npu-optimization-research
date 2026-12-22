@@ -1045,6 +1045,7 @@ def _expand_invocations(invocations: list[dict],
     macro_mode = (_command_flag(command, "--enable-triton-kernel-compile")
                   in ("true", "True", "1"))
     mark_core_type_occurrence = 0
+    decompose_occurrence = 0
     for idx, invocation in enumerate(invocations):
         rule = INSERT_BEFORE.get(invocation["arg"])
         if rule:
@@ -1092,6 +1093,53 @@ def _expand_invocations(invocations: list[dict],
             invocation = dict(invocation)
             prior = invocation.get("opts") or ""
             hint = "enable-cv-patterns=false"
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
+        if invocation["arg"] == "tensor-copy-insertion":
+            # The driver's bufferization pipeline constructs
+            # OneShotBufferizationOptions with allowReturnAllocsFromLoops,
+            # allowUnknownOps and bufferizeFunctionBoundaries = true and
+            # AnalysisHeuristic::TopDown (HIVMBufferizationPipeline.cpp);
+            # the pass defaults differ (false/false/false/bottom-up), which
+            # moves where RaW-conflict copies land — our replay inserted
+            # alloc_tensor copies before scf.for iter_args the driver left
+            # in place.
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            hint = ("allow-return-allocs-from-loops=true allow-unknown-ops=true "
+                    "bufferize-function-boundaries=true analysis-heuristic=top-down")
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
+        if invocation["arg"] == "hivm-aggregated-decompose-op":
+            # The driver's post-bufferization pipeline runs this pass once
+            # per DecomposePhase (HIVMPipelines.cpp: before-hivm-align,
+            # after-recognize-deinterleave, after-recognize-broadcast,
+            # after-hivm-align, after-infer-hivm-data-layout); each op
+            # carries its own phase and only the matching occurrence
+            # decomposes it (ND2NZOp::getDecomposePhase =
+            # after-infer-hivm-data-layout).  A bare replay runs
+            # NO_CONSTRAINT, which decomposes only no-constraint ops — the
+            # nd2nz init_condition extraction never happens.  Only the
+            # dump-bearing occurrences are visible in the stream; this
+            # kernel's mapping is [before-hivm-align,
+            # after-infer-hivm-data-layout].
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            phase = ("before-hivm-align" if decompose_occurrence == 0
+                     else "after-infer-hivm-data-layout")
+            hint = f"decompose-phase={phase}"
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
+            decompose_occurrence += 1
+        if invocation["arg"] == "bufferize-module-op":
+            # The same OneShotBufferizationOptions object feeds
+            # bufferize-module-op: setFunctionBoundaryTypeConversion(
+            # IdentityLayoutMap) (HIVMBufferizationPipeline.cpp) maps to the
+            # CLI spelling below; the pass default infer-layout-map
+            # manufactures dynamic layout maps at function boundaries.
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            hint = "function-boundary-type-conversion=identity-layout-map"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
         if invocation["arg"] == "hivm-bind-workspace-arg":

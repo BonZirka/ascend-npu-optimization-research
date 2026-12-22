@@ -278,6 +278,48 @@ class OptchainTest(unittest.TestCase):
         expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
         self.assertEqual(expanded[0]["opts"], "enable-sub-workspace=true")
 
+    def test_expansion_hints_aggregated_decompose_phase_per_occurrence(self):
+        """The driver's post-bufferization pipeline runs
+        hivm-aggregated-decompose-op once per DecomposePhase
+        (HIVMPipelines.cpp); each op carries its own phase and only the
+        matching occurrence decomposes it (ND2NZOp =
+        after-infer-hivm-data-layout).  A bare replay runs NO_CONSTRAINT,
+        which decomposes only no-constraint ops — the nd2nz init_condition
+        extraction never happens.  Only the dump-bearing occurrences are
+        visible in the stream; this kernel's mapping is [before-hivm-align,
+        after-infer-hivm-data-layout]."""
+        invs = [{"arg": "hivm-aggregated-decompose-op", "level": 2, "dumps": []},
+                {"arg": "cse", "level": 1, "dumps": []},
+                {"arg": "hivm-aggregated-decompose-op", "level": 2, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertEqual(expanded[0]["opts"],
+                         "decompose-phase=before-hivm-align")
+        self.assertEqual(expanded[2]["opts"],
+                         "decompose-phase=after-infer-hivm-data-layout")
+
+    def test_expansion_hints_tensor_copy_insertion_from_pipeline(self):
+        """The driver's bufferization pipeline constructs
+        OneShotBufferizationOptions with allowReturnAllocsFromLoops,
+        allowUnknownOps, bufferizeFunctionBoundaries = true and
+        AnalysisHeuristic::TopDown (HIVMBufferizationPipeline.cpp); the
+        pass defaults differ (false/false/false/bottom-up), which moves
+        where RaW-conflict copies land."""
+        invs = [{"arg": "tensor-copy-insertion", "level": 1, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        opts = expanded[0]["opts"]
+        self.assertIn("allow-return-allocs-from-loops=true", opts)
+        self.assertIn("allow-unknown-ops=true", opts)
+        self.assertIn("bufferize-function-boundaries=true", opts)
+        self.assertIn("analysis-heuristic=top-down", opts)
+        # the same options object feeds bufferize-module-op: its
+        # setFunctionBoundaryTypeConversion(IdentityLayoutMap) maps to the
+        # CLI spelling; the pass default is infer-layout-map, which
+        # manufactures dynamic layout maps at function boundaries
+        invs = [{"arg": "bufferize-module-op", "level": 1, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertEqual(expanded[0]["opts"],
+                         "function-boundary-type-conversion=identity-layout-map")
+
     MODULE_TWO_FUNCS = (
         'module {\n'
         '  func.func @f_a() {\n'

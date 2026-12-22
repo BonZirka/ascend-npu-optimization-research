@@ -1046,6 +1046,7 @@ def _expand_invocations(invocations: list[dict],
                   in ("true", "True", "1"))
     mark_core_type_occurrence = 0
     decompose_occurrence = 0
+    anchors_occurrence = 0
     for idx, invocation in enumerate(invocations):
         rule = INSERT_BEFORE.get(invocation["arg"])
         if rule:
@@ -1110,6 +1111,20 @@ def _expand_invocations(invocations: list[dict],
                     "bufferize-function-boundaries=true analysis-heuristic=top-down")
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
+        if invocation["arg"] == "hivm-insert-anchors-and-backup":
+            # The driver runs the pass twice: the first occurrence stamps
+            # anchors and creates the backup; the second runs in the
+            # self-inverse cleanup mode that erases both artifacts before
+            # lowering (InsertAnchorsAndBackup.cpp).  A bare replay of the
+            # second occurrence re-inserts anchors instead (step 109,
+            # score 549).
+            if anchors_occurrence >= 1:
+                invocation = dict(invocation)
+                prior = invocation.get("opts") or ""
+                hint = "cleanup=true"
+                if hint not in prior:
+                    invocation["opts"] = (prior + " " + hint).strip()
+            anchors_occurrence += 1
         if invocation["arg"] == "hivm-aggregated-decompose-op":
             # The driver's post-bufferization pipeline runs this pass once
             # per DecomposePhase (HIVMPipelines.cpp: before-hivm-align,

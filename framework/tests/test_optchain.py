@@ -278,6 +278,19 @@ class OptchainTest(unittest.TestCase):
         expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
         self.assertEqual(expanded[0]["opts"], "enable-sub-workspace=true")
 
+    def test_expansion_hints_insert_anchors_cleanup_on_second_occurrence(self):
+        """The driver runs hivm-insert-anchors-and-backup twice: the first
+        occurrence stamps anchors and creates the backup, the second runs
+        in the self-inverse cleanup mode that strips both artifacts before
+        lowering (InsertAnchorsAndBackup.cpp).  A bare replay of the second
+        occurrence re-inserts anchors instead of erasing them."""
+        invs = [{"arg": "hivm-insert-anchors-and-backup", "level": 1, "dumps": []},
+                {"arg": "hivm-mark-real-core-type", "level": 2, "dumps": []},
+                {"arg": "hivm-insert-anchors-and-backup", "level": 1, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertNotIn("opts", expanded[0])
+        self.assertEqual(expanded[2]["opts"], "cleanup=true")
+
     def test_expansion_hints_aggregated_decompose_phase_per_occurrence(self):
         """The driver's post-bufferization pipeline runs
         hivm-aggregated-decompose-op once per DecomposePhase

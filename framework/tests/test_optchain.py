@@ -278,6 +278,20 @@ class OptchainTest(unittest.TestCase):
         expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
         self.assertEqual(expanded[0]["opts"], "enable-sub-workspace=true")
 
+    def test_expansion_hints_vector_to_hivmave_triton_compile(self):
+        """The AVE pipeline wires
+        ConvertVectorToHIVMAVEOptions.enableTritonCompile =
+        hivmAVEPipelineOptions.enableTritonKernelCompile
+        (HIVMAVEPipelines.cpp); the pass default is false, and the flag
+        changes the RMW-reduction conversion (step 137: our form emitted a
+        vload <BRC_B32> + cast chain feeding the reduction, the driver's a
+        direct reduction + masked_store <ONEPT_B32>)."""
+        invs = [{"arg": "convert-vector-to-hivmave", "level": 1, "dumps": []}]
+        command = ["bishengir-compile", "in.mlir",
+                   "--enable-triton-kernel-compile=true"]
+        expanded = optchain._expand_invocations(invs, command)
+        self.assertEqual(expanded[0]["opts"], "enable-triton-compile=true")
+
     def test_expansion_hints_insert_anchors_cleanup_on_second_occurrence(self):
         """The driver runs hivm-insert-anchors-and-backup twice: the first
         occurrence stamps anchors and creates the backup, the second runs

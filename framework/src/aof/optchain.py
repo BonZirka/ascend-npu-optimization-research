@@ -1111,6 +1111,20 @@ def _expand_invocations(invocations: list[dict],
                     "bufferize-function-boundaries=true analysis-heuristic=top-down")
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
+        if invocation["arg"] == "convert-vector-to-hivmave":
+            # The AVE pipeline wires ConvertVectorToHIVMAVEOptions
+            # .enableTritonCompile =
+            # hivmAVEPipelineOptions.enableTritonKernelCompile
+            # (HIVMAVEPipelines.cpp); the pass default is false, and the
+            # flag changes the RMW-reduction conversion (step 137: ours
+            # emitted a vload <BRC_B32> + cast chain feeding the reduction,
+            # the driver's a direct reduction + masked_store <ONEPT_B32>).
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            triton = _command_flag(command, "--enable-triton-kernel-compile")
+            hint = f"enable-triton-compile={(triton or 'true').lower()}"
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
         if invocation["arg"] == "hivm-insert-anchors-and-backup":
             # The driver runs the pass twice: the first occurrence stamps
             # anchors and creates the backup; the second runs in the

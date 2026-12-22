@@ -1094,6 +1094,17 @@ def _expand_invocations(invocations: list[dict],
             hint = "enable-cv-patterns=false"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
+        if invocation["arg"] == "hivm-bind-workspace-arg":
+            # The driver's hivmWorkspacePipeline constructs the pass with
+            # options.enableSubWorkspace = true (HIVMRegbasePipelines) —
+            # the sub-workspace argument insertion the dumps show.  The
+            # pass's own default is false, so a bare replay inserts
+            # nothing and every later workspace consumer diverges.
+            invocation = dict(invocation)
+            prior = invocation.get("opts") or ""
+            hint = "enable-sub-workspace=true"
+            if hint not in prior:
+                invocation["opts"] = (prior + " " + hint).strip()
         if invocation["arg"] == "hivm-mark-multi-buffer":
             hint_parts = []
             auto = _command_flag(command, "--enable-auto-multi-buffer")

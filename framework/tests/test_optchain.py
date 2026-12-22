@@ -269,6 +269,15 @@ class OptchainTest(unittest.TestCase):
         self.assertEqual([i["arg"] for i in expanded], ["convert-hfusion-to-hivm"])
         self.assertNotIn("opts", expanded[0])
 
+    def test_expansion_hints_bind_workspace_sub_workspace(self):
+        """The driver's hivmWorkspacePipeline constructs
+        hivm-bind-workspace-arg with enableSubWorkspace=true (the
+        sub-workspace argument insertion the dumps show); the pass default
+        is false, so a bare replay inserts nothing and diverges."""
+        invs = [{"arg": "hivm-bind-workspace-arg", "level": 2, "dumps": []}]
+        expanded = optchain._expand_invocations(invs, ["bishengir-compile", "in.mlir"])
+        self.assertEqual(expanded[0]["opts"], "enable-sub-workspace=true")
+
     MODULE_TWO_FUNCS = (
         'module {\n'
         '  func.func @f_a() {\n'

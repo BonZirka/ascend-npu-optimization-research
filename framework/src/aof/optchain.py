@@ -242,8 +242,69 @@ def stubbed_view(text: str, pass_args: list[str]) -> tuple[str, dict[str, str]]:
     return stubbed, restored
 
 
-def restore_functions(text: str, blocks: dict[str, str]) -> str:
-    """Splice original function bodies back into a replayed stubbed output."""
+def restore_functions(out_text: str, original_text: str,
+                      blocks: dict[str, str]) -> str:
+    """Splice original function bodies back into a replayed stubbed output.
+
+    The replayed output renumbers top-level aliases (affine maps, ...) by
+    first-use order of what it printed: with the stubbed bodies gone that
+    order changes, and definitions only they used drop entirely.  A body
+    spliced back with its old #mapN references would bind them to the
+    WRONG definitions (observed: affine.apply arity mismatches corrupting
+    the whole chained lineage after hivm-split-mix-kernel).  Rebind by
+    content instead: rewrite each reference to the output's name for the
+    same definition, appending the definition when the output lost it."""
+    if not blocks:
+        return out_text
+    in_defs = alias_defs(original_text)
+    out_defs = alias_defs(out_text)
+    if not in_defs:
+        return _restore_blocks(out_text, blocks)
+    content_to_out = {content: "#" + name for name, content in out_defs.items()}
+    taken = set(out_defs)
+    rename: dict[str, str] = {}
+    additions: list[str] = []
+    for name, content in in_defs.items():
+        target = content_to_out.get(content)
+        if target is None:
+            target = "#" + _fresh_alias(taken, name)
+            taken.add(target[1:])
+            additions.append(f"{target} = {content}")
+        rename[name] = target
+    text = out_text
+    if additions:
+        lines = text.splitlines()
+        idx = next((i for i, s in enumerate(lines)
+                    if s.lstrip().startswith("module")), len(lines))
+        lines[idx:idx] = additions
+        text = "\n".join(lines)
+        if out_text.endswith("\n") and not text.endswith("\n"):
+            text += "\n"
+    changed = {n: t for n, t in rename.items() if t != "#" + n}
+    if changed:
+        # ONE atomic single-pass substitution: sequential per-name regex
+        # passes would re-replace their own output (#map1 -> #map3 ->
+        # #map -> #map2 cascades) and rebind refs to wrong definitions.
+        pattern = re.compile("|".join(
+            rf"#{re.escape(n)}(?![\w])" for n in sorted(changed, key=len, reverse=True)))
+        blocks = {
+            sym: pattern.sub(lambda m: changed[m.group(0)[1:]], block)
+            for sym, block in blocks.items()
+        }
+    return _restore_blocks(text, blocks)
+
+def _fresh_alias(taken: set[str], name: str) -> str:
+    """A free alias name with the same prefix as `name` (map, loc, ...)."""
+    if name not in taken:
+        return name
+    stem = re.sub(r"\d+$", "", name)
+    i = 0
+    while f"{stem}{i}" in taken:
+        i += 1
+    return f"{stem}{i}"
+
+
+def _restore_blocks(text: str, blocks: dict[str, str]) -> str:
     for sym, block in blocks.items():
         text = apply_fragment(text, block)
     return text
@@ -463,7 +524,8 @@ def run_opt(opt_bin: Path, state_path: Path, arg: str, opts: str, level: int,
         ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
         if ok:
             if blocks:
-                out_path.write_text(restore_functions(out_path.read_text(), blocks))
+                out_path.write_text(
+                    restore_functions(out_path.read_text(), original_text, blocks))
             return True, ""
         failures.append((pipeline, error))
     ir_failures = [err for _, err in failures
@@ -502,7 +564,8 @@ def run_opt_window(opt_bin: Path, state_path: Path, metas: list[dict], level: in
         state_path = stub_path
     ok, error = _run_pipeline(opt_bin, state_path, pipeline, out_path, target)
     if ok and blocks:
-        out_path.write_text(restore_functions(out_path.read_text(), blocks))
+        out_path.write_text(
+            restore_functions(out_path.read_text(), original_text, blocks))
     return ok, error
 
 

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -922,7 +923,7 @@ class FilterPassesStubTest(unittest.TestCase):
         text = self.NORMAL + self.BACKUP
         stubbed, blocks = optchain.stubbed_view(text, ["hivm-mark-stride-align"])
         self.assertNotIn("hir.load", stubbed)
-        out = optchain.restore_functions(stubbed, blocks)
+        out = optchain.restore_functions(stubbed, text, blocks)
         self.assertIn("hir.load", out)
         self.assertEqual(out.strip(), text.strip())
 
@@ -951,3 +952,106 @@ class FilterPassesStubTest(unittest.TestCase):
             # the tool never saw the backup's body
             seen = (root / "out.mlir.stubbed-in.mlir").read_text()
             self.assertNotIn("hir.load", seen)
+
+    ALIASED_INPUT = (
+        '#map = affine_map<()[s0] -> (s0 + 32)>\n'
+        '#map1 = affine_map<()[s0, s1] -> (s0 - s1)>\n'
+        'module {\n'
+        '  func.func @kernel_main(%arg0: index) {\n'
+        '    %0 = affine.apply #map1()[%arg0, %arg0]\n'
+        '    return\n'
+        '  }\n'
+        '  func.func @kernel_backup(%arg0: index) attributes {\n'
+        '    hivm.backup_function,\n'
+        '    annotation.filter_passes = #annotation.filter_passes<'
+        '"hivm-insert-anchors-and-backup,hivm-delayed-cross-core-gss">} {\n'
+        '    %1 = affine.apply #map()[%arg0]\n'
+        '    %2 = affine.apply #map1()[%arg0, %arg0]\n'
+        '    return\n'
+        '  }\n'
+        '}\n'
+    )
+
+    # A fake "printer" that renumbers top-level aliases by first-use order of
+    # the bodies it actually prints (mirrors mlir's AsmPrinter): with the
+    # backup's body stubbed away, its map def drops and the remaining defs
+    # renumber — a naive restore then binds the spliced body's #mapN refs to
+    # the WRONG definitions.
+    RENUMBER_OPT = (
+        '#!/usr/bin/env python3\n'
+        'import re, sys\n'
+        'inp = out = None\n'
+        'args = sys.argv[1:]\n'
+        'for i, a in enumerate(args):\n'
+        '    if a == "-o":\n'
+        '        out = args[i + 1]\n'
+        '    elif not a.startswith("-") and a.endswith(".mlir"):\n'
+        '        inp = inp or a\n'
+        'lines = open(inp).read().splitlines()\n'
+        'defs, body = {}, []\n'
+        'for line in lines:\n'
+        '    m = re.match(r"^(#\\w+) = (.*)$", line)\n'
+        '    if m and not body:\n'
+        '        defs[m.group(1)] = m.group(2)\n'
+        '    else:\n'
+        '        body.append(line)\n'
+        'order, used = [], set()\n'
+        'for line in body:\n'
+        '    for m in re.finditer(r"#(\\w+)", line):\n'
+        '        name = "#" + m.group(1)\n'
+        '        if name in defs and name not in used:\n'
+        '            used.add(name)\n'
+        '            order.append(name)\n'
+        'new_names = {name: "#map" if i == 0 else "#map%d" % i\n'
+        '             for i, name in enumerate(order)}\n'
+        'out_lines = [f"{new_names[n]} = {defs[n]}" for n in order]\n'
+        'for line in body:\n'
+        '    for name in order:\n'
+        '        line = re.sub(r"{}(?![\\w])".format(re.escape(name)),\n'
+        '                      new_names[name], line)\n'
+        '    out_lines.append(line)\n'
+        'open(out, "w").write("\\n".join(out_lines) + "\\n")\n'
+    )
+
+    def test_restore_rebinds_map_aliases_by_content(self):
+        """The restored body's alias references must follow the replayed
+        output's numbering, rebound by content: the output renumbers
+        top-level aliases by first use (the stubbed body no longer pins the
+        old order, and defs it alone used drop entirely).  A naive splice
+        leaves the body pointing at the WRONG definition."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = make_toolchain(root) / "bishengir-opt"
+            opt.write_text(self.RENUMBER_OPT)
+            opt.chmod(0o755)
+            inp = root / "in.mlir"
+            inp.write_text(self.ALIASED_INPUT)
+            out = root / "out.mlir"
+            ok, error = optchain.run_opt(
+                opt, inp, "hivm-mark-stride-align", "", 1, out, None)
+            self.assertTrue(ok, error)
+            text = out.read_text()
+            # the s0+32 map the backup uses is defined SOMEWHERE in the
+            # output header, under whatever name the renumbering left free
+            header = [l for l in text.splitlines()
+                      if l.startswith("#") and " = " in l]
+            defs = dict(l.split(" = ", 1) for l in header)
+            by_content = {content: name for name, content in defs.items()}
+            backup_map = by_content.get("affine_map<()[s0] -> (s0 + 32)>")
+            self.assertIsNotNone(
+                backup_map,
+                "output header lost the backup's map definition: %r" % (header,))
+            # ... and the restored backup body references exactly that name
+            backup = optchain.extract_func(text, "kernel_backup")
+            # both refs rebound by content: the s0+32 map under whatever
+            # fresh name the restore allocated, the s0-s1 map under the
+            # renumbered name.  Sequential per-name substitution would
+            # cascade #map1 -> #map -> #map1 and rebind %2 wrong.
+            s0s1_map = by_content.get("affine_map<()[s0, s1] -> (s0 - s1)>")
+            self.assertIn("affine.apply " + backup_map + "()[%arg0]", backup)
+            self.assertIn("affine.apply " + s0s1_map + "()[%arg0, %arg0]", backup)
+            # every alias the restored body references is defined in the
+            # header (a dangling ref means the module is corrupt)
+            for ref in set(re.findall(r"#\w+(?=\()", backup)):
+                self.assertIn(ref, defs,
+                              "dangling alias %s in restored backup" % ref)

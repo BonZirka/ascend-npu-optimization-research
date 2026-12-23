@@ -164,7 +164,12 @@ def collapse(dumps: list[dict]) -> list[dict]:
 def func_block(lines: list[str], start: int) -> int:
     """End line of the op opened at lines[start]: the first line that is
     exactly '}' at the same indentation (brace counting fails on MLIR's
-    '} {attr}' region-closer lines)."""
+    '} {attr}' region-closer lines).  A header that opens no body (a
+    bodyless declaration ends its attribute dict with '}') has no block:
+    return the header line itself, or the scan would run to the NEXT
+    function's closing brace and treat that body as part of this one."""
+    if not lines[start].rstrip().endswith("{"):
+        return start
     indent = len(lines[start]) - len(lines[start].lstrip())
     for k in range(start + 1, len(lines)):
         stripped = lines[k].strip()
@@ -227,9 +232,13 @@ def stubbed_view(text: str, pass_args: list[str],
             block = "\n".join(block_lines)
             match = FILTER_PASSES_RE.search(block)
             sig = block_lines[0]
+            # A header that opens no body (bodyless declaration) has
+            # nothing to stub — and appending a `return` body to it would
+            # not even parse.
+            opens_body = sig.rstrip().endswith("{")
             # MLIR omits the return type for void functions entirely; only
             # stub void functions (a `return` body must type-check).
-            void = ("-> ()" in sig) or ("->" not in sig)
+            void = opens_body and (("-> ()" in sig) or ("->" not in sig))
             sym = func_symbol(block) if void else None
             filter_skip = (match and void and pass_args
                            and not set(pass_args) <= set(match.group(1).split(",")))

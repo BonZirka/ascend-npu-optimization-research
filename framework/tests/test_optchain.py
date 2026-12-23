@@ -449,6 +449,50 @@ class OptchainTest(unittest.TestCase):
         'open(out, "w").write("\\n".join(res) + "\\n")\n'
     )
 
+    MODULE_DECL_BETWEEN = (
+        'module {\n'
+        '  func.func @f_a() {\n'
+        '    return\n'
+        '  }\n'
+        '  func.func private @f_decl(f32, memref<?xf32>) attributes {hacc.always_inline}\n'
+        '  func.func @f_b() {\n'
+        '    return\n'
+        '  }\n'
+        '}\n'
+    )
+
+    def test_revert_skips_function_declarations(self):
+        """Bodyless declarations (no `{`) must not participate in the
+        op-major revert: func_block scans to the NEXT same-indent `}`,
+        so extract_func on a declaration returns the following function's
+        body and the restore splice clobbers a dumped function's changes
+        (observed: hoist-vstas's hoisted constant reverted by the
+        @nd2nz_float declaration's bogus block)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = make_toolchain(root) / "bishengir-opt"
+            opt.write_text(self.MARKER_OPT)
+            opt.chmod(0o755)
+            inp = root / "in.mlir"
+            inp.write_text(self.MODULE_DECL_BETWEEN)
+            out = root / "out.mlir"
+            dump_b = (
+                'func.func @f_b() {\n'
+                '  return\n'
+                '  "marker.op"() : () -> ()\n'
+                '}\n'
+            )
+            inv = {"arg": "some-pass", "level": 2,
+                   "dumps": [{"text": dump_b}]}
+            best, error = optchain._replay_standalone(
+                opt, inp, inv, None, 0, out, None)
+            self.assertIsNotNone(best, error)
+            our_text = best[2]
+            self.assertIn(
+                "marker.op", optchain.extract_func(our_text, "f_b"),
+                "the declaration's bogus revert block undid the dumped "
+                "function's change")
+
     def test_standalone_stubs_unprocessed_crashy_funcs(self):
         """The op-major occurrence only ever sees the functions its dumps
         name: the replay must stub every other function's body for the run

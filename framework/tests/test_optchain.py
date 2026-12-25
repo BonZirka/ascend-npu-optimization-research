@@ -1310,3 +1310,167 @@ class FilterPassesStubTest(unittest.TestCase):
             for ref in set(re.findall(r"#\w+(?=\()", backup)):
                 self.assertIn(ref, defs,
                               "dangling alias %s in restored backup" % ref)
+
+
+class PipelineOptionsTest(unittest.TestCase):
+    """--bishengir-print-pass-pipeline consumer: the driver's assembled
+    per-stage pipelines (RetriablePassManager::runOnce, bishengir >=
+    52f73b0ea) drive the replay's option candidates kernel-agnostically."""
+
+    PIPELINE_SAMPLE = (
+        "[bishengir-pass-pipeline] BiShengHIR: builtin.module("
+        "hacc-append-device-spec{custom-aic-number=-1 custom-aiv-number=-1},"
+        "func.func(canonicalize{region-simplify=normal top-down=true}),"
+        "hivm-bind-workspace-arg{enable-sub-workspace=false},"
+        "hivm-aggregated-decompose-op{decompose-phase=no-constraint},"
+        "hivm-aggregated-decompose-op{decompose-phase=before-hivm-align},"
+        "hivm-insert-anchors-and-backup{cleanup=false})\n"
+        "[bishengir-pass-pipeline] buildFinalHIVMPipelines: builtin.module("
+        "tensor-copy-insertion{allow-return-allocs-from-loops=false},"
+        "bufferize-module-op{function-boundary-type-conversion=infer-layout-map},"
+        "hivm-aggregated-decompose-op{decompose-phase=after-infer-hivm-data-layout},"
+        "hivm-insert-anchors-and-backup{cleanup=true})\n")
+
+    def test_parse_stage_pipelines_ordered(self):
+        stages = optchain.parse_stage_pipelines(self.PIPELINE_SAMPLE)
+        self.assertEqual(list(stages), ["BiShengHIR", "buildFinalHIVMPipelines"])
+        hir = stages["BiShengHIR"]
+        # nested func.func(...) is flattened into the ordered walk
+        self.assertEqual([e["arg"] for e in hir], [
+            "hacc-append-device-spec", "canonicalize",
+            "hivm-bind-workspace-arg", "hivm-aggregated-decompose-op",
+            "hivm-aggregated-decompose-op", "hivm-insert-anchors-and-backup"])
+        self.assertEqual(hir[1]["opts"], "region-simplify=normal top-down=true")
+        self.assertEqual(hir[2]["opts"], "enable-sub-workspace=false")
+        final = stages["buildFinalHIVMPipelines"]
+        self.assertEqual([e["arg"] for e in final], [
+            "tensor-copy-insertion", "bufferize-module-op",
+            "hivm-aggregated-decompose-op", "hivm-insert-anchors-and-backup"])
+        self.assertEqual(final[2]["opts"],
+                         "decompose-phase=after-infer-hivm-data-layout")
+
+    def test_parse_stage_pipelines_noop_without_flag(self):
+        self.assertEqual(optchain.parse_stage_pipelines("plain IR dump text\n"),
+                         {})
+
+    def test_split_dumps_skips_pipeline_lines(self):
+        sample = ("// -----// IR Dump After Foo (hivm-bind-workspace-arg) "
+                  "//----- //\n"
+                  "IR LINE\n" + self.PIPELINE_SAMPLE)
+        dumps = optchain.split_dumps(sample)
+        self.assertEqual(len(dumps), 1)
+        self.assertEqual(dumps[0]["text"], "IR LINE")
+
+    def test_pipeline_options_table_excludes_caveat_passes(self):
+        """CAVEAT_CXX_OPTION_PASSES print CLI defaults, not effective
+        values (C++ options structs not mirrored into the tblgen CLI
+        members) — their variants must not become replay candidates."""
+        stages = optchain.parse_stage_pipelines(self.PIPELINE_SAMPLE)
+        table = optchain.pipeline_options_table(stages)
+        self.assertNotIn("tensor-copy-insertion", table)
+        self.assertNotIn("bufferize-module-op", table)
+        self.assertNotIn("hacc-append-device-spec", table)
+        self.assertEqual(table["hivm-bind-workspace-arg"],
+                         ["enable-sub-workspace=false"])
+        self.assertEqual(table["hivm-aggregated-decompose-op"], [
+            "decompose-phase=no-constraint",
+            "decompose-phase=before-hivm-align",
+            "decompose-phase=after-infer-hivm-data-layout"])
+        self.assertEqual(table["hivm-insert-anchors-and-backup"],
+                         ["cleanup=false", "cleanup=true"])
+
+    def test_candidates_for_tries_all_table_variants(self):
+        """Pipeline occurrences are a SUPERSET of the dump-bearing ones, so
+        the occurrence index alone cannot pick a variant (the
+        enable-sub-workspace=false occurrence is invisible at step 99
+        while the visible one runs true) — every variant must be offered
+        to the scoring probe."""
+        table = {"hivm-bind-workspace-arg":
+                 ["enable-sub-workspace=false", "enable-sub-workspace=true"]}
+        cands = optchain.candidates_for("hivm-bind-workspace-arg", table, 0)
+        # no hint: bare leads (the original probe order), the
+        # occurrence-indexed variant next, then every remaining variant
+        self.assertEqual(cands[0], "")
+        self.assertEqual(cands[1], "enable-sub-workspace=false")
+        self.assertIn("enable-sub-workspace=true", cands)
+        # and every variant again on a later occurrence
+        cands = optchain.candidates_for("hivm-bind-workspace-arg", table, 1)
+        self.assertEqual(cands[1], "enable-sub-workspace=true")
+        self.assertIn("enable-sub-workspace=false", cands)
+        # no table → bare first, the semantic repairs ride along
+        self.assertEqual(
+            optchain.candidates_for("canonicalize", None, 3)[0], "")
+
+    def test_expand_invocations_pipeline_driven_skips_legacy_hints(self):
+        """Under a capture WITH pipeline prints the hand hints stay off —
+        the candidates come from the assembled pipelines at replay time."""
+        invs = [{"arg": arg, "level": 1, "dumps": []} for arg in (
+            "hivm-bind-workspace-arg", "hivm-aggregated-decompose-op",
+            "hivm-insert-anchors-and-backup", "convert-vector-to-hivmave",
+            "hivm-mark-multi-buffer")]
+        stages = optchain.parse_stage_pipelines(self.PIPELINE_SAMPLE)
+        expanded = optchain._expand_invocations(
+            invs, ["bishengir-compile", "in.mlir"], stages)
+        for inv in expanded:
+            self.assertNotIn("opts", inv,
+                             "%s still carries a legacy hint" % inv["arg"])
+
+    def test_expand_invocations_keeps_caveat_hints(self):
+        """The caveat passes' printed options are CLI defaults — their hand
+        hints must survive pipeline-driven mode."""
+        invs = [{"arg": "tensor-copy-insertion", "level": 1, "dumps": []},
+                {"arg": "bufferize-module-op", "level": 1, "dumps": []}]
+        stages = optchain.parse_stage_pipelines(self.PIPELINE_SAMPLE)
+        expanded = optchain._expand_invocations(
+            invs, ["bishengir-compile", "in.mlir"], stages)
+        self.assertEqual(expanded[0]["opts"],
+                         "allow-return-allocs-from-loops=true "
+                         "allow-unknown-ops=true "
+                         "bufferize-function-boundaries=true "
+                         "analysis-heuristic=top-down")
+        self.assertEqual(expanded[1]["opts"],
+                         "function-boundary-type-conversion=identity-layout-map")
+
+    def test_insertion_gated_on_invisible_pipeline_occurrences(self):
+        """The structural insertions exist to reproduce the driver's
+        INVISIBLE pass occurrences (no dump banner).  With pipeline data
+        the rules fire only when the pipelines run the pass more often
+        than the dumps show; legacy captures keep the unconditional
+        behavior."""
+        # the m1024 shape: infer-func-core-type runs twice invisibly (the
+        # INSERT_BEFORE rule fires), device-spec runs exactly once and its
+        # dump exists (the re-append rule must NOT fire)
+        dumps = [{"arg": "hacc-append-device-spec", "level": 1, "dumps": []},
+                 {"arg": "convert-to-hivm-op", "level": 1, "dumps": []},
+                 {"arg": "convert-hfusion-to-hivm", "level": 1, "dumps": []}]
+        pipelines = {"BiShengHIR": [
+            {"arg": "hacc-append-device-spec", "opts": "target=X"},
+            {"arg": "convert-tensor-to-hivm", "opts": ""},
+            {"arg": "convert-to-hivm-op", "opts": ""},
+            {"arg": "hivm-infer-func-core-type", "opts": ""},
+            {"arg": "auto-blockify-parallel-loop", "opts": ""},
+            {"arg": "hivm-infer-func-core-type", "opts": ""},
+            {"arg": "convert-hfusion-to-hivm", "opts": "mm-map-mode=macro_instr"},
+        ]}
+        command = ["bishengir-compile", "in.mlir", "--target=Ascend950",
+                   "--custom-aic-number=28", "--custom-aiv-number=56",
+                   "--enable-triton-kernel-compile=true"]
+        expanded = optchain._expand_invocations(dumps, command, pipelines)
+        # INSERT_BEFORE fires before convert-to-hivm-op; the device-spec
+        # re-append does NOT fire (pipeline count == dump count)
+        self.assertEqual([e["arg"] for e in expanded],
+                         ["hacc-append-device-spec",
+                          "hivm-infer-func-core-type", "convert-to-hivm-op",
+                          "convert-hfusion-to-hivm"])
+        self.assertTrue(expanded[1].get("inserted"))
+        self.assertFalse(expanded[3].get("inserted"))
+        self.assertNotIn("mm-map-mode", expanded[3].get("opts", ""))
+        # the genuine device-spec occurrence still carries the resolved opts
+        self.assertEqual(expanded[0]["opts"], "target=Ascend950 "
+                         "custom-aic-number=28 custom-aiv-number=56")
+        # an invisible re-append (pipelines exceed dumps) turns both on
+        pipelines["BiShengHIR"].insert(5, {"arg": "hacc-append-device-spec",
+                                           "opts": "target=X"})
+        expanded = optchain._expand_invocations(dumps, command, pipelines)
+        self.assertTrue(expanded[-2].get("inserted"))
+        self.assertEqual(expanded[-1]["opts"], "mm-map-mode=macro_instr")

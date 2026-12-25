@@ -45,6 +45,10 @@ OPT_PRINT_FLAGS = (
     # (run_opt), so the one-shot dump generation must be too — at M=1024 a
     # threaded dump diverged from its own replay at step 9
     "--mlir-disable-threading",
+    # per-stage assembled pipelines with option values
+    # (RetriablePassManager::runOnce, bishengir >= 52f73b0ea); consumed by
+    # parse_stage_pipelines, stripped by split_dumps
+    "--bishengir-print-pass-pipeline",
 )
 
 # passes whose output state hivmc accepts as the final handoff module
@@ -91,6 +95,8 @@ def split_dumps(output: str) -> list[dict]:
     dumps = []
     current = None
     for line in output.splitlines():
+        if line.startswith("[bishengir-pass-pipeline]"):
+            continue  # stage pipeline record, not dump content
         match = BANNER_RE.match(line)
         if match:
             current = {"pass_class": match.group(1), "arg": match.group(2), "lines": []}
@@ -106,6 +112,110 @@ def split_dumps(output: str) -> list[dict]:
         dump["text"] = "\n".join(dump["lines"])
         dump["sha1"] = hashlib.sha256(dump["text"].encode()).hexdigest()
     return dumps
+
+
+PIPELINE_LINE_RE = re.compile(r"\[bishengir-pass-pipeline\] ([^:]+): (.*)$")
+
+
+def parse_stage_pipelines(output: str) -> dict[str, list[dict]]:
+    """Extract the per-stage assembled pipelines the driver prints under
+    --bishengir-print-pass-pipeline (RetriablePassManager::runOnce,
+    bishengir >= 52f73b0ea): {stage: [{arg, opts} ...]} — every pass
+    instance of the stage in execution order, INCLUDING the occurrences
+    whose IR changes never surface as dumps.
+
+    CAVEAT: the option values are the passes' tblgen CLI members.  For
+    passes constructed with a C++ options struct whose constructor does
+    not mirror the values into those members the print shows the CLI
+    defaults, not the effective values — see CAVEAT_CXX_OPTION_PASSES;
+    pipeline_options_table excludes them.
+    """
+    stages: dict[str, list[dict]] = {}
+    for line in output.splitlines():
+        m = PIPELINE_LINE_RE.match(line)
+        if not m:
+            continue
+        stage, pipeline = m.group(1), m.group(2)
+        # reuse the reproducer grammar: wrap the pipeline text the way
+        # parse_reproducer expects and re-walk it for an ordered list
+        wrapped = 'pipeline: "' + pipeline + '",'
+        body = wrapped[wrapped.index('"') + 1:-2]
+        ordered: list[dict] = []
+
+        def walk(idx: int) -> int:
+            while idx < len(body):
+                c = body[idx]
+                if c in " \t\n,":
+                    idx += 1
+                    continue
+                if c == ")":
+                    return idx + 1
+                m2 = re.match(r"[A-Za-z0-9_.-]+", body[idx:])
+                if not m2:
+                    idx += 1
+                    continue
+                name, idx = m2.group(0), idx + len(m2.group(0))
+                if idx < len(body) and body[idx] == "(":
+                    idx = walk(idx + 1)
+                    continue
+                opts = ""
+                if idx < len(body) and body[idx] == "{":
+                    j = body.index("}", idx)
+                    opts = body[idx + 1:j].strip()
+                    idx = j + 1
+                ordered.append({"arg": name, "opts": opts})
+            return idx
+
+        walk(0)
+        stages.setdefault(stage, ordered)
+    return stages
+
+
+# CAVEAT — passes whose --bishengir-print-pass-pipeline options are NOT the
+# effective values.  Their pipelines are assembled in C++ with an options
+# struct whose values are never mirrored into the tblgen CLI members that
+# the printer emits, so the dump shows the CLI defaults.  Proven on the
+# M=1024 stream:
+#   - tensor-copy-insertion prints allow-return-allocs-from-loops=false,
+#     allow-unknown-ops=false, bufferize-function-boundaries=false,
+#     analysis-heuristic=bottom-up, while the driver's
+#     OneShotBufferizationOptions carry true/true/true/top-down
+#     (HIVMBufferizationPipeline.cpp): a bare replay scored 72, the hand
+#     hint scored 0;
+#   - bufferize-module-op prints
+#     function-boundary-type-conversion=infer-layout-map while the driver
+#     sets IdentityLayoutMap: bare scored 94, the hand hint scored 0;
+#   - hacc-append-device-spec prints custom-aic-number=-1 /
+#     custom-aiv-number=-1 while the driver's stage writes
+#     AI_CORE_COUNT=28 / VECTOR_CORE_COUNT=56 into the state.
+# Fix path: mirror the values into the CLI members in the constructors
+# (TensorCopyInsertion.cpp / BufferizeModuleOp.cpp take the shared
+# OneShotBufferizationOptions; the AppendTargetDeviceSpec builder), then
+# move these passes back to pipeline-driven options and retire their hand
+# hints in _expand_invocations.
+CAVEAT_CXX_OPTION_PASSES = {
+    "tensor-copy-insertion",
+    "bufferize-module-op",
+    "hacc-append-device-spec",
+}
+
+
+def pipeline_options_table(stage_pipelines: dict[str, list[dict]]) -> dict[str, list[str]]:
+    """{pass arg: [distinct option strings in pipeline execution order]} —
+    the replay candidate variants for every pass occurrence, kernel-
+    agnostic.  Occurrences are a SUPERSET of the dump-bearing ones (a pass
+    may run without changing anything), so candidates_for scores them and
+    picks the matching one.  CAVEAT_CXX_OPTION_PASSES are excluded: their
+    printed values are CLI defaults, not what the driver executed."""
+    table: dict[str, list[str]] = {}
+    for stage in stage_pipelines:
+        for elem in stage_pipelines[stage]:
+            if elem["arg"] in CAVEAT_CXX_OPTION_PASSES:
+                continue
+            variants = table.setdefault(elem["arg"], [])
+            if elem["opts"] not in variants:
+                variants.append(elem["opts"])
+    return table
 
 
 def func_symbol(text: str) -> str | None:
@@ -691,13 +801,21 @@ class Replayer:
 def candidates_for(arg: str, options_table: dict[str, list[str]] | None = None,
                    occurrence: int = 0, hint: str | None = None) -> list[str]:
     """Option candidates for the occurrence-th invocation of the pass: the
-    expansion hint (the driver's actual form) first, then the reproducer
-    string's variant for this occurrence, then bare, then the semantic
-    repairs."""
+    expansion hint (the driver's actual form) first, then the table's
+    occurrence-indexed variant, then EVERY table variant, then bare, then
+    the semantic repairs.
+
+    The table variants (assembled-pipeline occurrences or reproducer
+    variants) are a SUPERSET of the dump-bearing occurrences — a pass may
+    run without changing anything, so the occurrence index alone cannot
+    pick the right one; the replay scores each candidate and the dump
+    comparison picks.  The occurrence-indexed variant leads only because
+    when the index does align it breaks early on score 0."""
     variants = (options_table or {}).get(arg, [])
     primary = variants[min(occurrence, len(variants) - 1)] if variants else ""
     candidates = []
-    for opts in (hint or "", primary, "", *REPAIR_CANDIDATES.get(arg, ())):
+    for opts in (hint or "", primary, *variants, "",
+                 *REPAIR_CANDIDATES.get(arg, ())):
         if opts not in candidates:
             candidates.append(opts)
     return candidates
@@ -1029,8 +1147,32 @@ def _command_flag(command: list[str], name: str) -> str | None:
     return None
 
 
+def _invisible_occurrences(invocations: list[dict],
+                           stage_pipelines: dict[str, list[dict]] | None
+                           ) -> dict[str, bool]:
+    """{pass arg: the pipelines run it more often than the dumps show} —
+    the extra occurrences change no IR (no dump banner) and the structural
+    insertions exist to reproduce their effects.  The m1024 pipeline runs
+    hivm-infer-func-core-type twice with no dump of its own (the
+    INSERT_BEFORE rule fires), but hacc-append-device-spec exactly once,
+    matching its dump — so the HFusionToHIVM re-append rule must NOT add a
+    second occurrence before convert-hfusion-to-hivm (the S8-era kernels
+    it was written for show an invisible re-append there)."""
+    pipeline_counts: dict[str, int] = {}
+    for stage in (stage_pipelines or {}).values():
+        for elem in stage:
+            pipeline_counts[elem["arg"]] = pipeline_counts.get(elem["arg"], 0) + 1
+    dump_counts: dict[str, int] = {}
+    for invocation in invocations:
+        dump_counts[invocation["arg"]] = dump_counts.get(invocation["arg"], 0) + 1
+    return {arg: count > dump_counts.get(arg, 0)
+            for arg, count in pipeline_counts.items()}
+
+
 def _expand_invocations(invocations: list[dict],
-                        command: list[str]) -> list[dict]:
+                        command: list[str],
+                        stage_pipelines: dict[str, list[dict]] | None = None
+                        ) -> list[dict]:
     """Expand with the driver's invisible passes (no dumps of their own).
 
     Beyond the static INSERT_BEFORE rules, the HFusionToHIVM stage re-appends
@@ -1038,8 +1180,22 @@ def _expand_invocations(invocations: list[dict],
     macro-instr mode when the driver compiled triton kernels — a bare
     standalone replay of the conversion keeps the raw hacc.target and lowers
     matmul to hir.matmul instead of hir.mmadL1.
+
+    Option handling: when stage_pipelines is given (captures run with
+    --bishengir-print-pass-pipeline), every pass's option candidates come
+    from the driver's assembled pipelines via pipeline_options_table — the
+    per-pass hints below are NOT applied, so the replay follows the driver's
+    construction kernel-agnostically instead of per-kernel guesses.  The
+    CAVEAT_CXX_OPTION_PASSES are the exception: their printed values are
+    CLI defaults, so their hand hints stay unconditional.  Without
+    stage_pipelines (captures predating the flag) the hints run as the
+    legacy fallback.
     """
     expanded = []
+    # not just None: a capture without pipeline lines (pre-flag binary or a
+    # fake toolchain) parses to {} and must keep the legacy behavior too
+    legacy_hints = not stage_pipelines
+    invisible = _invisible_occurrences(invocations, stage_pipelines)
     device_spec_opts = None
     target = _command_flag(command, "--target")
     if target:
@@ -1058,15 +1214,17 @@ def _expand_invocations(invocations: list[dict],
     anchors_occurrence = 0
     for idx, invocation in enumerate(invocations):
         rule = INSERT_BEFORE.get(invocation["arg"])
-        if rule:
+        if rule and (legacy_hints or invisible.get(rule[0])):
             expanded.append({"arg": rule[0], "opts": rule[1], "level": 1,
                              "dumps": [], "inserted": True})
-        if invocation["arg"] == "hivm-mark-real-core-type":
+        if legacy_hints and invocation["arg"] == "hivm-mark-real-core-type":
             # The regbase pipeline always calls this pass in marking/cleanup
             # PAIRS (markCoreTypeOpts then markCoreTypeOpts(remove=true) —
             # four pairs in HIVMRegbasePipelines).  Odd occurrences are the
             # cleanups: replaying them bare runs the marking form instead and
             # leaves every stamp the driver's dump has stripped.
+            # Legacy fallback — the assembled pipeline carries the true
+            # per-occurrence values (the constructor mirrors them).
             if mark_core_type_occurrence % 2 == 1:
                 invocation = dict(invocation)
                 prior = invocation.get("opts") or ""
@@ -1084,7 +1242,14 @@ def _expand_invocations(invocations: list[dict],
             prior = invocation.get("opts") or ""
             if "target=" not in prior:
                 invocation["opts"] = (prior + " " + device_spec_opts).strip()
-        if device_spec_opts and invocation["arg"] == "convert-hfusion-to-hivm":
+        if device_spec_opts and invocation["arg"] == "convert-hfusion-to-hivm" \
+                and (legacy_hints or invisible.get("hacc-append-device-spec")):
+            # Legacy: the driver's HFusionToHIVM stage re-appends the device
+            # spec before the conversion (S8-era kernels) and the conversion
+            # runs in macro-instr map mode.  Pipeline mode: the re-append
+            # only fires when the pipelines show more device-spec instances
+            # than the dumps do; mm-map-mode=macro_instr arrives through the
+            # options table instead (the pipeline prints it).
             expanded.append({"arg": "hacc-append-device-spec",
                              "opts": device_spec_opts, "level": 1,
                              "dumps": [], "inserted": True})
@@ -1092,7 +1257,7 @@ def _expand_invocations(invocations: list[dict],
                 invocation = dict(invocation)
                 prior = invocation.get("opts") or ""
                 invocation["opts"] = (prior + " mm-map-mode=macro_instr").strip()
-        if (invocation["arg"] == "hivm-cross-core-gss"
+        if legacy_hints and (invocation["arg"] == "hivm-cross-core-gss"
                 and idx + 1 < len(invocations)
                 and invocations[idx + 1]["arg"] == "hivm-insert-anchors-and-backup"):
             # The delayed cross-core flow's STEP 1 runs the solver with the
@@ -1100,12 +1265,18 @@ def _expand_invocations(invocations: list[dict],
             # crossCoreGSSOptions.enableCVPatterns = false); a bare replay
             # leaves the default on and generates multi-buffer counter math
             # the driver's dump never contains.
+            # Legacy fallback — the assembled pipeline carries
+            # enable-cv-patterns=false (constructor-mirrored).
             invocation = dict(invocation)
             prior = invocation.get("opts") or ""
             hint = "enable-cv-patterns=false"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
         if invocation["arg"] == "tensor-copy-insertion":
+            # CAVEAT_CXX_OPTION_PASSES: the printed pipeline shows the CLI
+            # defaults here, not the effective values (the constructor takes
+            # the shared OneShotBufferizationOptions without mirroring them
+            # into the tblgen members), so this hint stays unconditional.
             # The driver's bufferization pipeline constructs
             # OneShotBufferizationOptions with allowReturnAllocsFromLoops,
             # allowUnknownOps and bufferizeFunctionBoundaries = true and
@@ -1120,7 +1291,7 @@ def _expand_invocations(invocations: list[dict],
                     "bufferize-function-boundaries=true analysis-heuristic=top-down")
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
-        if invocation["arg"] == "convert-vector-to-hivmave":
+        if legacy_hints and invocation["arg"] == "convert-vector-to-hivmave":
             # The AVE pipeline wires ConvertVectorToHIVMAVEOptions
             # .enableTritonCompile =
             # hivmAVEPipelineOptions.enableTritonKernelCompile
@@ -1128,19 +1299,23 @@ def _expand_invocations(invocations: list[dict],
             # flag changes the RMW-reduction conversion (step 137: ours
             # emitted a vload <BRC_B32> + cast chain feeding the reduction,
             # the driver's a direct reduction + masked_store <ONEPT_B32>).
+            # Legacy fallback — the assembled pipeline carries the true
+            # value (constructor-mirrored).
             invocation = dict(invocation)
             prior = invocation.get("opts") or ""
             triton = _command_flag(command, "--enable-triton-kernel-compile")
             hint = f"enable-triton-compile={(triton or 'true').lower()}"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
-        if invocation["arg"] == "hivm-insert-anchors-and-backup":
+        if legacy_hints and invocation["arg"] == "hivm-insert-anchors-and-backup":
             # The driver runs the pass twice: the first occurrence stamps
             # anchors and creates the backup; the second runs in the
             # self-inverse cleanup mode that erases both artifacts before
             # lowering (InsertAnchorsAndBackup.cpp).  A bare replay of the
             # second occurrence re-inserts anchors instead (step 109,
             # score 549).
+            # Legacy fallback — the assembled pipeline carries cleanup=true
+            # on the cleanup occurrence (constructor-mirrored).
             if anchors_occurrence >= 1:
                 invocation = dict(invocation)
                 prior = invocation.get("opts") or ""
@@ -1148,7 +1323,7 @@ def _expand_invocations(invocations: list[dict],
                 if hint not in prior:
                     invocation["opts"] = (prior + " " + hint).strip()
             anchors_occurrence += 1
-        if invocation["arg"] == "hivm-aggregated-decompose-op":
+        if legacy_hints and invocation["arg"] == "hivm-aggregated-decompose-op":
             # The driver's post-bufferization pipeline runs this pass once
             # per DecomposePhase (HIVMPipelines.cpp: before-hivm-align,
             # after-recognize-deinterleave, after-recognize-broadcast,
@@ -1161,6 +1336,9 @@ def _expand_invocations(invocations: list[dict],
             # dump-bearing occurrences are visible in the stream; this
             # kernel's mapping is [before-hivm-align,
             # after-infer-hivm-data-layout].
+            # Legacy fallback — the assembled pipeline carries the true
+            # phase of EVERY occurrence (constructor-mirrored), including
+            # the invisible ones this occurrence-indexed guess cannot see.
             invocation = dict(invocation)
             prior = invocation.get("opts") or ""
             phase = ("before-hivm-align" if decompose_occurrence == 0
@@ -1170,6 +1348,10 @@ def _expand_invocations(invocations: list[dict],
                 invocation["opts"] = (prior + " " + hint).strip()
             decompose_occurrence += 1
         if invocation["arg"] == "bufferize-module-op":
+            # CAVEAT_CXX_OPTION_PASSES: the printed pipeline shows the CLI
+            # defaults here, not the effective values (same shared
+            # OneShotBufferizationOptions, not mirrored), so this hint
+            # stays unconditional.
             # The same OneShotBufferizationOptions object feeds
             # bufferize-module-op: setFunctionBoundaryTypeConversion(
             # IdentityLayoutMap) (HIVMBufferizationPipeline.cpp) maps to the
@@ -1180,18 +1362,25 @@ def _expand_invocations(invocations: list[dict],
             hint = "function-boundary-type-conversion=identity-layout-map"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
-        if invocation["arg"] == "hivm-bind-workspace-arg":
+        if legacy_hints and invocation["arg"] == "hivm-bind-workspace-arg":
             # The driver's hivmWorkspacePipeline constructs the pass with
             # options.enableSubWorkspace = true (HIVMRegbasePipelines) —
             # the sub-workspace argument insertion the dumps show.  The
             # pass's own default is false, so a bare replay inserts
             # nothing and every later workspace consumer diverges.
+            # Legacy fallback — the assembled pipeline carries the true
+            # per-occurrence value (constructor-mirrored): the early
+            # BiShengHIR occurrence runs {false}, the workspace-stage one
+            # {true}.
             invocation = dict(invocation)
             prior = invocation.get("opts") or ""
             hint = "enable-sub-workspace=true"
             if hint not in prior:
                 invocation["opts"] = (prior + " " + hint).strip()
-        if invocation["arg"] == "hivm-mark-multi-buffer":
+        if legacy_hints and invocation["arg"] == "hivm-mark-multi-buffer":
+            # Legacy fallback — the assembled pipeline carries the true
+            # per-occurrence options (constructor-mirrored); this command-
+            # derived reconstruction predates the pipeline dump.
             hint_parts = []
             auto = _command_flag(command, "--enable-auto-multi-buffer")
             if auto is not None:
@@ -1230,12 +1419,21 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
     artifacts = work_dir / "optchain-build"
     options_table = capture_options(command, input_bytes, artifacts / "options-probe")
     output = run_capture(command, input_bytes, artifacts)
+    # the driver's assembled per-stage pipelines (ground truth for option
+    # candidates; also stripped from the stream by split_dumps)
+    stage_pipelines = parse_stage_pipelines(output)
+    pipeline_table = pipeline_options_table(stage_pipelines)
+    # pipeline variants first per pass: they are the driver's actual
+    # construction; the reproducer-derived variants stay as fallback
+    for arg, variants in pipeline_table.items():
+        known = options_table.get(arg, [])
+        options_table[arg] = variants + [v for v in known if v not in variants]
     dumps = split_dumps(output)
     invocations = collapse(dumps)
     if not invocations:
         raise RuntimeError("no pass invocations found in the capture output")
     # expand with the driver's invisible passes (no dumps of their own)
-    invocations = _expand_invocations(invocations, command)
+    invocations = _expand_invocations(invocations, command, stage_pipelines)
 
     steps_dir = artifacts / "steps"
     steps_dir.mkdir(parents=True, exist_ok=True)
@@ -1301,7 +1499,8 @@ def capture_chain(work_dir: Path, command: list[str], input_bytes: bytes,
         "steps": [step.meta() for step in steps],
         "snapshot_step": snapshot_step(steps),
         "command": command,
-        "options_source": "reproducer" if options_table else "bare+repairs",
+        "options_source": ("pipeline+reproducer" if stage_pipelines else
+                           "reproducer") if options_table else "bare+repairs",
         "module_attrs": _final_module_attrs(dumps),
     }
     return chain
